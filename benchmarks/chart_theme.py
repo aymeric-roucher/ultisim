@@ -110,8 +110,10 @@ def fmt_number(v: float) -> str:
     return f"{v:.{decimals}f}".rstrip("0").rstrip(".")
 
 
-def tick_label(v: float, unit: str, decimals: int | None = None) -> str:
-    """Tick text. `decimals` fixes linear precision; milliseconds of 1000 or more become seconds."""
+def tick_label(v: float, unit: str, decimals: int | None = None, powers: bool = False) -> str:
+    """Tick text. `decimals` fixes linear precision; `powers` writes 10^k; ms of 1000 or more become seconds."""
+    if powers:
+        return f"$10^{{{round(math.log10(v))}}}${unit}"
     if unit == " ms" and v >= 1000:
         return f"{fmt_number(v / 1000)} s"
     text = f"{v:,.{decimals}f}" if decimals is not None else fmt_number(v)
@@ -119,12 +121,11 @@ def tick_label(v: float, unit: str, decimals: int | None = None) -> str:
 
 
 def ratio_label(r: float) -> str:
-    """Two significant digits; below 0.01 written as m x 10^k."""
+    """Two significant digits, plain decimal."""
     r = round_sig(r)
     if r >= 0.01:
         return f"{fmt_number(r)}x"
-    k = math.floor(math.log10(r))
-    return f"{fmt_number(r)}x\n(about {round_sig(1 / r):,.10g}x faster)"
+    return f"{fmt_number(r)}x"
 
 
 def footnote(fig: plt.Figure, text: str, x: float = 0.02) -> float:
@@ -150,6 +151,7 @@ def clean_axis(
     scale: Literal["linear", "log"] = "linear",
     unit: str = "",
     max_intervals: int = 7,
+    powers: bool = False,
 ) -> None:
     """Set clean limits containing every value, with ticks on those limits and an optional unit suffix."""
     target = ax.xaxis if axis == "x" else ax.yaxis
@@ -177,7 +179,7 @@ def clean_axis(
         target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit, decimals=decimals)))
     set_lim(lo, hi)
     if scale == "log":
-        target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit)))
+        target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit, powers=powers)))
 
 
 def add_title(fig: plt.Figure, title: str, subtitle: str, x: float = 0.02) -> float:

@@ -571,7 +571,7 @@ def plot_headline(summary: dict) -> None:
     mj_ms = summary["headline"]["mujoco_median_wall_ms"]
     n_tot = summary["total_held_out_trials"]
 
-    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(14, 7), gridspec_kw={"width_ratios": [0.6, 1.25], "wspace": 0.42})
+    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(14, 7), gridspec_kw={"width_ratios": [0.5, 1.25], "wspace": 0.42})
     style_axes(ax_sc)
     style_axes(ax_bar, grid_axis="x")
 
@@ -616,7 +616,8 @@ def plot_headline(summary: dict) -> None:
     top = add_title(
         fig,
         f"At balanced settings Ultisim is {ul_sim - mj_sim:.0f} points closer to reality than MuJoCo 4.0.1 "
-        f"and {mj_ms / ul_ms:.1f}x faster in the headline run (ratio of median trial times)",
+        f"({summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} "
+        f"points when weighted by trial count) and {mj_ms / ul_ms:.1f}x faster (headline run)",
         f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores, so the two small regimes "
         f"(top bars) weigh as much as the large ones. Weighted by trial count: "
         f"{summary['headline']['ultisim_trial_weighted_pct']:.1f}% vs {summary['headline']['mujoco_trial_weighted_pct']:.1f}%. "
