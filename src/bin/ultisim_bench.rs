@@ -162,6 +162,45 @@ fn main() {
                 println!("{:.4} {}", res.wall_ms, vals.join(" "));
             }
         }
+        "insertion_replay" => {
+            // Stdin line: x0 y0 z0 dt kp_xy kp_z kd hole_r chamfer_r top_z mu N xr0 yr0 zr0 ...
+            // Stdout line: wall_ms min_gap_m x0 y0 z0 fz0 x1 y1 z1 fz1 ...
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.unwrap();
+                let nums: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap())
+                    .collect();
+                if nums.len() < 15 {
+                    continue;
+                }
+                let x0 = [nums[0], nums[1], nums[2]];
+                let dt = nums[3];
+                let kp_xy = nums[4];
+                let kp_z = nums[5];
+                let kd = nums[6];
+                let hole_r = nums[7];
+                let chamfer_r = nums[8];
+                let top_z = nums[9];
+                let mu = nums[10];
+                let n = nums[11] as usize;
+                let mut xref = Vec::with_capacity(n);
+                for k in 0..n {
+                    xref.push([nums[12 + 3 * k], nums[13 + 3 * k], nums[14 + 3 * k]]);
+                }
+                let res = SimWorld::run_insertion_replay(
+                    x0, &xref, dt, kp_xy, kp_z, kd, hole_r, chamfer_r, top_z, mu,
+                );
+                let mut out = Vec::with_capacity(2 + 4 * n);
+                out.push(format!("{:.4}", res.wall_ms));
+                out.push(format!("{:.6e}", res.min_gap_m));
+                for (p, fz) in res.positions.iter().zip(&res.contact_fz) {
+                    out.push(format!("{:.6} {:.6} {:.6} {:.4}", p[0], p[1], p[2], fz));
+                }
+                println!("{}", out.join(" "));
+            }
+        }
         other => panic!("unknown mode: {other}"),
     }
 }
