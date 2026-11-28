@@ -107,6 +107,11 @@ pub enum ContactGeometry {
         inradius: f64,
         yaw: f64,
     },
+    /// Exact exterior of an infinite vertical cylinder (e.g., planar pushing rod).
+    VerticalCylinder {
+        center_xy: [f64; 2],
+        radius: f64,
+    },
 }
 
 impl ContactGeometry {
@@ -244,6 +249,16 @@ impl ContactGeometry {
                     } else {
                         (d_floor, Vec3::new(0.0, 0.0, 1.0))
                     }
+                }
+            }
+            ContactGeometry::VerticalCylinder { center_xy, radius } => {
+                let dx = p.0[0] - center_xy[0];
+                let dy = p.0[1] - center_xy[1];
+                let r = (dx * dx + dy * dy).sqrt();
+                if r > 1e-12 {
+                    (r - radius, Vec3::new(dx / r, dy / r, 0.0))
+                } else {
+                    (-radius, Vec3::new(1.0, 0.0, 0.0))
                 }
             }
         }
