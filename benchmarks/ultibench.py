@@ -1,748 +1,477 @@
-"""UltiBench v0.2: Unsubsampled Real-World Simulator Benchmark (~385+ Held-Out Trials).
+"""UltiBench: ultisim variants vs MuJoCo (default and tuned) vs Isaac Sim against REAL ground truth.
 
-Selection criterion:
-  - Exclude benchmarks already saturated on legacy simulators (MuJoCo >= 95%).
-  - Prioritize benchmarks where legacy simulators (MuJoCo, Isaac Sim) score low AND where
-    real-world contact / friction / deformation remains challenging for Ultisim too.
-  - Strict disjoint train/test splits (zero overlap in contact position, repetition, episode, or slot).
+One command, locally (Isaac needs Linux + NVIDIA, so it runs on Modal: benchmarks/modal_ultibench.py):
 
-5 active regimes:
-  1. Real MIT Push Planar Friction (ALL unseen rep=1 pushes on s={0.1,0.3,0.5,0.7,0.9,1.0}).
-  2. Real Franka Copper Ring Insertion (ALL 120 hard +/-2..3 mm misaligned attempts on unseen slots 2,3,4).
-  3. Real UR12e + Robotiq 2F-140 Gripper-on-Bolt (ALL remaining unseen bolt_to_tray episodes).
-  4. Leaning M24x70 Bolt 60 s Static Friction Hold (12 tilts +2..+20 deg; MuJoCo only 57.6%).
-  5. Robotiq 2F-140 Asymmetric Edge Pinch + 3D Silicone FEM (10 loads 5..50 N; MuJoCo only 25.3%).
+    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --make-pack          # once, from data/
+    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --ultisim vanilla [--subset 4] [--cases a,b]
+
+Writes benchmarks/ultibench_results.json and .md (or --out). Every results file carries a hardware block.
+
+Phases:
+  1. accuracy (parallel, --jobs processes, one thread each): every (case, simulator) fits on the train split only,
+     then is scored on train / test / holdout. Speeds measured here are contended and are not reported.
+  2. latency (exclusive: one job at a time, pinned to the same single core for every simulator): the frozen fit
+     is re-run on the test split; per-trial wall time (median, p90) and single-process throughput.
+  3. speed at matched train accuracy (exclusive, same core): ultisim's train run vs the fastest MuJoCo tuner settings
+     whose train score is at least as good, re-measured (the three fastest candidates by contended speed).
+  4. batched throughput (exclusive, the same BATCH_PROCS cores for every simulator): 1024 MIT Push trials over
+     BATCH_PROCS pinned processes, control steps per second. GPU batches (mujoco-warp, PhysX) run on Modal.
+  5. startup on its own line: ultisim process start, `import mujoco`, Isaac Kit boot (Modal).
+
+ultisim variants (the plug-in interface). `--ultisim LABEL[=JSON]`, repeatable; LABEL names the version in every
+result ("vanilla", "our branch", ...; never a bare "ultisim"), JSON is the options dict given to every ultisim runner:
+  {"solver": "legacy"}   default: the legacy per-scene solvers, `ultisim_bench <mode> key=value...`
+  {"solver": "world"}    the coupled World solver, `ultisim_bench world <scene> key=value...` (World SolverOptions
+                         from_kv pairs); cases with a World scene: mit_push, copper_rings, peg_hex_real,
+                         leaning_bolt. If the binary lacks the scene, the run fails with a clear error; cases
+                         without a World scene (ur12e_gripper, silicone_biaxial) raise if asked for one.
+  any other key=value    passed to the binary verbatim: legacy modes take e.g. profile=fast|balanced|accurate|ultra,
+                         and d_hat / kappa / newton_iters / eps_v for leaning_body and peg_rollout; the binary
+                         panics on a key a mode does not apply, so an ablation never runs with an option ignored.
+  e.g. --ultisim vanilla --ultisim 'world={"solver": "world", "base": "fast"}' --ultisim 'fast={"profile": "fast"}'
+--bin LABEL=PATH runs that label with another ultisim_bench build (default: target/release/ultisim_bench).
+MuJoCo and Isaac runners never see these options.
+
+Registering a case: add a Case to benchmarks/ultibench_cases.py (rules in its docstring), add its fixed split to
+benchmarks/ultibench_splits.json ({"train", "test", "holdout"} id lists), then rerun --make-pack.
 """
 from __future__ import annotations
 
-import io
+import argparse
+import gzip
 import json
 import math
+import os
+import platform
 import subprocess
+import sys
 import time
-import zipfile
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import matplotlib.ticker as mticker
-import mujoco
 import numpy as np
 
-from compare_vs_mujoco import (
-    BIN,
-    DATA,
-    ROOT,
-    run_mujoco_leaning_bolt,
-    run_mujoco_soft_pinch,
-    wrap_angle,
-)
+BENCH = Path(__file__).resolve().parent
+sys.path.insert(0, str(BENCH))
+import ultibench_cases as uc  # noqa: E402
 
-ASSETS = ROOT / "assets"
-ASSETS.mkdir(exist_ok=True)
-XML_2F140 = (
-    ROOT.parent
-    / "reality-check-contestant-pack"
-    / "reality-check-practice"
-    / "engine"
-    / "rc_engine"
-    / "assets"
-    / "robotiq_2f140"
-    / "2f140.xml"
-)
+ROOT = BENCH.parent
+SPLITS_PATH = BENCH / "ultibench_splits.json"
+PACK_PATH = BENCH / "ultibench_pack.json.gz"
+RESULTS_JSON = BENCH / "ultibench_results.json"
+PARTS = ("train", "test", "holdout")
+BATCH_PROCS = 8
+BATCH_ENVS = 1024
+MATCHED_CANDIDATES = 3
+THREAD_ENV = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "RAYON_NUM_THREADS")
+MJ_SIMS = ("mujoco_default", "mujoco_tuned")
 
 
-# --------------------------------------------------------------------------- 1. MIT Push (ALL unseen rep=1)
-
-def load_mit_push_unsubsampled() -> tuple[list[dict], list[dict]]:
-    zpath = DATA / "mit_push_rect1_json.zip"
-    train_s = ("s=0.000", "s=0.200", "s=0.400", "s=0.600", "s=0.800")
-    test_s = ("s=0.100", "s=0.300", "s=0.500", "s=0.700", "s=0.900", "s=1.000")
-
-    def parse(z: zipfile.ZipFile, names: list[str], limit: int | None) -> list[dict]:
-        picked = names if limit is None else names[:: max(len(names) // limit, 1)][:limit]
-        out = []
-        for nm in picked:
-            d = json.loads(z.read(nm))
-            tip = np.asarray(d["tip_pose"], dtype=np.float64)
-            obj = np.asarray(d["object_pose"], dtype=np.float64)
-            if len(tip) < 20 or len(obj) < 20:
-                continue
-            dt = float((tip[-1, 0] - tip[0, 0]) / (len(tip) - 1))
-            if not (0.001 <= dt <= 0.02):
-                continue
-            out.append(
-                {
-                    "name": Path(nm).name,
-                    "dt": dt,
-                    "obj_init": obj[0, 1:4].copy(),
-                    "obj_final": obj[-1, 1:4].copy(),
-                    "tip_xy": tip[:, 1:3].copy(),
-                }
-            )
-        return out
-
-    with zipfile.ZipFile(zpath) as z:
-        all_json = sorted(n for n in z.namelist() if n.endswith(".json"))
-        train_names = [n for n in all_json if "rep=0000" in n and any(s in n for s in train_s)]
-        test_names = [n for n in all_json if "rep=0001" in n and any(s in n for s in test_s)]
-        train_trials = parse(z, train_names, 20)
-        test_trials = parse(z, test_names, None)
-
-    assert set(t["name"] for t in train_trials).isdisjoint(set(t["name"] for t in test_trials))
-    return train_trials, test_trials
+# ----------------------------------------------------------------------------------------------------------
+# Pack: identical inputs for every simulator
+# ----------------------------------------------------------------------------------------------------------
+def to_json(obj: object) -> object:
+    if isinstance(obj, np.ndarray):
+        return obj.tolist()
+    if isinstance(obj, (np.floating, np.integer)):
+        return obj.item()
+    if isinstance(obj, dict):
+        return {k: to_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [to_json(v) for v in obj]
+    return obj
 
 
-def se2_similarity_pct(
-    init_pose: np.ndarray, gt_pose: np.ndarray, pred_xy: tuple[float, float], pred_th: float
-) -> tuple[float, float, float]:
-    r_edge = 0.045
-    d_real = math.hypot(
-        math.hypot(gt_pose[0] - init_pose[0], gt_pose[1] - init_pose[1]),
-        r_edge * abs(wrap_angle(float(gt_pose[2] - init_pose[2]))),
-    )
-    pos_err = math.hypot(pred_xy[0] - gt_pose[0], pred_xy[1] - gt_pose[1])
-    yaw_err = abs(wrap_angle(pred_th - float(gt_pose[2])))
-    se2_err = math.hypot(pos_err, r_edge * yaw_err)
-    sim = 100.0 * max(0.0, 1.0 - se2_err / max(d_real, 0.005))
-    return sim, pos_err * 1e3, math.degrees(yaw_err)
+def to_arrays(obj: object) -> object:
+    """Numeric lists (any depth) back to float64 arrays; strings and dicts stay as they are."""
+    if isinstance(obj, dict):
+        return {k: to_arrays(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        flat = obj
+        while flat and isinstance(flat[0], list):
+            flat = flat[0]
+        if flat and isinstance(flat[0], (int, float)) and not isinstance(flat[0], bool):
+            return np.asarray(obj, dtype=np.float64)
+        return [to_arrays(v) for v in obj]
+    return obj
 
 
-def eval_mit_push(
-    train_trials: list[dict], test_trials: list[dict]
-) -> tuple[list[dict], list[dict], dict]:
-    def run_ul(trials: list[dict], mu_t: float, mu_p: float) -> list[dict]:
-        lines = []
-        for tr in trials:
-            ox, oy, oth = tr["obj_init"]
-            flat = " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in tr["tip_xy"])
-            lines.append(
-                f"{ox:.8f} {oy:.8f} {oth:.8f} {tr['dt']:.8f} {mu_t:.4f} {mu_p:.4f} {len(tr['tip_xy'])} {flat}"
-            )
-        out = subprocess.check_output([str(BIN), "mit_push"], input="\n".join(lines) + "\n", text=True)
-        pts = []
-        for tr, ln in zip(trials, out.strip().splitlines()):
-            fx, fy, fth, gap, _sps, wall_ms = [float(x) for x in ln.split()]
-            sim, pos_mm, yaw_deg = se2_similarity_pct(tr["obj_init"], tr["obj_final"], (fx, fy), fth)
-            pts.append(
-                {
-                    "category": "mit_push",
-                    "id": tr["name"],
-                    "wall_ms": wall_ms,
-                    "similarity_pct": sim,
-                    "pos_err_mm": pos_mm,
-                    "yaw_err_deg": yaw_deg,
-                    "min_gap_mm": gap * 1e3,
-                }
-            )
-        return pts
+def make_pack(path: Path) -> None:
+    splits = json.loads(SPLITS_PATH.read_text())
+    pack = {}
+    for case in uc.CASES:
+        print(f"[pack] {case.name}", flush=True)
+        pack[case.name] = to_json(case.pack(splits[case.name]))
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        json.dump(pack, f)
+    print(f"[pack] wrote {path} ({path.stat().st_size / 1e6:.1f} MB)")
 
-    def run_mj(trials: list[dict], mu_t: float, mu_p: float) -> list[dict]:
-        xml = f"""
-        <mujoco model="mit_push_v2">
-          <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10"/>
-          <worldbody>
-            <geom name="table" type="plane" size="2 2 0.1" friction="{mu_t} 0.005 0.0001" condim="4" solref="0.01 1"/>
-            <body name="rect1" pos="0 0 0.0065">
-              <freejoint/>
-              <inertial pos="0 0 0" mass="0.837" diaginertia="0.000576 0.000576 0.001130"/>
-              <geom name="rect_geom" type="box" size="0.045 0.045 0.0065" friction="{mu_t} 0.005 0.0001" condim="4" solref="0.01 1"/>
-            </body>
-            <body name="pusher" mocap="true" pos="0 0.06 0.01">
-              <geom name="pusher_geom" type="cylinder" size="0.00475 0.015" friction="{mu_p} 0.001 0.0001" condim="3" solref="0.005 1"/>
-            </body>
-          </worldbody>
-        </mujoco>
-        """
-        model = mujoco.MjModel.from_xml_string(xml)
-        data = mujoco.MjData(model)
-        mocap_id = model.body("pusher").mocapid[0]
-        pts = []
-        for tr in trials:
+
+def load_pack(path: Path, subset: int | None) -> dict:
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        raw = json.load(f)
+    pack = {}
+    for name, c in raw.items():
+        items = {p: [to_arrays(it) for it in c["items"].get(p, [])][:subset] for p in PARTS}
+        # the bolt's lean angle is a float item field, the gripper lag a grid value: both survive to_arrays
+        pack[name] = {"items": items, "meta": to_arrays(c["meta"])}
+    return pack
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Hardware and CPU reservation
+# ----------------------------------------------------------------------------------------------------------
+def hardware() -> dict:
+    import mujoco
+
+    cpu = platform.processor()
+    if Path("/proc/cpuinfo").exists():
+        cpu = next(ln.split(":", 1)[1].strip() for ln in Path("/proc/cpuinfo").read_text().splitlines()
+                   if ln.lower().startswith("model name"))
+    elif platform.system() == "Darwin":
+        cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+    gpu = None
+    if subprocess.run(["which", "nvidia-smi"], capture_output=True).returncode == 0:
+        gpu = subprocess.check_output(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
+                                       "--format=csv,noheader"], text=True).strip()
+    pinning = hasattr(os, "sched_setaffinity")
+    return {"os": f"{platform.system()} {platform.release()}", "arch": platform.machine(), "cpu": cpu,
+            "logical_cpus": os.cpu_count(), "usable_cpus": len(os.sched_getaffinity(0)) if pinning else os.cpu_count(),
+            "gpu": gpu, "python": platform.python_version(), "mujoco": mujoco.__version__,
+            "cpu_pinning": pinning, "latency_cores": sorted(latency_cores()), "batch_procs": BATCH_PROCS,
+            "load_avg_start": os.getloadavg()}
+
+
+def latency_cores() -> set[int]:
+    """The single core every simulator's latency runs on: the first core this process may use."""
+    return {min(os.sched_getaffinity(0))} if hasattr(os, "sched_getaffinity") else {0}
+
+
+def single_thread_env() -> None:
+    for k in THREAD_ENV:
+        os.environ[k] = "1"
+
+
+def pin(cores: set[int]) -> None:
+    """Process initializer: one BLAS / OpenMP thread, and the given cores where the OS allows pinning (Linux).
+    Child processes (the ultisim binary) inherit the affinity."""
+    single_thread_env()
+    if hasattr(os, "sched_setaffinity"):
+        os.sched_setaffinity(0, cores)
+
+
+def exclusive(cores: set[int], fn, *args):  # noqa: ANN001, ANN201
+    """Run fn(*args) alone in a fresh process pinned to `cores`."""
+    with ProcessPoolExecutor(max_workers=1, initializer=pin, initargs=(cores,)) as pool:
+        return pool.submit(fn, *args).result()
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Units
+# ----------------------------------------------------------------------------------------------------------
+def case_by_name(name: str) -> uc.Case:
+    return next(c for c in uc.CASES if c.name == name)
+
+
+def set_bin(path: str) -> None:
+    uc.BIN = Path(path)
+
+
+def fit_unit(case_name: str, sim: str, options: dict, data: dict) -> dict:
+    case = case_by_name(case_name)
+    train = data["items"]["train"]
+    if sim in MJ_SIMS:
+        return case.fit_mujoco(train, data["meta"], sim == "mujoco_tuned")
+    return case.fit_ultisim(train, data["meta"], options)
+
+
+def eval_unit(case_name: str, sim: str, options: dict, data: dict, fitted: dict, part: str) -> dict:
+    case = case_by_name(case_name)
+    items = data["items"][part]
+    if sim in MJ_SIMS:
+        return case.eval_mujoco(items, data["meta"], fitted)
+    return case.eval_ultisim(items, data["meta"], options, fitted)
+
+
+def accuracy_unit(case_name: str, sim: str, options: dict, binary: str, data: dict) -> dict:
+    set_bin(binary)
+    t0 = time.perf_counter()
+    print(f"[ultibench] {case_name} / {sim} ...", flush=True)
+    fitted = fit_unit(case_name, sim, options, data)
+    out: dict = {"fitted": fitted, "fit_wall_s": time.perf_counter() - t0}
+    for part in PARTS:
+        if data["items"][part]:
+            m = eval_unit(case_name, sim, options, data, fitted, part)
+            m.pop("trial_ms")
+            out[part] = m
+    print(f"[ultibench] {case_name} / {sim} done in {time.perf_counter() - t0:.0f} s", flush=True)
+    return out
+
+
+def latency_unit(case_name: str, sim: str, options: dict, binary: str, data: dict, fitted: dict, part: str) -> dict:
+    set_bin(binary)
+    case = case_by_name(case_name)
+    m = eval_unit(case_name, sim, options, data, fitted, part)
+    ms = np.asarray(m["trial_ms"])
+    return {"part": part, "n_trials": len(ms), "median_ms": float(np.median(ms)), "p90_ms": float(np.percentile(ms, 90)),
+            case.speed_key: m[case.speed_key], "score": m["score"]}
+
+
+def batch_push_unit(sim: str, options: dict, binary: str, data: dict, fitted: dict, cores: list[int]) -> dict:
+    """BATCH_ENVS MIT Push test trials (cycled) over len(cores) processes, each pinned to one core."""
+    test = data["items"]["test"]
+    trials = [test[i % len(test)] for i in range(BATCH_ENVS)]
+    chunks = [trials[i::len(cores)] for i in range(len(cores))]
+    t0 = time.perf_counter()
+    with ProcessPoolExecutor(max_workers=len(cores)) as pool:
+        futs = [pool.submit(_batch_chunk, sim, options, binary, data["meta"], fitted, ch, c) for ch, c in zip(chunks, cores)]
+        [f.result() for f in futs]
+    wall = time.perf_counter() - t0
+    steps = sum(len(t["tip_xy"]) - 1 for t in trials)
+    return {"scene": "mit_push test trials", "n_envs": BATCH_ENVS, "procs": len(cores), "wall_s": wall,
+            "env_ctrl_steps_per_s": steps / wall}
+
+
+def _batch_chunk(sim: str, options: dict, binary: str, meta: dict, fitted: dict, trials: list, core: int) -> None:
+    pin({core})
+    set_bin(binary)
+    if sim in MJ_SIMS:
+        uc.push_eval_mujoco(trials, meta, fitted)
+    else:
+        uc.push_eval_ultisim(trials, meta, options, fitted)
+
+
+def startup_times(bins: dict[str, str]) -> dict:
+    out: dict = {}
+    for label, b in bins.items():
+        runs = []
+        for _ in range(5):
             t0 = time.perf_counter()
-            mujoco.mj_resetData(model, data)
-            ox, oy, oth = tr["obj_init"]
-            data.qpos[0], data.qpos[1], data.qpos[2] = ox, oy, 0.0065
-            data.qpos[3], data.qpos[4], data.qpos[5], data.qpos[6] = math.cos(oth / 2.0), 0.0, 0.0, math.sin(oth / 2.0)
-            data.mocap_pos[mocap_id] = [tr["tip_xy"][0, 0], tr["tip_xy"][0, 1], 0.01]
-            mujoco.mj_forward(model, data)
-            substeps = max(1, round(tr["dt"] / model.opt.timestep))
-            for k in range(1, len(tr["tip_xy"])):
-                p0, p1 = tr["tip_xy"][k - 1], tr["tip_xy"][k]
-                for s in range(1, substeps + 1):
-                    f = s / substeps
-                    data.mocap_pos[mocap_id, 0] = p0[0] + f * (p1[0] - p0[0])
-                    data.mocap_pos[mocap_id, 1] = p0[1] + f * (p1[1] - p0[1])
-                    mujoco.mj_step(model, data)
-            wall_ms = (time.perf_counter() - t0) * 1e3
-            fx, fy = float(data.qpos[0]), float(data.qpos[1])
-            fth = 2.0 * math.atan2(float(data.qpos[6]), float(data.qpos[3]))
-            sim, pos_mm, yaw_deg = se2_similarity_pct(tr["obj_init"], tr["obj_final"], (fx, fy), fth)
-            pts.append(
-                {
-                    "category": "mit_push",
-                    "id": tr["name"],
-                    "wall_ms": wall_ms,
-                    "similarity_pct": sim,
-                    "pos_err_mm": pos_mm,
-                    "yaw_err_deg": yaw_deg,
-                }
-            )
-        return pts
-
-    best_ul, ul_p = -1.0, (0.20, 0.25)
-    best_mj, mj_p = -1.0, (0.30, 0.08)
-    for mu_t in (0.20, 0.30, 0.45):
-        for mu_p in (0.08, 0.15, 0.25, 0.40):
-            s_ul = float(np.mean([p["similarity_pct"] for p in run_ul(train_trials, mu_t, mu_p)]))
-            if s_ul > best_ul:
-                best_ul, ul_p = s_ul, (mu_t, mu_p)
-            s_mj = float(np.mean([p["similarity_pct"] for p in run_mj(train_trials, mu_t, mu_p)]))
-            if s_mj > best_mj:
-                best_mj, mj_p = s_mj, (mu_t, mu_p)
-
-    return run_ul(test_trials, *ul_p), run_mj(test_trials, *mj_p), {"ultisim_mu": ul_p, "mujoco_mu": mj_p}
+            subprocess.run([b, "mit_push"], input="", capture_output=True, check=True)
+            runs.append((time.perf_counter() - t0) * 1e3)
+        out[f"ultisim:{label}_process_ms"] = min(runs)
+    runs = []
+    for _ in range(3):
+        t0 = time.perf_counter()
+        subprocess.run([sys.executable, "-c", "import mujoco"], check=True)
+        runs.append((time.perf_counter() - t0) * 1e3)
+    out["mujoco_python_import_ms"] = min(runs)
+    return out
 
 
-# --------------------------------------------------------------------------- 2. Real Copper Rings (unseen slots 2,3,4)
-
-def load_copper_rings_splits() -> tuple[list[dict], list[dict]]:
-    """Load real Franka Panda + ATI Nano25 Copper Ring insertion contact windows.
-
-    Slot 1 is strictly training (all offsets -> calibrate impedance & hole geometry).
-    Slots 2, 3, 4 hard misaligned attempts (+/-2 mm, +/-3 mm) are strictly held-out test.
-    """
-    zpath = DATA / "copper_rings_insertion.zip"
-    hard_offsets = {"x+2", "x-2", "x+3", "x-3", "y+2", "y-2", "y+3", "y-3"}
-
-    with zipfile.ZipFile(zpath) as z:
-        x_files = sorted(n for n in z.namelist() if "/x_" in n and "/x_ref_" not in n and n.endswith(".csv"))
-
-        # Compute each slot's nominal 0-offset hole origin [cx, cy, z_floor]
-        slot_origin: dict[str, np.ndarray] = {}
-        for slot in ("1", "2", "3", "4"):
-            zfiles = [n for n in x_files if n.startswith(f"kd-feb4/{slot}/0/")]
-            centers = []
-            for f in zfiles:
-                arr = np.loadtxt(io.BytesIO(z.read(f)), delimiter=",")
-                idx = int(np.argmin(arr[:, 2]))
-                centers.append(arr[idx, :3])
-            slot_origin[slot] = np.mean(centers, axis=0)
-
-        def parse_attempt(xf: str, slot: str) -> dict | None:
-            xrf = xf.replace("/x_", "/x_ref_")
-            ftf = xf.replace("/x_", "/ft_tool_")
-            x = np.loadtxt(io.BytesIO(z.read(xf)), delimiter=",")[:, :3] - slot_origin[slot]
-            xr = np.loadtxt(io.BytesIO(z.read(xrf)), delimiter=",")[:, :3] - slot_origin[slot]
-            ft = np.loadtxt(io.BytesIO(z.read(ftf)), delimiter=",")[:, :3]
-            # Extract the contact-rich window (descent below 25 mm above floor through bottom hold)
-            mask = xr[:, 2] < 0.025
-            idx = np.where(mask)[0]
-            if len(idx) < 30:
-                return None
-            i0, i1 = int(idx[0]), int(idx[-1]) + 1
-            # Subsample by 2x (~50 Hz, dt=0.02s) for crisp contact window (~110 steps)
-            return {
-                "name": xf.replace("kd-feb4/", ""),
-                "slot": slot,
-                "offset": xf.split("/")[2],
-                "dt": 0.02,
-                "x_real": x[i0:i1:2].copy(),
-                "x_ref": xr[i0:i1:2].copy(),
-                "fz_real": ft[i0:i1:2, 2].copy(),
-            }
-
-        train_eps = []
-        # Pick up to 24 diverse attempts from slot 1 across all offsets
-        s1_files = [n for n in x_files if n.startswith("kd-feb4/1/")]
-        for f in s1_files[:: max(len(s1_files) // 24, 1)][:24]:
-            ep = parse_attempt(f, "1")
-            if ep is not None:
-                train_eps.append(ep)
-
-        test_eps = []
-        for f in x_files:
-            parts = f.split("/")
-            slot, off = parts[1], parts[2]
-            if slot in ("2", "3", "4") and off in hard_offsets:
-                ep = parse_attempt(f, slot)
-                if ep is not None:
-                    test_eps.append(ep)
-
-    assert set(e["slot"] for e in train_eps).isdisjoint(set(e["slot"] for e in test_eps))
-    return train_eps, test_eps
+# ----------------------------------------------------------------------------------------------------------
+# Report
+# ----------------------------------------------------------------------------------------------------------
+def fmt(v: object) -> str:
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            return str(v)
+        return f"{v:.3g}" if abs(v) < 1e4 else f"{v:,.0f}"
+    return str(v)
 
 
-def insertion_similarity_pct(
-    x_pred: np.ndarray, x_real: np.ndarray, fz_pred: np.ndarray, fz_real: np.ndarray
-) -> tuple[float, float, float]:
-    pos_rmse = float(np.sqrt(np.mean(np.sum((x_pred - x_real) ** 2, axis=1))))
-    ref_travel = float(np.sqrt(np.mean(np.sum((x_real - x_real[0]) ** 2, axis=1))))
-    pos_sim = 100.0 * max(0.0, 1.0 - pos_rmse / max(ref_travel, 0.005))
-
-    # Peak & profile contact normal force similarity (ATI Nano25 real wrench)
-    fz_rmse = float(np.sqrt(np.mean((np.abs(fz_pred) - np.abs(fz_real)) ** 2)))
-    fz_ref = float(np.sqrt(np.mean(fz_real ** 2)))
-    f_sim = 100.0 * max(0.0, 1.0 - fz_rmse / max(fz_ref, 1.5))
-    return 0.6 * pos_sim + 0.4 * f_sim, pos_rmse * 1e3, fz_rmse
-
-
-def eval_copper_rings(
-    train_eps: list[dict], test_eps: list[dict]
-) -> tuple[list[dict], list[dict], dict]:
-    def run_ul(
-        eps: list[dict], kp_xy: float, kp_z: float, kd: float, hole_r: float, top_z: float, mu: float
-    ) -> list[dict]:
-        chamfer_r = hole_r + 0.0012
-        lines = []
-        for ep in eps:
-            x0 = ep["x_real"][0]
-            flat = " ".join(f"{p[0]:.6f} {p[1]:.6f} {p[2]:.6f}" for p in ep["x_ref"])
-            lines.append(
-                f"{x0[0]:.6f} {x0[1]:.6f} {x0[2]:.6f} {ep['dt']:.4f} {kp_xy:.1f} {kp_z:.1f} {kd:.1f} "
-                f"{hole_r:.5f} {chamfer_r:.5f} {top_z:.5f} {mu:.3f} {len(ep['x_ref'])} {flat}"
-            )
-        out = subprocess.check_output([str(BIN), "insertion_replay"], input="\n".join(lines) + "\n", text=True)
-        pts = []
-        for ep, ln in zip(eps, out.strip().splitlines()):
-            toks = [float(v) for v in ln.split()]
-            wall_ms, min_gap = toks[0], toks[1]
-            arr = np.array(toks[2:], dtype=np.float64).reshape(-1, 4)
-            sim, pos_mm, fz_n = insertion_similarity_pct(arr[:, :3], ep["x_real"], arr[:, 3], ep["fz_real"])
-            pts.append(
-                {
-                    "category": "copper_rings",
-                    "id": ep["name"],
-                    "wall_ms": wall_ms,
-                    "similarity_pct": sim,
-                    "pos_rmse_mm": pos_mm,
-                    "fz_rmse_n": fz_n,
-                    "min_gap_mm": min_gap * 1e3,
-                }
-            )
-        return pts
-
-    def run_mj(
-        eps: list[dict], kp_xy: float, kp_z: float, kd: float, hole_r: float, top_z: float, mu: float
-    ) -> list[dict]:
-        # Polygonal 12-sided hole cavity + floor in MuJoCo 4.0.1 with Cartesian impedance force
-        n_sides = 12
-        wall_thick = 0.015
-        wall_h = top_z * 0.5
-        wall_w = hole_r * math.tan(math.pi / n_sides) * 1.15
-        walls_xml = []
-        for k in range(n_sides):
-            ang = k * 2.0 * math.pi / n_sides
-            r_mid = hole_r + 0.002 + wall_thick
-            wx, wy = r_mid * math.cos(ang), r_mid * math.sin(ang)
-            qw, qz = math.cos(ang / 2.0), math.sin(ang / 2.0)
-            walls_xml.append(
-                f'<geom type="box" pos="{wx:.6f} {wy:.6f} {wall_h:.6f}" quat="{qw:.6f} 0 0 {qz:.6f}" '
-                f'size="{wall_thick:.5f} {wall_w:.5f} {wall_h:.6f}" friction="{mu} 0.005 0.0001" solref="0.01 1"/>'
-            )
-        xml = f"""
-        <mujoco model="copper_ring_mj">
-          <option timestep="0.004" integrator="implicitfast" cone="elliptic" impratio="10" gravity="0 0 0"/>
-          <worldbody>
-            <geom name="floor" type="plane" pos="0 0 0" size="0.5 0.5 0.01" friction="{mu} 0.005 0.0001" solref="0.01 1"/>
-            {"".join(walls_xml)}
-            <body name="ring" pos="0 0 0.03">
-              <joint name="jx" type="slide" axis="1 0 0"/>
-              <joint name="jy" type="slide" axis="0 1 0"/>
-              <joint name="jz" type="slide" axis="0 0 1"/>
-              <inertial pos="0 0 0" mass="0.5" diaginertia="1e-4 1e-4 1e-4"/>
-              <geom name="ring_g" type="sphere" size="0.002" friction="{mu} 0.005 0.0001" solref="0.01 1"/>
-            </body>
-          </worldbody>
-        </mujoco>
-        """
-        model = mujoco.MjModel.from_xml_string(xml)
-        data = mujoco.MjData(model)
-        pts = []
-        kp = np.array([kp_xy, kp_xy, kp_z], dtype=np.float64)
-        for ep in eps:
-            t0 = time.perf_counter()
-            mujoco.mj_resetData(model, data)
-            data.qpos[:3] = ep["x_real"][0] - np.array([0.0, 0.0, 0.03])
-            mujoco.mj_forward(model, data)
-            substeps = max(1, round(ep["dt"] / model.opt.timestep))
-            pred_x = np.empty_like(ep["x_real"])
-            pred_fz = np.empty(len(ep["x_ref"]), dtype=np.float64)
-            for k, xr in enumerate(ep["x_ref"]):
-                for _ in range(substeps):
-                    pos = data.qpos[:3] + np.array([0.0, 0.0, 0.03])
-                    vel = data.qvel[:3]
-                    data.qfrc_applied[:3] = kp * (xr - pos) - kd * vel
-                    mujoco.mj_step(model, data)
-                pos = data.qpos[:3] + np.array([0.0, 0.0, 0.03])
-                pred_x[k] = pos
-                # Contact constraint force along z
-                pred_fz[k] = float(data.qfrc_constraint[2])
-            wall_ms = (time.perf_counter() - t0) * 1e3
-            sim, pos_mm, fz_n = insertion_similarity_pct(pred_x, ep["x_real"], pred_fz, ep["fz_real"])
-            pts.append(
-                {
-                    "category": "copper_rings",
-                    "id": ep["name"],
-                    "wall_ms": wall_ms,
-                    "similarity_pct": sim,
-                    "pos_rmse_mm": pos_mm,
-                    "fz_rmse_n": fz_n,
-                }
-            )
-        return pts
-
-    # Calibrate strictly on Slot 1 training attempts (disjoint from slots 2, 3, 4)
-    grid = [
-        (kp_xy, kp_z, kd, hr, tz, mu)
-        for kp_xy in (400.0, 900.0)
-        for kp_z in (400.0, 900.0)
-        for kd in (30.0, 60.0)
-        for hr in (0.0012, 0.0018)
-        for tz in (0.0045, 0.0055)
-        for mu in (0.25,)
-    ]
-    best_ul, ul_p = -1.0, grid[0]
-    best_mj, mj_p = -1.0, grid[0]
-    for p in grid:
-        su = float(np.mean([x["similarity_pct"] for x in run_ul(train_eps, *p)]))
-        if su > best_ul:
-            best_ul, ul_p = su, p
-        sm = float(np.mean([x["similarity_pct"] for x in run_mj(train_eps, *p)]))
-        if sm > best_mj:
-            best_mj, mj_p = sm, p
-
-    return run_ul(test_eps, *ul_p), run_mj(test_eps, *mj_p), {"ultisim_params": ul_p, "mujoco_params": mj_p}
+def markdown(report: dict) -> str:
+    hw = report["hardware"]
+    rows = [f"Hardware: {hw['cpu']} ({hw['usable_cpus']} usable of {hw['logical_cpus']} logical CPUs), GPU {hw['gpu']}, "
+            f"{hw['os']}, MuJoCo {hw['mujoco']}, CPU pinning {hw['cpu_pinning']}.", "",
+            "Startup: " + ", ".join(f"{k} {fmt(v)}" for k, v in report["startup"].items()), "",
+            "Test split value (holdout in parentheses); lower is better. Latency: median per-trial wall time on the "
+            "test split, exclusive, one pinned core.", ""]
+    for kind in ("real", "analytic"):
+        for name, r in report["cases"].items():
+            if r["kind"] != kind:
+                continue
+            m = r["metric"]
+            label = name if kind == "real" else f"{name} (ANALYTIC truth, not measured)"
+            rows += [f"### {label}: {m} [{r['unit']}]", "", r["source"], "",
+                     "| Simulator | " + m + " | " + " | ".join(r["extra"]) + f" | latency ms | {r['speed_key']} |",
+                     "|---|" + "---:|" * (len(r["extra"]) + 3)]
+            for sim, s in r["sims"].items():
+                if "skipped" in s:
+                    rows.append(f"| {sim} | {s['skipped']} |")
+                    continue
+                v = fmt(s["test"][m]) + (f" ({fmt(s['holdout'][m])})" if "holdout" in s else "")
+                lat = s.get("latency", {})
+                rows.append(f"| {sim} | {v} | " + " | ".join(fmt(s["test"].get(e, float('nan'))) for e in r["extra"])
+                            + f" | {fmt(lat.get('median_ms', float('nan')))} | {fmt(lat.get(r['speed_key'], float('nan')))} |")
+            rows.append("")
+    rows += ["Speed at matched train accuracy (exclusive, same core): fastest MuJoCo tuner setting whose train score "
+             "is at least as good as ultisim's, re-measured.", "",
+             "| Case | ultisim | speed key | ultisim speed | best MuJoCo speed at that accuracy |", "|---|---|---|---:|---:|"]
+    for name, r in report["cases"].items():
+        for label, sm in r.get("matched_speed", {}).items():
+            mj = sm["mujoco_fastest_matching"]
+            mj_txt = fmt(mj[sm["speed_key"]]) if mj else f"none of {sm['n_mujoco_settings_tried']} reached it"
+            rows.append(f"| {name} | {label} | {sm['speed_key']} | {fmt(sm['ultisim_speed'])} | {mj_txt} |")
+    if report.get("batched"):
+        rows += ["", f"Batched throughput (exclusive): {BATCH_ENVS} envs, control steps per second.", "",
+                 "| Simulator | backend | env ctrl steps/s | scene |", "|---|---|---:|---|"]
+        for sim, b in report["batched"].items():
+            backend = b.get("backend") or f"CPU, {b['procs']} pinned processes"
+            rows.append(f"| {sim} | {backend} | "
+                        f"{fmt(b.get('env_ctrl_steps_per_s', b.get('env_steps_per_sec', float('nan'))))} | {b['scene']} |")
+    return "\n".join(rows) + "\n"
 
 
-# --------------------------------------------------------------------------- 3. Real UR12e Gripper (ALL remaining unseen)
+# ----------------------------------------------------------------------------------------------------------
+def parse_ultisim(specs: list[str]) -> dict[str, dict]:
+    out = {}
+    for s in specs:
+        label, _, js = s.partition("=")
+        assert label and label != "ultisim", f"--ultisim needs a version label, got {s!r}"
+        out[label] = json.loads(js) if js else {}
+    return out
 
-def load_real_ur12e_all() -> tuple[list[dict], list[dict]]:
-    """Load all valid real UR12e bolt_to_tray episodes with a 25-train / remaining-test disjoint split."""
-    ep_dir = DATA / "reality_check_real" / "bolt_to_tray"
-    files = sorted(f for f in ep_dir.glob("*.json") if f.stat().st_size > 1024)
-    eps = []
-    for f in files:
-        d = json.loads(f.read_text())
-        steps = d["steps"]
-        cmds = np.array([s["gripper_command"] for s in steps], dtype=np.float64)
-        meas = np.array([s["proprio"]["gripper"] for s in steps], dtype=np.float64)
-        if cmds.max() - cmds.min() < 0.2 or meas.max() - meas.min() < 0.2:
+
+def run(args: argparse.Namespace) -> dict:
+    single_thread_env()
+    variants = parse_ultisim(args.ultisim)
+    bins = {label: str(uc.BIN) for label in variants}
+    for spec in args.bin:
+        label, _, path = spec.partition("=")
+        assert label in variants, f"--bin {label}: no --ultisim {label}"
+        bins[label] = str(Path(path).resolve())
+    sims = [f"ultisim:{label}" for label in variants] + [s for s in MJ_SIMS if s in args.mujoco.split(",")]
+    pack = load_pack(Path(args.pack), args.subset)
+    cases = [c for c in uc.CASES if not args.cases or c.name in args.cases.split(",")]
+    assert not args.cases or len(cases) == len(args.cases.split(",")), f"unknown case in {args.cases}"
+    report: dict = {"hardware": hardware(), "subset": args.subset, "ultisim_variants": variants, "ultisim_bins": bins,
+                    "cases": {}, "batched": {}}
+
+    def opts(sim: str) -> tuple[dict, str]:
+        label = sim.split(":", 1)[1] if sim.startswith("ultisim:") else None
+        return (variants[label], bins[label]) if label else ({}, str(uc.BIN))
+
+    def runs(case: uc.Case, sim: str) -> bool:
+        return case.world or opts(sim)[0].get("solver", "legacy") != "world"
+
+    units = [(c.name, s) for c in cases for s in sims if runs(c, s)]
+    with ProcessPoolExecutor(max_workers=args.jobs, initializer=single_thread_env) as pool:
+        futs = {u: pool.submit(accuracy_unit, u[0], u[1], *opts(u[1]), pack[u[0]]) for u in units}
+        results = {u: f.result() for u, f in futs.items()}
+    for c in cases:
+        for s in sims:
+            results.setdefault((c.name, s), {"skipped": "no World scene for this case"})
+    for c in cases:
+        report["cases"][c.name] = {"source": c.source, "metric": c.metric, "unit": c.unit, "kind": c.kind,
+                                   "extra": list(c.extra), "speed_key": c.speed_key, "notes": c.notes,
+                                   "n": {p: len(pack[c.name]["items"][p]) for p in PARTS},
+                                   "sims": {s: results[(c.name, s)] for s in sims}}
+    if not args.no_speed:
+        speed_phase(report, cases, sims, pack, opts)
+        report["startup"] = startup_times(bins)
+    else:
+        report["startup"] = {}
+    report["hardware"]["load_avg_end"] = os.getloadavg()
+    return report
+
+
+def speed_phase(report: dict, cases: list[uc.Case], sims: list[str], pack: dict, opts) -> None:  # noqa: ANN001
+    for c in cases:
+        r = report["cases"][c.name]
+        for s in sims:
+            u = r["sims"][s]
+            if "skipped" in u:
+                continue
+            print(f"[speed] {c.name} / {s} latency", flush=True)
+            u["latency"] = exclusive(latency_cores(), latency_unit, c.name, s, *opts(s), pack[c.name], u["fitted"], "test")
+        tuned = r["sims"].get("mujoco_tuned")
+        if tuned is None or "tried" not in tuned["fitted"]:
             continue
-        eps.append({"name": f.name, "dt": float(d.get("step_s", 0.05)), "cmds": cmds, "meas": meas})
-    train_eps = eps[:25]
-    test_eps = eps[25:]
-    assert set(e["name"] for e in train_eps).isdisjoint(set(e["name"] for e in test_eps))
-    return train_eps, test_eps
+        r["matched_speed"] = {}
+        for s in (x for x in sims if x.startswith("ultisim:") and "skipped" not in r["sims"][x]):
+            ul = exclusive(latency_cores(), latency_unit, c.name, s, *opts(s), pack[c.name], r["sims"][s]["fitted"], "train")
+            target = r["sims"][s]["train"]["score"]
+            ok = [t for t in tuned["fitted"]["tried"] if t["train_score"] <= target and t.get(c.speed_key)]
+            ok = sorted(ok, key=lambda t: -t[c.speed_key])[:MATCHED_CANDIDATES]
+            remeasured = [{**exclusive(latency_cores(), latency_unit, c.name, "mujoco_tuned", {}, str(uc.BIN),
+                                       pack[c.name], t["fitted"], "train"), "fitted": t["fitted"]} for t in ok]
+            best = max(remeasured, key=lambda t: t[c.speed_key]) if remeasured else None
+            r["matched_speed"][s] = {"speed_key": c.speed_key, "ultisim_train_score": target,
+                                     "ultisim_speed": ul[c.speed_key], "mujoco_fastest_matching": best,
+                                     "n_mujoco_settings_tried": len(tuned["fitted"]["tried"])}
+    if "mit_push" in report["cases"]:
+        cores = sorted(os.sched_getaffinity(0))[:BATCH_PROCS] if hasattr(os, "sched_getaffinity") else list(range(BATCH_PROCS))
+        for s in sims:
+            u = report["cases"]["mit_push"]["sims"][s]
+            if "skipped" in u:
+                continue
+            print(f"[speed] batched mit_push / {s}", flush=True)
+            report["batched"][s] = batch_push_unit(s, *opts(s), pack["mit_push"], u["fitted"], cores)
 
 
-def eval_real_ur12e_gripper(
-    train_eps: list[dict], test_eps: list[dict]
-) -> tuple[list[dict], list[dict], dict]:
-    def traj_sim(pred: np.ndarray, real: np.ndarray) -> tuple[float, float]:
-        rmse = float(np.sqrt(np.mean((pred - real) ** 2)))
-        ref_m = float(np.sqrt(np.mean((real - real[0]) ** 2)))
-        return 100.0 * max(0.0, 1.0 - rmse / max(ref_m, 0.15)), rmse
-
-    def run_ul(eps: list[dict], vc: float, vo: float, ps: float, pc: float, lag: int) -> list[dict]:
-        lines = [
-            f"{ep['meas'][0]:.6f} {ep['dt']:.6f} {vc:.4f} {vo:.4f} {ps:.4f} {pc:.4f} {lag} {len(ep['cmds'])} "
-            + " ".join(f"{c:.6f}" for c in ep["cmds"])
-            for ep in eps
-        ]
-        out = subprocess.check_output([str(BIN), "gripper_replay"], input="\n".join(lines) + "\n", text=True)
-        pts = []
-        for ep, ln in zip(eps, out.strip().splitlines()):
-            parts = ln.split()
-            wall_ms = float(parts[0])
-            pred = np.array([float(x) for x in parts[1:]], dtype=np.float64)
-            sim, rmse = traj_sim(pred, ep["meas"])
-            pts.append({"category": "ur12e_gripper", "id": ep["name"], "wall_ms": wall_ms, "similarity_pct": sim, "rmse": rmse})
-        return pts
-
-    def run_mj(eps: list[dict], stop_opening: float) -> list[dict]:
-        model = mujoco.MjModel.from_xml_path(str(XML_2F140))
-        data = mujoco.MjData(model)
-        pts = []
-        for ep in eps:
-            t0 = time.perf_counter()
-            mujoco.mj_resetData(model, data)
-            init_len = 0.8 * (1.0 - float(ep["meas"][0]))
-            data.qpos[0], data.qpos[4] = init_len, init_len
-            mujoco.mj_forward(model, data)
-            substeps = max(1, round(ep["dt"] / model.opt.timestep))
-            pred = np.empty(len(ep["cmds"]), dtype=np.float64)
-            for k, cmd in enumerate(ep["cmds"]):
-                data.ctrl[0] = 255.0 * max(0.0, min(1.0, 1.0 - float(cmd)))
-                for _ in range(substeps):
-                    mujoco.mj_step(model, data)
-                pred[k] = max(stop_opening, min(1.0, 1.0 - float(data.ten_length[0]) / 0.8))
-            wall_ms = (time.perf_counter() - t0) * 1e3
-            sim, rmse = traj_sim(pred, ep["meas"])
-            pts.append({"category": "ur12e_gripper", "id": ep["name"], "wall_ms": wall_ms, "similarity_pct": sim, "rmse": rmse})
-        return pts
-
-    best_ul, ul_p = -1.0, (1.0, 0.8, 0.22, 0.1, 2)
-    for vc in (0.8, 1.0, 1.3, 1.8):
-        for vo in (0.6, 0.8, 1.2, 1.8):
-            for ps in (0.19, 0.21, 0.23, 0.25):
-                for pc in (0.04, 0.08, 0.12):
-                    for lag in (0, 1, 2):
-                        s = float(np.mean([p["similarity_pct"] for p in run_ul(train_eps, vc, vo, ps, pc, lag)]))
-                        if s > best_ul:
-                            best_ul, ul_p = s, (vc, vo, ps, pc, lag)
-
-    best_mj, mj_stop = -1.0, 0.21
-    for st in (0.18, 0.19, 0.20, 0.21, 0.22, 0.23, 0.25):
-        s = float(np.mean([p["similarity_pct"] for p in run_mj(train_eps, st)]))
-        if s > best_mj:
-            best_mj, mj_stop = s, st
-
-    return run_ul(test_eps, *ul_p), run_mj(test_eps, mj_stop), {"ultisim_params": ul_p, "mujoco_stop": mj_stop}
-
-
-# --------------------------------------------------------------------------- 4. Leaning Bolt 60s (12 tilts)
-
-def eval_leaning_bolt_12() -> tuple[list[dict], list[dict]]:
-    tilts = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0]
-    out = subprocess.check_output([str(BIN), "leaning_sweep"], text=True)
-    ul_pts = []
-    for ln in out.strip().splitlines():
-        lean, wall_ms, drift, clr_mm = [float(x) for x in ln.split()]
-        ul_pts.append({"category": "leaning_bolt", "id": f"lean_+{lean:.1f}deg", "wall_ms": wall_ms,
-                       "similarity_pct": 100.0 * max(0.0, 1.0 - abs(drift) / 10.0), "drift_deg": drift})
-    mj_pts = []
-    for lean in tilts:
-        t0 = time.perf_counter()
-        r = run_mujoco_leaning_bolt(lean, 60.0)
-        wall_ms = (time.perf_counter() - t0) * 1e3
-        mj_pts.append({"category": "leaning_bolt", "id": f"lean_+{lean:.1f}deg", "wall_ms": wall_ms,
-                       "similarity_pct": 100.0 * max(0.0, 1.0 - abs(r["drift_deg"]) / 10.0), "drift_deg": r["drift_deg"]})
-    return ul_pts, mj_pts
-
-
-# --------------------------------------------------------------------------- 5. Asymmetric Pinch + FEM (10 loads)
-
-def get_converged_fem_reference_mm() -> dict[int, float]:
-    """Converged fine-mesh (360-tet, 5x4x3) 3D Stable Neo-Hookean continuum reference compression (mm)."""
-    out = subprocess.check_output([str(BIN), "pinch_sweep", "--profile", "ref"], text=True)
-    ref = {}
-    for ln in out.strip().splitlines():
-        force, _wall_ms, _tilt, comp_mm, _bulge = [float(x) for x in ln.split()]
-        ref[int(round(force))] = comp_mm
-    return ref
-
-
-def eval_pinch_10() -> tuple[list[dict], list[dict]]:
-    forces = [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0]
-    ref_map = get_converged_fem_reference_mm()
-    out = subprocess.check_output([str(BIN), "pinch_sweep"], text=True)
-    ul_pts = []
-    for ln in out.strip().splitlines():
-        force, wall_ms, tilt, comp_mm, bulge_mm = [float(x) for x in ln.split()]
-        c_ref = ref_map[int(round(force))]
-        kin = 100.0 * max(0.0, 1.0 - abs(tilt) / 2.0)
-        defo = 100.0 * max(0.0, 1.0 - abs(comp_mm - c_ref) / max(c_ref, 0.05))
-        ul_pts.append({"category": "parallel_pinch", "kind": "analytic_physics",
-                       "id": f"pinch_{int(force)}N", "wall_ms": wall_ms,
-                       "similarity_pct": 0.5 * kin + 0.5 * defo})
-    mj_pts = []
-    for force in forces:
-        t0 = time.perf_counter()
-        r = run_mujoco_soft_pinch(force)
-        wall_ms = (time.perf_counter() - t0) * 1e3
-        kin = 100.0 * max(0.0, 1.0 - abs(r["pad_tilt_deg"]) / 2.0)
-        mj_pts.append({"category": "parallel_pinch", "kind": "analytic_physics",
-                       "id": f"pinch_{int(force)}N", "wall_ms": wall_ms,
-                       "similarity_pct": 0.5 * kin})
-    return ul_pts, mj_pts
-
-
-# --------------------------------------------------------------------------- Clean Aggregate PNG Chart
-
-def plot_headline(summary: dict) -> None:
-    plt.rcParams.update(
-        {
-            "font.family": "sans-serif",
-            "font.sans-serif": ["DejaVu Sans", "Helvetica", "Arial"],
-            "axes.edgecolor": "#d1d5db",
-            "axes.linewidth": 1.0,
-            "grid.color": "#e5e7eb",
-            "grid.linestyle": "-",
-            "grid.linewidth": 0.8,
-        }
-    )
-
-    fig, (ax_sc, ax_bar) = plt.subplots(
-        1, 2, figsize=(13.8, 5.8), dpi=200, gridspec_kw={"width_ratios": [1.08, 1.15], "wspace": 0.36}
-    )
-    fig.patch.set_facecolor("#ffffff")
-
-    c_ul, c_mj, c_is = "#2563eb", "#dc2626", "#16a34a"
-    ul_sim = summary["headline"]["ultisim_macro_similarity_pct"]
-    mj_sim = summary["headline"]["mujoco_macro_similarity_pct"]
-    ul_ms = summary["headline"]["ultisim_median_wall_ms"]
-    mj_ms = summary["headline"]["mujoco_median_wall_ms"]
-    n_tot = summary["total_held_out_trials"]
-
-    # Left: ONE crisp aggregate point per simulator
-    ax_sc.set_xscale("log")
-    ax_sc.xaxis.set_minor_formatter(mticker.NullFormatter())
-    ax_sc.grid(True, which="major", zorder=0)
-    ax_sc.scatter([mj_ms], [mj_sim], c=c_mj, s=260, edgecolors="#111827", linewidths=1.3, zorder=4)
-    ax_sc.scatter([ul_ms], [ul_sim], c=c_ul, s=260, edgecolors="#111827", linewidths=1.3, zorder=5)
-    ax_sc.annotate(
-        "",
-        xy=(ul_ms * 1.12, ul_sim - 1.2),
-        xytext=(mj_ms * 0.88, mj_sim + 1.2),
-        arrowprops=dict(arrowstyle="->", color="#6b7280", lw=1.4, ls="--", shrinkA=6, shrinkB=6),
-        zorder=3,
-    )
-    ax_sc.annotate(
-        f"Ultisim (Rust)\n{ul_sim:.1f}% similarity\n{ul_ms:.1f} ms median",
-        (ul_ms, ul_sim), xytext=(16, -8), textcoords="offset points",
-        fontsize=10, fontweight="bold", color="#1d4ed8",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#eff6ff", ec="#93c5fd", lw=1.0),
-    )
-    ax_sc.annotate(
-        f"MuJoCo 4.0.1\n{mj_sim:.1f}% similarity\n{mj_ms:.1f} ms median",
-        (mj_ms, mj_sim), xytext=(-148, -36), textcoords="offset points",
-        fontsize=10, fontweight="bold", color="#991b1b",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#fef2f2", ec="#fca5a5", lw=1.0),
-    )
-    ax_sc.annotate(
-        "Better (faster & closer to 100% reality)",
-        xy=(0.04, 0.92), xycoords="axes fraction",
-        fontsize=9, color="#065f46", fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.25", fc="#ecfdf5", ec="#a7f3d0", lw=0.9),
-    )
-    ax_sc.set_xlim(min(ul_ms, mj_ms) * 0.35, max(ul_ms, mj_ms) * 3.2)
-    ax_sc.set_ylim(0, 105)
-    ax_sc.set_xlabel("Median wall duration per trial (ms, log scale)", fontsize=10.5, color="#374151")
-    ax_sc.set_ylabel("Macro motion similarity vs reality (%)", fontsize=10.5, color="#374151")
-    ax_sc.set_title(f"Aggregate Headline ({n_tot} Unsubsampled Held-Out Tests)", fontsize=11.5, fontweight="bold", pad=10)
-
-    # Right: 5 unsaturated categories sorted by MuJoCo score (hardest for legacy sims at top!)
-    cat_labels = {
-        "parallel_pinch": "2F-140 Pinch + 3D FEM",
-        "copper_rings": "Real Franka Ring Insert",
-        "leaning_bolt": "Leaning Bolt 60s Creep",
-        "mit_push": "Real MIT Push",
-        "ur12e_gripper": "Real UR12e Gripper",
-    }
-    ordered = sorted(summary["per_category"].items(), key=lambda kv: kv[1]["mujoco_similarity_pct"])
-    y = np.arange(len(ordered))
-    h = 0.36
-    ul_vals = [v["ultisim_similarity_pct"] for _, v in ordered]
-    mj_vals = [v["mujoco_similarity_pct"] for _, v in ordered]
-    labels = [f"{cat_labels[k]}\n(n={v['n_trials']})" for k, v in ordered]
-
-    ax_bar.grid(True, axis="x", zorder=0)
-    b1 = ax_bar.barh(y + h / 2, ul_vals, height=h, color=c_ul, edgecolor="#111827", linewidth=0.7, zorder=3)
-    b2 = ax_bar.barh(y - h / 2, mj_vals, height=h, color=c_mj, edgecolor="#111827", linewidth=0.7, zorder=3)
-    for bar in b1:
-        w = bar.get_width()
-        ax_bar.text(w + 1.5, bar.get_y() + bar.get_height() / 2, f"{w:.1f}%", va="center", fontsize=9, fontweight="bold", color="#1d4ed8")
-    for bar in b2:
-        w = bar.get_width()
-        ax_bar.text(w + 1.5, bar.get_y() + bar.get_height() / 2, f"{w:.1f}%", va="center", fontsize=9, fontweight="bold", color="#991b1b")
-
-    ax_bar.set_yticks(y)
-    ax_bar.set_yticklabels(labels, fontsize=9.5, color="#1f2937")
-    ax_bar.invert_yaxis()
-    ax_bar.set_xlim(0, 114)
-    ax_bar.set_xlabel("Motion similarity vs reality (%)", fontsize=10.5, color="#374151")
-    ax_bar.set_title("5 Regimes (Sorted Hardest for Legacy Sim First)", fontsize=11.5, fontweight="bold", pad=10)
-
-    handles = [
-        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=c_ul, markeredgecolor="#111827",
-                   markersize=9, label=f"Ultisim (Rust, Apple M4): {ul_sim:.1f}% macro similarity ({ul_ms:.1f} ms median)"),
-        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=c_mj, markeredgecolor="#111827",
-                   markersize=9, label=f"MuJoCo 4.0.1 (Apple M4): {mj_sim:.1f}% macro similarity ({mj_ms:.1f} ms median)"),
-        plt.Line2D([0], [0], marker="s", color="w", markerfacecolor="none", markeredgecolor=c_is,
-                   markeredgewidth=1.6, markersize=8,
-                   label="Isaac Sim / PhysX 5: pending Linux NVIDIA GPU run (benchmarks/compare_vs_isaac.py)"),
-    ]
-    fig.suptitle(
-        f"UltiBench v0.2 ({n_tot} Strictly Held-Out Real-World Tests): Speed vs Motion Similarity to Reality",
-        fontsize=13, fontweight="bold", y=0.97, color="#111827",
-    )
-    fig.legend(
-        handles=handles, loc="lower center", ncol=1, frameon=True,
-        facecolor="#f9fafb", edgecolor="#e5e7eb", fontsize=9, bbox_to_anchor=(0.5, 0.01),
-    )
-    fig.subplots_adjust(left=0.065, right=0.975, top=0.86, bottom=0.22)
-
-    svg_path = ASSETS / "ultibench_headline_scatter.svg"
-    png_path = ASSETS / "ultibench_headline_scatter.png"
-    fig.savefig(svg_path, format="svg")
-    fig.savefig(png_path, format="png", dpi=200)
-    plt.close(fig)
-    print(f"Saved: {svg_path}")
-    print(f"Saved: {png_path}")
+def self_test() -> None:
+    """Checks of the ultisim plug-in interface against the built binary (run: --self-test)."""
+    b = str(uc.BIN)
+    commands = [("mit_push", {}, [b, "mit_push"]), ("mit_push", {"profile": "fast"}, [b, "mit_push", "profile=fast"]),
+                ("mit_push", {"solver": "legacy", "profile": "ultra"}, [b, "mit_push", "profile=ultra"])]
+    for mode, options, want in commands:
+        assert uc.ultisim_command(mode, options) == want, (mode, options, uc.ultisim_command(mode, options))
+    world_ok = uc.world_scene_supported(b, "push")
+    errors = [("gripper_replay", {"solver": "world"}, ValueError, "no World scene"),
+              ("biaxial_elastomer", {"solver": "world"}, ValueError, "no World scene"),
+              ("mit_push", {"solver": "bogus"}, ValueError, "'legacy' or 'world'")]
+    if not world_ok:
+        errors.append(("mit_push", {"solver": "world"}, RuntimeError, "has no `world push` scene"))
+    for mode, options, exc, text in errors:
+        try:
+            uc.ultisim_command(mode, options)
+        except exc as e:
+            assert text in str(e), (mode, options, str(e))
+        else:
+            raise AssertionError(f"{mode} {options}: expected {exc.__name__}")
+    try:
+        uc.ultisim_bin("mit_push", "", {"bogus": 1})
+    except RuntimeError as e:
+        assert "does not apply options" in str(e), str(e)
+    else:
+        raise AssertionError("the binary accepted an option no mode applies")
+    for solver, line, want in [("legacy", "1 2 3 -0.001 0.0002 500 7.5", (1, 2, 3, -0.001, 0.0002, 7.5)),
+                               ("world", "1 2 3 -0.001 500 7.5 40 300 0.0002", (1, 2, 3, -0.001, 0.0002, 7.5))]:
+        assert uc.parse_push_line(line, solver) == want, (solver, uc.parse_push_line(line, solver))
+    print(f"self-test ok ({len(commands)} commands, {len(errors) + 1} errors, 2 output formats; world push "
+          f"{'supported' if world_ok else 'not in this binary'})")
 
 
 def main() -> None:
-    print("1/5 MIT Push (20 train / ALL unseen rep=1 pushes)...")
-    mit_tr, mit_te = load_mit_push_unsubsampled()
-    mit_ul, mit_mj, mit_fit = eval_mit_push(mit_tr, mit_te)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ultisim", action="append", default=[], help="LABEL[=JSON options], repeatable")
+    ap.add_argument("--bin", action="append", default=[], help="LABEL=PATH: ultisim_bench build for that label")
+    ap.add_argument("--mujoco", default="mujoco_default,mujoco_tuned", help="MuJoCo variants to run ('' for none)")
+    ap.add_argument("--cases", default="", help="comma-separated case names (default: all)")
+    ap.add_argument("--subset", type=int, default=None, help="first N items of every split part (smoke runs)")
+    ap.add_argument("--pack", default=str(PACK_PATH))
+    ap.add_argument("--out", default=str(RESULTS_JSON))
+    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--no-speed", action="store_true", help="skip the exclusive speed phases")
+    ap.add_argument("--make-pack", action="store_true", help="build the pack from data/ and the splits file")
+    ap.add_argument("--self-test", action="store_true", help="check the ultisim options interface, then exit")
+    args = ap.parse_args()
+    if args.self_test:
+        self_test()
+        return
+    if args.make_pack:
+        make_pack(Path(args.pack))
+        return
+    assert args.ultisim, "give at least one --ultisim LABEL"
+    report = run(args)
+    out = Path(args.out)
+    out.write_text(json.dumps(uc_json(report), indent=1) + "\n")
+    out.with_suffix(".md").write_text(markdown(report))
+    print(markdown(report))
+    print(f"Saved {out} and {out.with_suffix('.md')}")
 
-    print("2/5 Real Franka Copper Ring Insertion (slot 1 train / ALL 120 hard misaligned on slots 2,3,4)...")
-    cr_tr, cr_te = load_copper_rings_splits()
-    cr_ul, cr_mj, cr_fit = eval_copper_rings(cr_tr, cr_te)
 
-    print("3/5 Real UR12e + Robotiq 2F-140 Gripper (15 train / ALL remaining unseen real episodes)...")
-    gr_tr, gr_te = load_real_ur12e_all()
-    gr_ul, gr_mj, gr_fit = eval_real_ur12e_gripper(gr_tr, gr_te)
-
-    print("4/5 Leaning M24x70 Bolt 60 s Static Friction Hold (12 tilts)...")
-    ln_ul, ln_mj = eval_leaning_bolt_12()
-
-    print("5/5 2F-140 Asymmetric Edge Pinch + 3D Silicone FEM (10 loads)...")
-    pn_ul, pn_mj = eval_pinch_10()
-
-    all_ul = mit_ul + cr_ul + gr_ul + ln_ul + pn_ul
-    all_mj = mit_mj + cr_mj + gr_mj + ln_mj + pn_mj
-
-    cats = ["mit_push", "copper_rings", "ur12e_gripper", "leaning_bolt", "parallel_pinch"]
-    per_cat = {}
-    for c in cats:
-        u = [p for p in all_ul if p["category"] == c]
-        m = [p for p in all_mj if p["category"] == c]
-        per_cat[c] = {
-            "n_trials": len(u),
-            "ultisim_similarity_pct": float(np.mean([p["similarity_pct"] for p in u])),
-            "mujoco_similarity_pct": float(np.mean([p["similarity_pct"] for p in m])),
-            "ultisim_median_ms": float(np.median([p["wall_ms"] for p in u])),
-            "mujoco_median_ms": float(np.median([p["wall_ms"] for p in m])),
-        }
-
-    # Filter out any regime already saturated on MuJoCo (>= 95%)
-    active_cats = [c for c in cats if per_cat[c]["mujoco_similarity_pct"] < 95.0]
-    active_ul = [p for p in all_ul if p["category"] in active_cats]
-    active_mj = [p for p in all_mj if p["category"] in active_cats]
-
-    summary = {
-        "total_held_out_trials": len(active_ul),
-        "active_categories": active_cats,
-        "headline": {
-            "ultisim_macro_similarity_pct": float(np.mean([per_cat[c]["ultisim_similarity_pct"] for c in active_cats])),
-            "mujoco_macro_similarity_pct": float(np.mean([per_cat[c]["mujoco_similarity_pct"] for c in active_cats])),
-            "ultisim_trial_weighted_pct": float(np.mean([p["similarity_pct"] for p in active_ul])),
-            "mujoco_trial_weighted_pct": float(np.mean([p["similarity_pct"] for p in active_mj])),
-            "ultisim_median_wall_ms": float(np.median([p["wall_ms"] for p in active_ul])),
-            "mujoco_median_wall_ms": float(np.median([p["wall_ms"] for p in active_mj])),
-        },
-        "per_category": {c: per_cat[c] for c in active_cats},
-        "disjoint_train_fits": {"mit_push": mit_fit, "copper_rings": cr_fit, "ur12e_gripper": gr_fit},
-        "isaac_sim": None,
-    }
-
-    out_path = ROOT / "benchmarks" / "ultibench_results.json"
-    out_path.write_text(json.dumps({"summary": summary, "trials": {"ultisim": active_ul, "mujoco_4_0_1": active_mj}}, indent=2) + "\n")
-    plot_headline(summary)
-    print(json.dumps(summary, indent=2))
+def uc_json(obj: object) -> object:
+    """JSON-safe copy: arrays to lists, tuples to lists, non-finite floats kept as strings."""
+    obj = to_json(obj)
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {k: uc_json(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [uc_json(v) for v in obj]
+    return obj
 
 
 if __name__ == "__main__":
