@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import os
 import subprocess
 import sys
 import time
@@ -40,7 +41,7 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "release" / "ultisim_bench"
 FIXTURES = ROOT / "tests" / "fixtures"
-ENGINE = Path("/Users/aymeric/Documents/Code/DAVE/reality-check-contestant-pack/reality-check-practice/engine")
+ENGINE = Path(os.environ.get("RC_ENGINE", "/Users/aymeric/Documents/Code/DAVE/reality-check-contestant-pack/reality-check-practice/engine"))
 sys.path.insert(0, str(ENGINE))
 
 from rc_engine import cell as CELL  # noqa: E402
