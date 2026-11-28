@@ -1,6 +1,8 @@
 use std::io::{self, BufRead};
 use std::time::Instant;
 
+use ultisim::gripper::DriveParams;
+use ultisim::replay::{replay_episode, Frame, GapTable, PartPhysics};
 use ultisim::SimWorld;
 
 fn main() {
@@ -160,6 +162,52 @@ fn main() {
                 );
                 let vals: Vec<String> = res.openings.iter().map(|v| format!("{v:.6}")).collect();
                 println!("{:.4} {}", res.wall_ms, vals.join(" "));
+            }
+        }
+        "real_replay" => {
+            // Reality Check real-episode replay (benchmarks/real_reality_check.py). One episode per line:
+            // delay v_close v_open accel stroke squeeze force_n mass mu substeps opening0 want_tips N
+            // then N frames of: q0..q5 cmd part_width supported(0/1).
+            // Stdout per episode: N openings, N held flags, then 3N fingertip coordinates if requested.
+            let table = GapTable::new();
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.expect("stdin read failed");
+                let v: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap_or_else(|e| panic!("bad number {s:?}: {e}")))
+                    .collect();
+                assert!(v.len() >= 13, "real_replay: header too short");
+                let p = DriveParams {
+                    delay_s: v[0],
+                    v_close: v[1],
+                    v_open: v[2],
+                    accel: v[3],
+                    stroke_m: v[4],
+                    squeeze_m: v[5],
+                    force_n: v[6],
+                };
+                let part = PartPhysics { mass: v[7], mu: v[8] };
+                let (substeps, opening0, want_tips, n) = (v[9] as usize, v[10], v[11] > 0.5, v[12] as usize);
+                assert_eq!(v.len(), 13 + 9 * n, "real_replay: expected {n} frames of 9 values");
+                let frames: Vec<Frame> = (0..n)
+                    .map(|k| {
+                        let r = &v[13 + 9 * k..22 + 9 * k];
+                        Frame {
+                            q: [r[0], r[1], r[2], r[3], r[4], r[5]],
+                            cmd: r[6],
+                            part_width: r[7],
+                            supported: r[8] > 0.5,
+                        }
+                    })
+                    .collect();
+                let out = replay_episode(&frames, 20.0, p, part, opening0, substeps, want_tips.then_some(&table));
+                let mut cols: Vec<String> = out.opening.iter().map(|o| format!("{o:.7}")).collect();
+                cols.extend(out.held.iter().map(|&h| if h { "1".to_string() } else { "0".to_string() }));
+                for t in &out.fingertip {
+                    cols.extend(t.0.iter().map(|c| format!("{c:.7}")));
+                }
+                println!("{}", cols.join(" "));
             }
         }
         other => panic!("unknown mode: {other}"),
