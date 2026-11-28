@@ -8,6 +8,7 @@ pub mod mesh;
 pub mod scene;
 pub mod solver;
 pub mod thread;
+pub mod world;
 
 pub use abd::AffineBody;
 pub use fem::{FemMesh, Material};

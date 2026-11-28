@@ -1791,3 +1791,570 @@ impl SimWorld {
         }
     }
 }
+
+// ===================== Monolithic World scenes =====================
+
+use crate::world::{Body, BoxShape, CylinderZ, Pose, Sdf, SolverOptions, World};
+use std::sync::Arc;
+
+#[derive(Clone, Debug)]
+pub struct WorldLeanResult {
+    pub initial_tilt_deg: f64,
+    pub final_tilt_deg: f64,
+    pub drift_deg: f64,
+    /// Largest gap among the contacts carrying load at the end (0 = touching, the real value).
+    pub rest_gap_max_m: f64,
+    pub min_gap_m: f64,
+    pub steps: usize,
+    pub newton_iters: usize,
+    /// Sum of vertical barrier forces over the weight (1 = static equilibrium reached).
+    pub support_ratio: f64,
+    pub wall_s: f64,
+}
+
+fn support_ratio(w: &World, weight: f64) -> f64 {
+    w.contacts().iter().map(|c| c.force * c.normal.0[2]).sum::<f64>() / weight
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldHoleResult {
+    pub depth_mm: f64,
+    pub radial_err_mm: f64,
+    pub rest_gap_max_m: f64,
+    pub min_gap_m: f64,
+    pub support_ratio: f64,
+    pub wall_s: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldPinchResult {
+    pub normal_force_n: f64,
+    pub bolt_slip_mm: f64,
+    pub bolt_tilt_deg: f64,
+    pub max_pad_compression_mm: f64,
+    pub min_gap_m: f64,
+    pub min_tet_volume: f64,
+    pub wall_s: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldDropResult {
+    /// Body position every 10 ms.
+    pub samples: Vec<[f64; 3]>,
+    pub wall_s: f64,
+    pub steps: usize,
+    pub coarse_steps: usize,
+    /// Work: Newton iterations (assemble + linear solve + line search each).
+    pub newton_iters: usize,
+}
+
+fn plane(point: Vec3, normal: Vec3) -> Arc<dyn crate::world::Sdf> {
+    Arc::new(ContactGeometry::Plane { point, normal })
+}
+
+fn load_bearing_gap_max(w: &World) -> f64 {
+    // Contacts that carry at least 1% of the largest contact force: these are the resting contacts.
+    let cs = w.contacts();
+    let fmax = cs.iter().map(|c| c.force).fold(0.0, f64::max);
+    cs.iter()
+        .filter(|c| c.force >= 0.01 * fmax)
+        .map(|c| c.gap)
+        .fold(0.0, f64::max)
+}
+
+pub fn tilt_deg(a: Mat3) -> f64 {
+    a.col(2).normalized().0[2].clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Leaning M24x70 bolt against a fixture wall (dimensions of `run_leaning_bolt_test`, head on a hex edge) in the
+/// monolithic World with small d_hat: settle 0.25 s, then measure tilt drift over `duration_s`.
+pub fn world_leaning_bolt(lean_over_deg: f64, duration_s: f64, opts: SolverOptions) -> WorldLeanResult {
+    let mass: f64 = 0.035;
+    let mut w = leaning_bolt_world(lean_over_deg, opts);
+    let t0 = Instant::now();
+    w.advance_to(0.25);
+    let initial_tilt_deg = tilt_deg(w.body_mat(0));
+    w.advance_to(0.25 + duration_s);
+    let wall_s = t0.elapsed().as_secs_f64();
+    WorldLeanResult {
+        initial_tilt_deg,
+        final_tilt_deg: tilt_deg(w.body_mat(0)),
+        drift_deg: (tilt_deg(w.body_mat(0)) - initial_tilt_deg).abs(),
+        rest_gap_max_m: load_bearing_gap_max(&w),
+        min_gap_m: w.stats.min_gap,
+        steps: w.stats.steps,
+        newton_iters: w.stats.newton_iters,
+        support_ratio: support_ratio(&w, mass * 9.81),
+        wall_s,
+    }
+}
+
+/// The leaning bolt World at t = 0 (bolt 0.5 d_hat off the floor and the wall).
+pub fn leaning_bolt_world(lean_over_deg: f64, opts: SolverOptions) -> World {
+    let len: f64 = 0.070;
+    let r_head: f64 = 0.018;
+    let r_shank: f64 = 0.012;
+    let mass: f64 = 0.035;
+    // The hexagonal head rests on an EDGE (two vertices at +-30 deg about the lean plane), the
+    // pose a real hex head settles into. Resting on a single vertex is an unstable equilibrium:
+    // with one floor point and one wall point the bolt is an inverted pendulum about the line
+    // through them (growth rate 13.9 1/s at +8 deg), held only while round-off keeps the mirror
+    // symmetry exact, so its "zero creep" depended on where Newton started.
+    let r_support = r_head * (std::f64::consts::PI / 6.0).cos();
+    let tip_over_deg = (r_support / (0.5 * len)).atan().to_degrees();
+    let theta = (tip_over_deg + lean_over_deg).to_radians();
+    let rot = Mat3::rot_y(-theta);
+    let mut samples = Vec::new();
+    for k in 0..6 {
+        let ang = (k as f64 + 0.5) * std::f64::consts::TAU / 6.0;
+        let (s, c) = ang.sin_cos();
+        samples.push(Vec3::new(r_head * c, r_head * s, -0.5 * len));
+        samples.push(Vec3::new(r_shank * c, r_shank * s, 0.5 * len));
+    }
+    let gap0 = 0.5 * opts.d_hat;
+    let mut min_x = f64::INFINITY;
+    let mut min_z = f64::INFINITY;
+    for &lp in &samples {
+        let w = rot.mul_vec(lp);
+        min_x = min_x.min(w.0[0]);
+        min_z = min_z.min(w.0[2]);
+    }
+    let pos0 = Vec3::new(-min_x + gap0, 0.0, -min_z + gap0);
+    let ixx = mass * (len * len / 12.0 + r_head * r_head / 4.0);
+    let izz = mass * (r_head * r_head / 2.0);
+    let friction = FrictionParams {
+        mu_static: 0.55,
+        mu_kinetic: 0.40,
+        v_stribeck: 0.01,
+        eps_v: 1.0e-6,
+    };
+    let radius = ((0.5 * len).powi(2) + r_head * r_head).sqrt() * 1.0001;
+    let body = Body::from_inertia(mass, [ixx, ixx, izz], 3.0e-5, 2.0e9, samples, None, friction, radius);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), friction);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)), friction);
+    w.add_body(body, Pose::new(rot, pos0), Vec3::ZERO, Vec3::ZERO);
+    w
+}
+
+/// Fastener ring dropped off-centre onto a chamfered hole or hex pocket (same geometry as
+/// `run_hole_insertion_test`), 2 s in the World.
+pub fn world_hole_insertion(use_hex: bool, opts: SolverOptions) -> WorldHoleResult {
+    let top_z = 0.04;
+    let geom = if use_hex {
+        ContactGeometry::HexPocket {
+            center_xy: [0.0, 0.0],
+            top_z,
+            depth: 0.025,
+            inradius: 0.016,
+            yaw: 0.0,
+        }
+    } else {
+        ContactGeometry::ChamferedHole {
+            center_xy: [0.0, 0.0],
+            top_z,
+            depth: 0.035,
+            hole_radius: 0.014,
+            chamfer_depth: 0.008,
+            chamfer_radius: 0.022,
+        }
+    };
+    let r_part = 0.0125;
+    let h_part = 0.020;
+    let mut samples = Vec::new();
+    for k in 0..8 {
+        let ang = (k as f64) * std::f64::consts::TAU / 8.0;
+        let (s, c) = ang.sin_cos();
+        samples.push(Vec3::new(r_part * c, r_part * s, -0.5 * h_part));
+        samples.push(Vec3::new(r_part * c, r_part * s, 0.5 * h_part));
+    }
+    let mass = 0.030;
+    let ixx = mass * (3.0 * r_part * r_part + h_part * h_part) / 12.0;
+    let izz = mass * r_part * r_part / 2.0;
+    let friction = FrictionParams {
+        mu_static: 0.12,
+        mu_kinetic: 0.10,
+        v_stribeck: 0.02,
+        eps_v: 1e-4,
+    };
+    let radius = (r_part * r_part + 0.25 * h_part * h_part).sqrt() * 1.0001;
+    let body = Body::from_inertia(mass, [ixx, ixx, izz], 2.0e-5, 1.0e9, samples, None, friction, radius);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(Arc::new(geom), friction);
+    w.add_body(body, Pose::new(Mat3::IDENTITY, Vec3::new(0.0045, 0.001, top_z + 0.013)), Vec3::ZERO, Vec3::ZERO);
+    let t0 = Instant::now();
+    w.advance_to(2.0);
+    let wall_s = t0.elapsed().as_secs_f64();
+    let p = w.body_pos(0);
+    WorldHoleResult {
+        depth_mm: (top_z - (p.0[2] - 0.5 * h_part)) * 1e3,
+        radial_err_mm: (p.0[0] * p.0[0] + p.0[1] * p.0[1]).sqrt() * 1e3,
+        rest_gap_max_m: load_bearing_gap_max(&w),
+        min_gap_m: w.stats.min_gap,
+        support_ratio: support_ratio(&w, mass * 9.81),
+        wall_s,
+    }
+}
+
+/// Bolt thrown with spin: about 0.3 s of free flight, landing on a table, settling until 0.6 s.
+pub fn world_drop_episode(opts: SolverOptions) -> WorldDropResult {
+    let len: f64 = 0.070;
+    let r: f64 = 0.012;
+    let mass: f64 = 0.035;
+    let mut samples = Vec::new();
+    for k in 0..8 {
+        let ang = (k as f64) * std::f64::consts::TAU / 8.0;
+        let (s, c) = ang.sin_cos();
+        samples.push(Vec3::new(r * c, r * s, -0.5 * len));
+        samples.push(Vec3::new(r * c, r * s, 0.5 * len));
+    }
+    let ixx = mass * (len * len / 12.0 + r * r / 4.0);
+    let izz = mass * r * r / 2.0;
+    let friction = FrictionParams {
+        mu_static: 0.45,
+        mu_kinetic: 0.35,
+        v_stribeck: 0.01,
+        eps_v: 1.0e-5,
+    };
+    let radius = ((0.5 * len).powi(2) + r * r).sqrt() * 1.0001;
+    let body = Body::from_inertia(mass, [ixx, ixx, izz], 3.0e-5, 2.0e9, samples, None, friction, radius);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), friction);
+    w.add_body(
+        body,
+        Pose::new(Mat3::rot_x(0.3), Vec3::new(0.0, 0.0, 0.25)),
+        Vec3::new(0.4, 0.1, 0.5),
+        Vec3::new(3.0, 1.0, 0.5),
+    );
+    let t0 = Instant::now();
+    let mut out = Vec::new();
+    for k in 1..=60 {
+        w.advance_to(0.01 * k as f64);
+        out.push(w.body_pos(0).0);
+    }
+    WorldDropResult {
+        samples: out,
+        wall_s: t0.elapsed().as_secs_f64(),
+        steps: w.stats.steps,
+        coarse_steps: w.stats.coarse_body_steps,
+        newton_iters: w.stats.newton_iters,
+    }
+}
+
+/// Two FEM silicone pads on position-driven fingers squeeze a vertical bolt under gravity.
+/// The fingers close by (0.05 mm + squeeze) in 20 ms, then hold for 0.5 s; slip is the bolt's
+/// vertical drop during the hold.
+pub fn world_pinch(mu: f64, squeeze_m: f64, opts: SolverOptions) -> WorldPinchResult {
+    let silicone = Material {
+        youngs_modulus: 2.0e6,
+        poisson_ratio: 0.45,
+        density: 1150.0,
+    };
+    let bolt_r = 0.008;
+    let bolt_hl = 0.025;
+    let bolt_m = 0.08;
+    let pad_t = 0.006;
+    let gap0 = 5.0e-5;
+    let friction = FrictionParams {
+        mu_static: mu,
+        mu_kinetic: 0.85 * mu,
+        v_stribeck: 0.02,
+        eps_v: 1.0e-5,
+    };
+    let ixx = bolt_m * (3.0 * bolt_r * bolt_r + 4.0 * bolt_hl * bolt_hl) / 12.0;
+    let izz = bolt_m * bolt_r * bolt_r / 2.0;
+    let bolt = Body::from_inertia(
+        bolt_m,
+        [ixx, ixx, izz],
+        std::f64::consts::PI * bolt_r * bolt_r * 2.0 * bolt_hl,
+        1.0e9,
+        Vec::new(),
+        Some(Arc::new(CylinderZ { radius: bolt_r, half_len: bolt_hl })),
+        friction,
+        (bolt_r * bolt_r + bolt_hl * bolt_hl).sqrt(),
+    );
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_body(bolt, Pose::IDENTITY, Vec3::ZERO, Vec3::ZERO);
+    let mut placements = Vec::new();
+    for side in [-1.0_f64, 1.0] {
+        let k = w.add_kinematic(Vec::new(), None, friction, 0.0, Pose::IDENTITY);
+        let (mut pad, _) = build_silicone_pad(silicone, [4, 4, 2]);
+        // Pad local +z (its free face) points toward the bolt axis.
+        let rot = Mat3::rot_y(-side * std::f64::consts::FRAC_PI_2);
+        let place = Pose::new(rot, Vec3::new(side * (bolt_r + pad_t + gap0), 0.0, 0.0));
+        let mut attach = vec![None; pad.pos.len()];
+        for i in 0..pad.pos.len() {
+            pad.pos[i] = place.apply(pad.rest_pos[i]);
+            if pad.pinned[i] {
+                attach[i] = Some((k, pad.pos[i]));
+            }
+        }
+        w.add_fem(pad, attach);
+        w.set_kinematic_target(k, Pose::new(Mat3::IDENTITY, Vec3::new(-side * (gap0 + squeeze_m), 0.0, 0.0)), 0.02);
+        placements.push((k, place));
+    }
+    let t0 = Instant::now();
+    w.advance_to(0.05);
+    // Grip force once the fingers have closed, before the hold phase.
+    let normal_force_n: f64 = w
+        .contacts()
+        .iter()
+        .filter(|c| c.shape == crate::world::ShapeSrc::Body(0))
+        .map(|c| c.force * c.normal.0[0].abs())
+        .sum::<f64>()
+        * 0.5;
+    let z_start = w.body_pos(0).0[2];
+    w.advance_to(0.55);
+    let wall_s = t0.elapsed().as_secs_f64();
+    let mut max_comp: f64 = 0.0;
+    let mut min_vol = f64::INFINITY;
+    for (f, &(k, place)) in placements.iter().enumerate() {
+        let finger = w.kin_pose(k, w.time);
+        let mesh = &w.fems[f].mesh;
+        let xs = w.fem_positions(f);
+        for i in 0..xs.len() {
+            if (mesh.rest_pos[i].0[2] - pad_t).abs() < 1e-9 {
+                let local = place.inv_apply(finger.inv_apply(xs[i]));
+                max_comp = max_comp.max(pad_t - local.0[2]);
+            }
+        }
+        let mut m = (**mesh).clone();
+        m.pos = xs.to_vec();
+        min_vol = min_vol.min(m.min_signed_volume());
+    }
+    WorldPinchResult {
+        normal_force_n,
+        bolt_slip_mm: (z_start - w.body_pos(0).0[2]) * 1e3,
+        bolt_tilt_deg: tilt_deg(w.body_mat(0)),
+        max_pad_compression_mm: max_comp * 1e3,
+        min_gap_m: w.stats.min_gap,
+        min_tet_volume: min_vol,
+        wall_s,
+    }
+}
+
+/// MIT Push replay in the World: a full 3D affine block on a table (16 bottom samples against the
+/// table plane) pushed by a kinematic cylindrical pusher (24 rim samples against the block's box
+/// distance field) that follows the recorded tip trajectory.
+#[allow(clippy::too_many_arguments)]
+pub fn world_planar_push(
+    obj_init_xy: [f64; 2],
+    obj_init_theta: f64,
+    tip_traj_xy: &[[f64; 2]],
+    dt: f64,
+    half_extents: [f64; 2],
+    mass: f64,
+    pusher_radius: f64,
+    mu_table: f64,
+    mu_pusher: f64,
+    opts: SolverOptions,
+) -> (PlanarPushResult, crate::world::Stats) {
+    let t0 = Instant::now();
+    let (mut w, k) = push_world(obj_init_xy, obj_init_theta, tip_traj_xy[0], half_extents, mass, pusher_radius, mu_table, mu_pusher, opts);
+    drive_push(&mut w, k, tip_traj_xy, dt);
+    let p = w.body_pos(0);
+    let a = w.body_mat(0);
+    let wall = t0.elapsed().as_secs_f64().max(1e-9);
+    (
+        PlanarPushResult {
+            final_xy: [p.0[0], p.0[1]],
+            final_theta: a.0[1][0].atan2(a.0[0][0]),
+            min_gap_m: w.stats.min_gap,
+            steps_per_sec: tip_traj_xy.len().saturating_sub(1) as f64 / wall,
+        },
+        w.stats.clone(),
+    )
+}
+
+/// The MIT Push World at t = 0: table (static 0, friction mu_table), block (body 0, its shape
+/// carries the pusher friction mu_pusher) and the pusher (kinematic, returned index).
+#[allow(clippy::too_many_arguments)]
+pub fn push_world(
+    obj_init_xy: [f64; 2],
+    obj_init_theta: f64,
+    tip0_xy: [f64; 2],
+    half_extents: [f64; 2],
+    mass: f64,
+    pusher_radius: f64,
+    mu_table: f64,
+    mu_pusher: f64,
+    opts: SolverOptions,
+) -> (World, usize) {
+    let [hx, hy] = half_extents;
+    let hz = 0.0065;
+    let mut samples = Vec::with_capacity(16);
+    for ix in 0..4 {
+        for iy in 0..4 {
+            let lx = -hx + 2.0 * hx * (ix as f64 + 0.5) / 4.0;
+            let ly = -hy + 2.0 * hy * (iy as f64 + 0.5) / 4.0;
+            samples.push(Vec3::new(lx, ly, -hz));
+        }
+    }
+    let table_fric = FrictionParams {
+        mu_static: mu_table,
+        mu_kinetic: mu_table * 0.92,
+        v_stribeck: 0.015,
+        eps_v: 2.0e-4,
+    };
+    let push_fric = FrictionParams {
+        mu_static: mu_pusher,
+        mu_kinetic: mu_pusher * 0.90,
+        v_stribeck: 0.02,
+        eps_v: 5.0e-4,
+    };
+    let ixx = mass * (4.0 * hy * hy + 4.0 * hz * hz) / 12.0;
+    let iyy = mass * (4.0 * hx * hx + 4.0 * hz * hz) / 12.0;
+    let izz = mass * (4.0 * hx * hx + 4.0 * hy * hy) / 12.0;
+    let radius = (hx * hx + hy * hy + hz * hz).sqrt() * 1.0001;
+    let block = Body::from_inertia(
+        mass,
+        [ixx, iyy, izz],
+        8.0 * hx * hy * hz,
+        1.0e9,
+        samples,
+        Some(Arc::new(BoxShape { half: Vec3::new(hx, hy, hz) })),
+        push_fric,
+        radius,
+    );
+    let ring: Vec<Vec3> = (0..24)
+        .map(|k| {
+            let a = k as f64 * std::f64::consts::TAU / 24.0;
+            Vec3::new(pusher_radius * a.cos(), pusher_radius * a.sin(), 0.0)
+        })
+        .collect();
+    // The recorded tip can start overlapping the block by measurement noise: move the block's
+    // initial pose out along the contact normal so every rim sample starts at 0.5 d_hat or more.
+    let rot0 = Mat3::rot_z(obj_init_theta);
+    let mut pos0 = Vec3::new(obj_init_xy[0], obj_init_xy[1], hz + 0.5 * opts.d_hat);
+    let tip0 = Vec3::new(tip0_xy[0], tip0_xy[1], hz);
+    let box_sdf = BoxShape { half: Vec3::new(hx, hy, hz) };
+    for _ in 0..4 {
+        let (d, n_world) = ring
+            .iter()
+            .map(|&l| {
+                let (d, nl) = box_sdf.sdf(rot0.transpose().mul_vec(tip0 + l - pos0));
+                (d, rot0.mul_vec(nl))
+            })
+            .fold((f64::INFINITY, Vec3::ZERO), |a, b| if b.0 < a.0 { b } else { a });
+        if d >= 0.5 * opts.d_hat {
+            break;
+        }
+        let shift = Vec3::new(n_world.0[0], n_world.0[1], 0.0).normalized() * (0.5 * opts.d_hat - d);
+        pos0 = pos0 - shift;
+    }
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), table_fric);
+    w.add_body(block, Pose::new(rot0, pos0), Vec3::ZERO, Vec3::ZERO);
+    let k = w.add_kinematic(ring, None, push_fric, pusher_radius, Pose::new(Mat3::IDENTITY, tip0));
+    (w, k)
+}
+
+/// Drive the pusher of a `push_world` through the recorded tip positions (sample period dt).
+pub fn drive_push(w: &mut World, k: usize, tip_traj_xy: &[[f64; 2]], dt: f64) {
+    let hz = w.kin_pose(k, w.time).t.0[2];
+    for s in 1..tip_traj_xy.len() {
+        let p = tip_traj_xy[s];
+        w.set_kinematic_target(k, Pose::new(Mat3::IDENTITY, Vec3::new(p[0], p[1], hz)), s as f64 * dt);
+        w.advance_to(s as f64 * dt);
+    }
+}
+
+/// Cube (20 mm, 0.1 kg) sliding on a table at 0.3 m/s along x with Stribeck friction
+/// (mu_static 0.35, mu_kinetic 0.30) on the table.
+pub fn sliding_block_world(opts: SolverOptions) -> World {
+    let half: f64 = 0.01;
+    let mass: f64 = 0.1;
+    let mut samples = Vec::new();
+    for &sx in &[-1.0, 1.0] {
+        for &sy in &[-1.0, 1.0] {
+            for &sz in &[-1.0, 1.0] {
+                samples.push(Vec3::new(sx * half, sy * half, sz * half));
+            }
+        }
+    }
+    let i = mass * (2.0 * half).powi(2) / 6.0;
+    let fric = FrictionParams {
+        mu_static: 0.35,
+        mu_kinetic: 0.30,
+        v_stribeck: 0.05,
+        eps_v: 1e-4,
+    };
+    let body = Body::from_inertia(mass, [i, i, i], (2.0 * half).powi(3), 1e8, samples, None, fric, half * 1.7321);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), fric);
+    w.add_body(body, Pose::new(Mat3::IDENTITY, Vec3::new(0.0, 0.0, half + 0.5 * opts.d_hat)), Vec3::new(0.3, 0.0, 0.0), Vec3::new(0.0, 0.0, 2.0));
+    w
+}
+
+/// MIT Push normalised final-pose error e = |SE(2) error| / d_norm (the UltiBench similarity is
+/// 1 - e) and its gradient with respect to (mu_table, mu_pusher) by the discrete adjoint of the
+/// World trajectory. `opts` must allow `World::record_tape`; kappa is fixed at `kappa`.
+/// Returns (e, [de/dmu_table, de/dmu_pusher], final [x, y, theta], stats).
+#[allow(clippy::too_many_arguments)]
+pub fn world_push_grad(
+    obj_init_xy: [f64; 2],
+    obj_init_theta: f64,
+    tip_traj_xy: &[[f64; 2]],
+    dt: f64,
+    mu_table: f64,
+    mu_pusher: f64,
+    kappa: f64,
+    gt_final: [f64; 3],
+    d_norm: f64,
+    opts: SolverOptions,
+    mode: crate::world::LagMode,
+) -> (f64, [f64; 2], [f64; 3], crate::world::Stats) {
+    use crate::world::{Param, ShapeSrc};
+    let (mut w, k) = push_world(obj_init_xy, obj_init_theta, tip_traj_xy[0], [0.045, 0.045], 0.837, 0.00475, mu_table, mu_pusher, opts);
+    w.set_param(Param::Kappa, kappa);
+    w.record_tape();
+    drive_push(&mut w, k, tip_traj_xy, dt);
+    let p = w.body_pos(0);
+    let a0 = w.x[1];
+    let th = a0.0[1].atan2(a0.0[0]);
+    let r_edge = 0.045;
+    let dth = (th - gt_final[2] + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let (dx, dy) = (p.0[0] - gt_final[0], p.0[1] - gt_final[1]);
+    let se2 = (dx * dx + dy * dy + r_edge * r_edge * dth * dth).sqrt();
+    assert!(se2 > 0.0, "world_push_grad: zero error, gradient undefined");
+    let e = se2 / d_norm;
+    let mut dl = vec![Vec3::ZERO; w.x.len()];
+    dl[0] = Vec3::new(dx, dy, 0.0) * (1.0 / (se2 * d_norm));
+    // theta = atan2(a0_y, a0_x)
+    let rr = a0.0[0] * a0.0[0] + a0.0[1] * a0.0[1];
+    let de_dth = r_edge * r_edge * dth / (se2 * d_norm);
+    dl[1] = Vec3::new(-a0.0[1] / rr, a0.0[0] / rr, 0.0) * de_dth;
+    let zero = vec![Vec3::ZERO; w.x.len()];
+    let g = w.adjoint(&dl, &zero, &[Param::Friction(ShapeSrc::Static(0)), Param::Friction(ShapeSrc::Body(0))], mode);
+    (e, [g[0], g[1]], [p.0[0], p.0[1], th], w.stats.clone())
+}
+
+/// A rigid part given by surface samples (body frame at the centre of mass, `j` = second moments of mass)
+/// resting on the table (z = 0, +z) and leaning on a wall (x = 0, +x), in the World: settles for `settle_s`,
+/// then idles for `duration_s`. Returns (q after settling, final q, minimum gap) in AffineBody layout.
+#[allow(clippy::too_many_arguments)]
+pub fn world_leaning_body(
+    pos: Vec3,
+    rot: Mat3,
+    mass: f64,
+    j: [f64; 3],
+    mu_s: f64,
+    mu_k: f64,
+    settle_s: f64,
+    duration_s: f64,
+    pts: Vec<Vec3>,
+    opts: SolverOptions,
+) -> ([f64; 12], [f64; 12], f64) {
+    let friction = FrictionParams { mu_static: mu_s, mu_kinetic: mu_k, v_stribeck: 0.01, eps_v: 1.0e-6 };
+    let radius = pts.iter().map(|p| p.norm()).fold(0.0, f64::max) * 1.0001;
+    let inertia = [j[1] + j[2], j[0] + j[2], j[0] + j[1]];
+    let body = Body::from_inertia(mass, inertia, 3.0e-5, 2.0e9, pts, None, friction, radius);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), friction);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)), friction);
+    w.add_body(body, Pose::new(rot, pos), Vec3::ZERO, Vec3::ZERO);
+    w.advance_to(settle_s);
+    let q_settled = w.body_pose_q(0);
+    w.advance_to(settle_s + duration_s);
+    (q_settled, w.body_pose_q(0), w.stats.min_gap)
+}
