@@ -302,6 +302,7 @@ fn main() {
 
         "throughput_batch" => throughput_batch(),
         "ultibench_leaning_batch" => ultibench_leaning_batch(),
+        "pool_ablation" => pool_ablation(),
         other => panic!("unknown mode: {other}"),
     }
 }
@@ -398,8 +399,8 @@ fn throughput_batch() {
     ];
     let mut out = Vec::new();
     for &(name, kind, newton, steps) in &scenes {
-        let fast = BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: newton, chunk: 8 };
-        let reference = BatchConfig { threads: 1, layout: Layout::Aos, max_newton: newton, chunk: 0 };
+        let fast = BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: newton, chunk: 8, pool: true };
+        let reference = BatchConfig { threads: 1, layout: Layout::Aos, max_newton: newton, chunk: 0, pool: false };
 
         // 1. Scaling with N (fast config, closed loop: one dispatch per step).
         let scale_steps = steps.min(200);
@@ -423,7 +424,8 @@ fn throughput_batch() {
             ("full_fast_minus_threads", "remove: threads -> 1", BatchConfig { threads: 1, ..fast }, 1),
             ("full_fast_minus_soa", "remove: SoA -> AoS", BatchConfig { layout: Layout::Aos, ..fast }, 1),
             ("full_fast_minus_dynamic_chunks", "remove: dynamic 8-env chunks -> one static chunk per thread", BatchConfig { chunk: 0, ..fast }, 1),
-            ("reference_plus_threads", "add: threads (static chunks)", BatchConfig { threads: max_threads, ..reference }, 1),
+            ("full_fast_minus_pool", "remove: persistent thread pool -> threads spawned every step", BatchConfig { pool: false, ..fast }, 1),
+            ("reference_plus_threads", "add: threads (static chunks, spawned every step)", BatchConfig { threads: max_threads, ..reference }, 1),
             ("reference_plus_threads_dynamic", "add: threads with dynamic chunks", BatchConfig { threads: max_threads, chunk: 8, ..reference }, 1),
             ("reference_plus_soa", "add: SoA", BatchConfig { layout: Layout::Soa, ..reference }, 1),
             ("full_fast_open_loop", "extra: whole episode in one dispatch (open loop, no per-step sync)", fast, steps),
@@ -451,8 +453,8 @@ fn throughput_batch() {
             let bitwise = r.final_q == ref_run.final_q;
             let metric = if per_dispatch == 1 { format!("{:.6}", ground_truth_metric(kind, &r)) } else { "null".into() };
             rows.push(format!(
-                "{{\"variant\": \"{label}\", \"what\": \"{what}\", \"threads\": {}, \"layout\": \"{:?}\", \"chunk\": {}, \"max_newton\": {}, \"steps_per_dispatch\": {per_dispatch}, \"env_steps_per_s\": {:.1}, \"speedup_vs_reference\": {:.3}, \"bytes_per_env\": {}, \"bitwise_equal_final_state\": {bitwise}, \"max_traj_pos_diff_mm\": {}, \"max_traj_tilt_diff_deg\": {}, \"max_final_pos_diff_mm\": {:.6e}, \"ground_truth_metric\": {metric}, \"min_clearance_mm\": {:.4}}}",
-                cfg.threads, cfg.layout, cfg.chunk, cfg.max_newton, r.env_steps_per_s, r.env_steps_per_s / ref_speed,
+                "{{\"variant\": \"{label}\", \"what\": \"{what}\", \"threads\": {}, \"layout\": \"{:?}\", \"chunk\": {}, \"pool\": {}, \"max_newton\": {}, \"steps_per_dispatch\": {per_dispatch}, \"env_steps_per_s\": {:.1}, \"speedup_vs_reference\": {:.3}, \"bytes_per_env\": {}, \"bitwise_equal_final_state\": {bitwise}, \"max_traj_pos_diff_mm\": {}, \"max_traj_tilt_diff_deg\": {}, \"max_final_pos_diff_mm\": {:.6e}, \"ground_truth_metric\": {metric}, \"min_clearance_mm\": {:.4}}}",
+                cfg.threads, cfg.layout, cfg.chunk, cfg.pool, cfg.max_newton, r.env_steps_per_s, r.env_steps_per_s / ref_speed,
                 r.bytes_per_env,
                 if dp.is_nan() { "null".to_string() } else { format!("{dp:.6e}") },
                 if dt.is_nan() { "null".to_string() } else { format!("{dt:.6e}") },
@@ -479,9 +481,9 @@ fn ultibench_leaning_batch() {
     let tilts = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0];
     let max_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     let configs = [
-        ("reference", BatchConfig { threads: 1, layout: Layout::Aos, max_newton: 10, chunk: 0 }),
-        ("full_fast", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 10, chunk: 1 }),
-        ("full_fast_shortcut_newton", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 3, chunk: 1 }),
+        ("reference", BatchConfig { threads: 1, layout: Layout::Aos, max_newton: 10, chunk: 0, pool: false }),
+        ("full_fast", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 10, chunk: 1, pool: true }),
+        ("full_fast_shortcut_newton", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 3, chunk: 1, pool: true }),
     ];
     let mut rows = Vec::new();
     for (label, cfg) in configs {
@@ -516,4 +518,102 @@ fn ultibench_leaning_batch() {
         ));
     }
     println!("{{\"regime\": \"UltiBench 4: leaning M24x70 bolt, 12 tilts +2..+20 deg, 60 s idle, real drift 0\", \"metric\": \"similarity_pct = 100 * max(0, 1 - |drift_deg| / 10), UltiBench formula\", \"rows\": [{}]}}", rows.join(", "));
+}
+
+#[repr(C)]
+struct Timeval {
+    sec: i64,
+    usec: i32,
+}
+#[repr(C)]
+struct Rusage {
+    utime: Timeval,
+    stime: Timeval,
+    rest: [i64; 14],
+}
+extern "C" {
+    fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+}
+
+/// User + system CPU seconds of this process so far (all threads).
+fn cpu_seconds() -> f64 {
+    let mut r = Rusage { utime: Timeval { sec: 0, usec: 0 }, stime: Timeval { sec: 0, usec: 0 }, rest: [0; 14] };
+    // SAFETY: plain libc call writing into a correctly sized struct (macOS struct rusage, RUSAGE_SELF = 0).
+    let rc = unsafe { getrusage(0, &mut r) };
+    assert_eq!(rc, 0, "getrusage failed");
+    let tv = |t: &Timeval| t.sec as f64 + t.usec as f64 * 1e-6;
+    tv(&r.utime) + tv(&r.stime)
+}
+
+/// Closed loop (one dispatch per 50 ms step) with threads spawned per step vs a persistent pool, against
+/// open loop (one dispatch per episode). Leaning bolt, 200 steps; minimum wall time of `reps` interleaved
+/// runs, plus process CPU time (user + system), which counts thread creation and wake-up work whatever the
+/// background load. Then the bare dispatch cost: empty jobs, one per thread.
+fn pool_ablation() {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let kind = SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 };
+    let steps = 200;
+    let reps = 7;
+    let fast = BatchConfig { threads, layout: Layout::Soa, max_newton: 10, chunk: 8, pool: true };
+    let variants: [(&str, BatchConfig, usize); 3] = [
+        ("spawn_per_step", BatchConfig { pool: false, ..fast }, 1),
+        ("pool_per_step", fast, 1),
+        ("open_loop", fast, steps),
+    ];
+    let mut rows = Vec::new();
+    for &n in &[64usize, 256, 1024, 4096] {
+        let mut best = [f64::INFINITY; 3];
+        let mut cpu = [f64::INFINITY; 3];
+        let mut finals: Vec<Vec<[f64; 12]>> = vec![Vec::new(); 3];
+        for _ in 0..reps {
+            for (j, &(_, cfg, per)) in variants.iter().enumerate() {
+                let mut batch = AbdBatch::new(AbdScene::new(kind), n, cfg, 1000);
+                let (t0, c0) = (Instant::now(), cpu_seconds());
+                let mut done = 0;
+                while done < steps {
+                    let k = per.min(steps - done);
+                    batch.step_n(k);
+                    done += k;
+                }
+                best[j] = best[j].min(t0.elapsed().as_secs_f64());
+                cpu[j] = cpu[j].min(cpu_seconds() - c0);
+                finals[j] = (0..n).map(|i| batch.q(i)).collect();
+            }
+        }
+        assert!(finals[1] == finals[0] && finals[2] == finals[0], "pool changed results");
+        let fmt: Vec<String> = variants.iter().enumerate().map(|(j, &(name, _, per))| {
+            format!(
+                "\"{name}\": {{\"dispatches\": {}, \"wall_s\": {:.5}, \"env_steps_per_s\": {:.1}, \"cpu_s\": {:.5}}}",
+                steps.div_ceil(per), best[j], (n * steps) as f64 / best[j], cpu[j]
+            )
+        }).collect();
+        rows.push(format!(
+            "{{\"n_envs\": {n}, {}, \"wall_spawn_over_open_loop\": {:.3}, \"wall_pool_over_open_loop\": {:.3}, \"cpu_spawn_over_open_loop\": {:.3}, \"cpu_pool_over_open_loop\": {:.3}}}",
+            fmt.join(", "), best[0] / best[2], best[1] / best[2], cpu[0] / cpu[2], cpu[1] / cpu[2]
+        ));
+    }
+    // Bare dispatch: `threads` empty jobs, 2000 dispatches; min and median latency per dispatch.
+    let pool = ultisim::batch::Pool::new(threads);
+    let mut bare = Vec::new();
+    for (name, use_pool) in [("spawn", false), ("pool", true)] {
+        let mut lat = Vec::with_capacity(2000);
+        let c0 = cpu_seconds();
+        for _ in 0..2000 {
+            let t0 = Instant::now();
+            ultisim::batch::dispatch_jobs(use_pool.then_some(&pool), (0..threads).collect(), threads, |j: usize| {
+                std::hint::black_box(j);
+            });
+            lat.push(t0.elapsed().as_secs_f64() * 1e6);
+        }
+        let cpu_us = (cpu_seconds() - c0) / 2000.0 * 1e6;
+        lat.sort_by(f64::total_cmp);
+        bare.push(format!(
+            "\"{name}\": {{\"min_us\": {:.1}, \"median_us\": {:.1}, \"cpu_us_per_dispatch\": {cpu_us:.1}}}",
+            lat[0], lat[1000]
+        ));
+    }
+    println!(
+        "{{\"scene\": \"leaning bolt, 200 steps of 50 ms\", \"threads\": {threads}, \"timing\": \"minimum of {reps} interleaved runs (wall time and process CPU time of step calls), bitwise equal results\", \"rows\": [{}], \"bare_dispatch_{threads}_empty_jobs\": {{{}}}}}",
+        rows.join(", "), bare.join(", ")
+    );
 }
