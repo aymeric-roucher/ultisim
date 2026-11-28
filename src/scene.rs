@@ -594,7 +594,7 @@ impl SimWorld {
             mass * (r_head * r_head / 2.0),
         ];
 
-        let mut body = AffineBody::new(pos0, rot, mass, i_diag, 3.0e-5, 2.0e9, samples);
+        let mut body = AffineBody::new(pos0, rot, mass, crate::abd::second_moments_from_inertia(i_diag), 3.0e-5, 2.0e9, samples);
         let geoms = [
             ContactGeometry::Plane {
                 point: Vec3::ZERO,
