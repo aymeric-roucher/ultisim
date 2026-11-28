@@ -23,13 +23,24 @@ import time
 import zipfile
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import matplotlib.ticker as mticker
 import mujoco
 import numpy as np
 
+from chart_theme import (
+    ANNOT_SIZE,
+    CATEGORY_STYLE,
+    INK,
+    ISAAC,
+    LABEL_SIZE,
+    MUJOCO,
+    MUTED,
+    ULTISIM,
+    add_title,
+    clean_axis,
+    save,
+    style_axes,
+)
 from compare_vs_mujoco import (
     BIN,
     DATA,
@@ -39,8 +50,6 @@ from compare_vs_mujoco import (
     wrap_angle,
 )
 
-ASSETS = ROOT / "assets"
-ASSETS.mkdir(exist_ok=True)
 XML_2F140 = (
     ROOT.parent
     / "reality-check-contestant-pack"
@@ -556,125 +565,65 @@ def eval_pinch_10() -> tuple[list[dict], list[dict]]:
 # --------------------------------------------------------------------------- Clean Aggregate PNG Chart
 
 def plot_headline(summary: dict) -> None:
-    plt.rcParams.update(
-        {
-            "font.family": "sans-serif",
-            "font.sans-serif": ["DejaVu Sans", "Helvetica", "Arial"],
-            "axes.edgecolor": "#d1d5db",
-            "axes.linewidth": 1.0,
-            "grid.color": "#e5e7eb",
-            "grid.linestyle": "-",
-            "grid.linewidth": 0.8,
-        }
-    )
-
-    fig, (ax_sc, ax_bar) = plt.subplots(
-        1, 2, figsize=(13.8, 5.8), dpi=200, gridspec_kw={"width_ratios": [1.08, 1.15], "wspace": 0.36}
-    )
-    fig.patch.set_facecolor("#ffffff")
-
-    c_ul, c_mj, c_is = "#2563eb", "#dc2626", "#16a34a"
     ul_sim = summary["headline"]["ultisim_macro_similarity_pct"]
     mj_sim = summary["headline"]["mujoco_macro_similarity_pct"]
     ul_ms = summary["headline"]["ultisim_median_wall_ms"]
     mj_ms = summary["headline"]["mujoco_median_wall_ms"]
     n_tot = summary["total_held_out_trials"]
 
-    # Left: ONE crisp aggregate point per simulator
-    ax_sc.set_xscale("log")
-    ax_sc.xaxis.set_minor_formatter(mticker.NullFormatter())
-    ax_sc.grid(True, which="major", zorder=0)
-    ax_sc.scatter([mj_ms], [mj_sim], c=c_mj, s=260, edgecolors="#111827", linewidths=1.3, zorder=4)
-    ax_sc.scatter([ul_ms], [ul_sim], c=c_ul, s=260, edgecolors="#111827", linewidths=1.3, zorder=5)
-    ax_sc.annotate(
-        "",
-        xy=(ul_ms * 1.12, ul_sim - 1.2),
-        xytext=(mj_ms * 0.88, mj_sim + 1.2),
-        arrowprops=dict(arrowstyle="->", color="#6b7280", lw=1.4, ls="--", shrinkA=6, shrinkB=6),
-        zorder=3,
-    )
-    ax_sc.annotate(
-        f"Ultisim (Rust)\n{ul_sim:.1f}% similarity\n{ul_ms:.1f} ms median",
-        (ul_ms, ul_sim), xytext=(16, -8), textcoords="offset points",
-        fontsize=10, fontweight="bold", color="#1d4ed8",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#eff6ff", ec="#93c5fd", lw=1.0),
-    )
-    ax_sc.annotate(
-        f"MuJoCo 4.0.1\n{mj_sim:.1f}% similarity\n{mj_ms:.1f} ms median",
-        (mj_ms, mj_sim), xytext=(-148, -36), textcoords="offset points",
-        fontsize=10, fontweight="bold", color="#991b1b",
-        bbox=dict(boxstyle="round,pad=0.35", fc="#fef2f2", ec="#fca5a5", lw=1.0),
-    )
-    ax_sc.annotate(
-        "Better (faster & closer to 100% reality)",
-        xy=(0.04, 0.92), xycoords="axes fraction",
-        fontsize=9, color="#065f46", fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.25", fc="#ecfdf5", ec="#a7f3d0", lw=0.9),
-    )
-    ax_sc.set_xlim(min(ul_ms, mj_ms) * 0.35, max(ul_ms, mj_ms) * 3.2)
-    ax_sc.set_ylim(0, 105)
-    ax_sc.set_xlabel("Median wall duration per trial (ms, log scale)", fontsize=10.5, color="#374151")
-    ax_sc.set_ylabel("Macro motion similarity vs reality (%)", fontsize=10.5, color="#374151")
-    ax_sc.set_title(f"Aggregate Headline ({n_tot} Unsubsampled Held-Out Tests)", fontsize=11.5, fontweight="bold", pad=10)
+    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(15, 6.8), gridspec_kw={"width_ratios": [1, 1.25], "wspace": 0.42})
+    style_axes(ax_sc)
+    style_axes(ax_bar, grid_axis="x")
 
-    # Right: 5 unsaturated categories sorted by MuJoCo score (hardest for legacy sims at top!)
-    cat_labels = {
-        "parallel_pinch": "2F-140 Pinch + 3D FEM",
-        "copper_rings": "Real Franka Ring Insert",
-        "leaning_bolt": "Leaning Bolt 60s Creep",
-        "mit_push": "Real MIT Push",
-        "ur12e_gripper": "Real UR12e Gripper",
-    }
+    # Left: one aggregate point per simulator, labelled directly
+    ax_sc.scatter([mj_ms], [mj_sim], c=MUJOCO, marker="s", s=280, edgecolors="white", linewidths=1.5, zorder=5)
+    ax_sc.scatter([ul_ms], [ul_sim], c=ULTISIM, marker="o", s=300, edgecolors="white", linewidths=1.5, zorder=5)
+    ax_sc.annotate(f"Ultisim\n{ul_sim:.1f}%, {ul_ms:.1f} ms", (ul_ms, ul_sim), xytext=(16, 0),
+                   textcoords="offset points", va="center", fontsize=ANNOT_SIZE, fontweight="bold", color=ULTISIM)
+    ax_sc.annotate(f"MuJoCo 4.0.1\n{mj_sim:.1f}%, {mj_ms:.1f} ms", (mj_ms, mj_sim), xytext=(-16, 0),
+                   textcoords="offset points", va="center", ha="right", fontsize=ANNOT_SIZE, fontweight="bold",
+                   color=MUJOCO)
+    clean_axis(ax_sc, "x", [ul_ms, mj_ms], scale="log", unit=" ms")
+    clean_axis(ax_sc, "y", [0.0, ul_sim, mj_sim], unit="%")
+    ax_sc.text(0.03, 0.97, "Better: up and left", transform=ax_sc.transAxes, ha="left", va="top",
+               fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
+    ax_sc.set_xlabel("Median wall time per trial (log scale)")
+    ax_sc.set_ylabel("Macro motion similarity to real robot")
+    ax_sc.set_title(f"All {n_tot} tests", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
+
+    # Right: per-regime bars, sorted by MuJoCo score (hardest for MuJoCo at top)
     ordered = sorted(summary["per_category"].items(), key=lambda kv: kv[1]["mujoco_similarity_pct"])
     y = np.arange(len(ordered))
-    h = 0.36
+    h = 0.38
     ul_vals = [v["ultisim_similarity_pct"] for _, v in ordered]
     mj_vals = [v["mujoco_similarity_pct"] for _, v in ordered]
-    labels = [f"{cat_labels[k]}\n(n={v['n_trials']})" for k, v in ordered]
-
-    ax_bar.grid(True, axis="x", zorder=0)
-    b1 = ax_bar.barh(y + h / 2, ul_vals, height=h, color=c_ul, edgecolor="#111827", linewidth=0.7, zorder=3)
-    b2 = ax_bar.barh(y - h / 2, mj_vals, height=h, color=c_mj, edgecolor="#111827", linewidth=0.7, zorder=3)
-    for bar in b1:
-        w = bar.get_width()
-        ax_bar.text(w + 1.5, bar.get_y() + bar.get_height() / 2, f"{w:.1f}%", va="center", fontsize=9, fontweight="bold", color="#1d4ed8")
-    for bar in b2:
-        w = bar.get_width()
-        ax_bar.text(w + 1.5, bar.get_y() + bar.get_height() / 2, f"{w:.1f}%", va="center", fontsize=9, fontweight="bold", color="#991b1b")
-
+    ax_bar.barh(y - h / 2, ul_vals, height=h, color=ULTISIM, zorder=3, label="Ultisim")
+    ax_bar.barh(y + h / 2, mj_vals, height=h, color=MUJOCO, zorder=3, label="MuJoCo 4.0.1")
+    for yy, w in zip(y - h / 2, ul_vals):
+        ax_bar.text(w + 1.2, yy, f"{w:.1f}%", va="center", fontsize=ANNOT_SIZE - 1, fontweight="bold", color=ULTISIM)
+    for yy, w in zip(y + h / 2, mj_vals):
+        ax_bar.text(w + 1.2, yy, f"{w:.1f}%", va="center", fontsize=ANNOT_SIZE - 1, fontweight="bold", color=MUJOCO)
     ax_bar.set_yticks(y)
-    ax_bar.set_yticklabels(labels, fontsize=9.5, color="#1f2937")
+    ax_bar.set_yticklabels([f"{CATEGORY_STYLE[k][0]}\n(n={v['n_trials']})" for k, v in ordered])
+    ax_bar.tick_params(axis="y", length=0)
     ax_bar.invert_yaxis()
-    ax_bar.set_xlim(0, 114)
-    ax_bar.set_xlabel("Motion similarity vs reality (%)", fontsize=10.5, color="#374151")
-    ax_bar.set_title("5 Regimes (Sorted Hardest for Legacy Sim First)", fontsize=11.5, fontweight="bold", pad=10)
+    clean_axis(ax_bar, "x", [0.0] + ul_vals + mj_vals, unit="%")
+    ax_bar.set_xlabel("Motion similarity to real robot")
+    ax_bar.set_title("By regime", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
+    ax_bar.legend(loc="lower right", bbox_to_anchor=(1.0, 1.01), ncol=2, frameon=False, fontsize=ANNOT_SIZE,
+                  borderaxespad=0, handlelength=1.2)
 
-    handles = [
-        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=c_ul, markeredgecolor="#111827",
-                   markersize=9, label=f"Ultisim (Rust, Apple M4): {ul_sim:.1f}% macro similarity ({ul_ms:.1f} ms median)"),
-        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=c_mj, markeredgecolor="#111827",
-                   markersize=9, label=f"MuJoCo 4.0.1 (Apple M4): {mj_sim:.1f}% macro similarity ({mj_ms:.1f} ms median)"),
-        plt.Line2D([0], [0], marker="s", color="w", markerfacecolor="none", markeredgecolor=c_is,
-                   markeredgewidth=1.6, markersize=8,
-                   label="Isaac Sim / PhysX 5: pending Linux NVIDIA GPU run (benchmarks/compare_vs_isaac.py)"),
-    ]
-    fig.suptitle(
-        f"UltiBench v0.2 ({n_tot} Strictly Held-Out Real-World Tests): Speed vs Motion Similarity to Reality",
-        fontsize=13, fontweight="bold", y=0.97, color="#111827",
+    top = add_title(
+        fig,
+        f"Ultisim matches real robots {ul_sim - mj_sim:.0f} points better than MuJoCo 4.0.1 "
+        f"and runs {mj_ms / ul_ms:.1f}x faster (median)",
+        f"Macro similarity {ul_sim:.1f}% vs {mj_sim:.1f}% over {n_tot} strictly held-out real-world tests in "
+        f"{len(ordered)} regimes, both on Apple M4.",
     )
-    fig.legend(
-        handles=handles, loc="lower center", ncol=1, frameon=True,
-        facecolor="#f9fafb", edgecolor="#e5e7eb", fontsize=9, bbox_to_anchor=(0.5, 0.01),
-    )
-    fig.subplots_adjust(left=0.065, right=0.975, top=0.86, bottom=0.22)
-
-    svg_path = ASSETS / "ultibench_headline_scatter.svg"
-    png_path = ASSETS / "ultibench_headline_scatter.png"
-    fig.savefig(svg_path, format="svg")
-    fig.savefig(png_path, format="png", dpi=200)
-    plt.close(fig)
-    print(f"Saved: {svg_path}")
-    print(f"Saved: {png_path}")
+    fig.text(0.02, 0.015, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.",
+             fontsize=ANNOT_SIZE - 1.5, color=MUTED, ha="left", va="bottom")
+    fig.subplots_adjust(left=0.07, right=0.95, top=top - 0.08, bottom=0.15)
+    save(fig, "ultibench_headline_scatter")
 
 
 def main() -> None:
