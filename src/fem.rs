@@ -193,9 +193,7 @@ impl FemMesh {
             }
         }
 
-        let mut h12 = [[0.0; 12]; 12];
-        for col in 0..12 {
-            let df = df_basis[col];
+        let dp_of = |df: Mat3| -> Mat3 {
             let df0 = df.col(0);
             let df1 = df.col(1);
             let df2 = df.col(2);
@@ -204,7 +202,55 @@ impl FemMesh {
                 df2.cross(f0) + f2.cross(df0),
                 df0.cross(f1) + f0.cross(df1),
             );
-            let dp = df * mu + cof * (lam * cof.ddot(df)) + dcof * c_cof;
+            df * mu + cof * (lam * cof.ddot(df)) + dcof * c_cof
+        };
+
+        if project_psd {
+            // Project the 9x9 dP/dF to PSD, then map to nodes: H = vol * B^T proj(dP/dF) B.
+            // PSD by construction and equal to the exact Hessian wherever dP/dF is already PSD.
+            let mut h9 = [[0.0; 9]; 9];
+            for c in 0..9 {
+                let mut e = [[0.0; 3]; 3];
+                e[c % 3][c / 3] = 1.0;
+                let dp = dp_of(Mat3(e));
+                for r in 0..9 {
+                    h9[r][c] = dp.0[r % 3][r / 3];
+                }
+            }
+            let h9 = project_sym_psd(&h9, 0.0);
+            let mut b = [[0.0; 9]; 12];
+            for k in 0..12 {
+                for r in 0..9 {
+                    b[k][r] = df_basis[k].0[r % 3][r / 3];
+                }
+            }
+            let mut hb = [[0.0; 9]; 12];
+            for k in 0..12 {
+                for c in 0..9 {
+                    let mut acc = 0.0;
+                    for r in 0..9 {
+                        acc += b[k][r] * h9[r][c];
+                    }
+                    hb[k][c] = acc;
+                }
+            }
+            let mut h12 = [[0.0; 12]; 12];
+            for k in 0..12 {
+                for l in k..12 {
+                    let mut acc = 0.0;
+                    for c in 0..9 {
+                        acc += hb[k][c] * b[l][c];
+                    }
+                    h12[k][l] = acc * pc.rest_vol;
+                    h12[l][k] = h12[k][l];
+                }
+            }
+            return h12;
+        }
+
+        let mut h12 = [[0.0; 12]; 12];
+        for col in 0..12 {
+            let dp = dp_of(df_basis[col]);
             let d_force = dp.mul_mat(dm_inv.transpose()) * pc.rest_vol;
             let dg1 = d_force.col(0);
             let dg2 = d_force.col(1);
@@ -217,11 +263,41 @@ impl FemMesh {
                 }
             }
         }
+        h12
+    }
+}
 
-        if project_psd {
-            project_sym_psd(&h12, 0.0)
-        } else {
-            h12
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projected_hessian_equals_exact_when_psd_and_is_psd_when_inverted() {
+        let mat = Material {
+            youngs_modulus: 2.0e6,
+            poisson_ratio: 0.45,
+            density: 1150.0,
+        };
+        let mesh = FemMesh::box_tet_mesh(Vec3::ZERO, Vec3::new(0.01, 0.01, 0.01), [1, 1, 1], mat);
+        // Mild stretch: dP/dF stays PSD, so both Hessians agree.
+        let x: Vec<Vec3> = mesh.rest_pos.iter().map(|p| Vec3::new(p.0[0] * 1.02, p.0[1], p.0[2] * 0.99)).collect();
+        let exact = mesh.tet_hessian(&x, 0, false);
+        let proj = mesh.tet_hessian(&x, 0, true);
+        let scale = exact.iter().flatten().map(|v| v.abs()).fold(0.0, f64::max);
+        for i in 0..12 {
+            for j in 0..12 {
+                assert!((exact[i][j] - proj[i][j]).abs() < 1e-9 * scale, "({i},{j}) {} vs {}", exact[i][j], proj[i][j]);
+            }
+        }
+        // Inverted element: projected Hessian must be PSD.
+        let xi: Vec<Vec3> = mesh.rest_pos.iter().map(|p| Vec3::new(p.0[0], p.0[1], -0.5 * p.0[2])).collect();
+        let h = mesh.tet_hessian(&xi, 0, true);
+        let check = project_sym_psd(&h, f64::NEG_INFINITY);
+        let back = project_sym_psd(&h, 0.0);
+        for i in 0..12 {
+            for j in 0..12 {
+                assert!((check[i][j] - back[i][j]).abs() < 1e-6 * scale);
+            }
         }
     }
 }
