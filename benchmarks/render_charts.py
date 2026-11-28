@@ -82,11 +82,11 @@ def render_chart_1_pareto(pareto: dict) -> None:
         "(profile sweep)",
         f"Ultisim's fastest profile is still {mj[best_mj]['median_ms'] / ul['fast']['median_ms']:.0f}x faster than "
         f"MuJoCo's most accurate one and {ul['fast']['macro_sim_pct'] - mj[best_mj]['macro_sim_pct']:.0f} points closer. "
-        "Speed-ups are ratios of median trial times. 379 held-out tests in 5 regimes, Apple M4.",
+        "Speed-ups are ratios of median trial times in the profile sweep. 379 held-out tests in 5 regimes, Apple M4.",
     )
-    bottom = footnote(fig, "Timings come from the profile sweep, a separate run from the headline chart: compare ratios, not "
-             "absolute times. Y axis starts at 40%.\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
-    fig.subplots_adjust(left=0.11, right=0.82, top=top - 0.04, bottom=bottom)
+    bottom = footnote(fig, "Y axis starts at 40%. Timings come from the profile sweep, a separate run from the headline "
+             "chart: compare ratios, not absolute times.\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
+    fig.subplots_adjust(left=0.11, right=0.8, top=top - 0.04, bottom=bottom)
     save(fig, "ultibench_pareto")
 
 
@@ -144,7 +144,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
     ax.set_ylabel(f"Error reduction vs {opponent}\n(higher is better)")
 
     if not paired:
-        ax.text(0.36, 0.25, "PENDING\nNo paired data yet:\nawaiting a Linux NVIDIA GPU run",
+        ax.text(0.5, 0.5, "PENDING\nNo paired data yet:\nawaiting a Linux NVIDIA GPU run",
                 transform=ax.transAxes, ha="center", va="center", fontsize=ANNOT_SIZE + 2, color=INK,
                 bbox=dict(boxstyle="round,pad=0.7", fc="white", ec=INK, lw=1.2))
         top = add_title(fig, f"Ultisim vs {opponent}: paired per-trial comparison pending",
@@ -155,7 +155,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
                                       label=f"{lab} (n={sum(p['category'] == cat for p in reference)})")
                            for cat, (lab, c, mk) in CATEGORY_STYLE.items()],
                   loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE + 0.5,
-                  title="Regime (large marker = median, once run)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
+                  title="Regime", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
         bottom = footnote(fig, f"Error reduction = 1 \u2212 Ultisim error / {opponent} error; +100% means Ultisim has zero error.")
         fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)
@@ -170,17 +170,16 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
         ax.scatter([x for x, k in zip(sx, inside) if k], [y for y, k in zip(sy, inside) if k], c=color, marker=marker,
                    alpha=0.45 if len(sub) > 150 else 0.8, s=30, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
         ax.scatter([x for x, k in zip(sx, inside) if not k], [-100.0] * inside.count(False), facecolors="none",
-                   edgecolors=color, marker=marker, s=30, linewidths=1.1, zorder=10, clip_on=False)
+                   edgecolors=color, marker=marker, s=55, linewidths=1.6, zorder=10, clip_on=False)
         mx, my = float(np.median(sx)), float(np.median(sy))
         ax.scatter([mx], [my], c=color, marker=marker, s=190, edgecolors=INK, linewidths=1.5, zorder=11,
                    clip_on=False, label=f"{label} (n={len(sub)})\nmedian {ratio_label(mx)}, {round(my):+d}%".replace("+0%", "0%"))
 
-    floor_x = [p["duration_ratio"] for p in paired if p["err_red_raw"] < -100.0]
-    ax.annotate(f"{len(floor_x)} trials below \u2212100%", (min(floor_x), -100.0), xytext=(-14, 0),
-                textcoords="offset points", ha="right", va="center", fontsize=ANNOT_SIZE - 1, color=INK)
     min_med = min(float(np.median([p["duration_ratio"] for p in paired if p["category"] == c])) for c in CATEGORY_STYLE)
     st = paired_stats(paired)
     clipped = sum(1 for p in paired if p["err_red_raw"] < -100.0)
+    clipped_by = ", ".join(f"{n} {CATEGORY_STYLE[c][0]}" for c in CATEGORY_STYLE
+                           if (n := sum(p["category"] == c and p["err_red_raw"] < -100.0 for p in paired)))
     lowest = min(p["err_red_raw"] for p in paired)
     top = add_title(
         fig,
@@ -193,8 +192,8 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE + 0.5,
               title="Regime (large marker = median)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left",
               labelspacing=1.1, borderaxespad=0)
-    bottom = footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials fall below \u2212100% (lowest \u2212{-lowest:,.0f}%) and are "
-             "drawn at \u2212100%. "
+    bottom = footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials ({clipped_by}) fall below \u2212100% "
+             f"(lowest \u2212{-lowest:,.0f}%) and are drawn at \u2212100%. "
              f"Smallest median ratio {ratio_label(min_med)} means about {round_sig(1 / min_med):,.10g}x faster.\nError reduction = 1 \u2212 Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
              "same run as the headline chart, whose ratio of median times differs from the median of per-trial ratios.")
     fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)

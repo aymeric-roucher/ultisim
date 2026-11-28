@@ -615,13 +615,13 @@ def plot_headline(summary: dict) -> None:
 
     top = add_title(
         fig,
-        f"At balanced settings Ultisim is {ul_sim - mj_sim:.0f} percentage points closer to reality than MuJoCo 4.0.1 "
-        f"({summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} "
-        f"points when weighted by trial count) and {mj_ms / ul_ms:.1f}x faster (headline run)",
-        f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores, so the two small regimes "
-        f"(top bars) weigh as much as the large ones. Weighted by trial count: "
-        f"{summary['headline']['ultisim_trial_weighted_pct']:.1f}% vs {summary['headline']['mujoco_trial_weighted_pct']:.1f}%. "
-        f"{n_tot} held-out tests, Apple M4.",
+        f"At balanced settings Ultisim is {mj_ms / ul_ms:.1f}x faster and {ul_sim - mj_sim:.0f} points closer to "
+        "reality than MuJoCo 4.0.1",
+        f"Weighted by trial count the gap is "
+        f"{summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} points "
+        f"({summary['headline']['ultisim_trial_weighted_pct']:.1f}% vs {summary['headline']['mujoco_trial_weighted_pct']:.1f}%): "
+        f"the {ul_sim - mj_sim:.0f}-point macro mean weighs the two small regimes (top bars) like the large ones. Headline run, speed-up "
+        f"is the ratio of median trial times; {n_tot} held-out tests, Apple M4.",
     )
     bottom = footnote(fig, "Timings come from the headline run, separate from the profile sweep in the Pareto chart (whose balanced ratio "
              "differs slightly): compare ratios, not absolute times."
