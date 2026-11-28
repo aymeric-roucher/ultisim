@@ -584,15 +584,16 @@ def plot_headline(summary: dict) -> None:
                    textcoords="offset points", va="center", ha="right", fontsize=ANNOT_SIZE, fontweight="bold",
                    color=MUJOCO)
     clean_axis(ax_sc, "x", [ul_ms, mj_ms], scale="log", unit=" ms")
-    clean_axis(ax_sc, "y", [0.0, ul_sim, mj_sim], unit="%")
-    ax_sc.text(0.03, 0.97, "Better: up and left", transform=ax_sc.transAxes, ha="left", va="top",
+    clean_axis(ax_sc, "y", [ul_sim, mj_sim], unit="%")
+    ax_sc.text(0.03, 0.03, "Better: up and left", transform=ax_sc.transAxes, ha="left", va="bottom",
                fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
     ax_sc.set_xlabel("Median wall time per trial (log scale)")
     ax_sc.set_ylabel("Macro motion similarity to real robot")
-    ax_sc.set_title(f"All {n_tot} tests", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
+    ax_sc.set_title(f"All {n_tot} tests, balanced profile", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
 
-    # Right: per-regime bars, sorted by MuJoCo score (hardest for MuJoCo at top)
-    ordered = sorted(summary["per_category"].items(), key=lambda kv: kv[1]["mujoco_similarity_pct"])
+    # Right: per-regime bars, largest Ultisim lead first
+    ordered = sorted(summary["per_category"].items(),
+                     key=lambda kv: kv[1]["mujoco_similarity_pct"] - kv[1]["ultisim_similarity_pct"])
     y = np.arange(len(ordered))
     h = 0.38
     ul_vals = [v["ultisim_similarity_pct"] for _, v in ordered]
@@ -600,9 +601,9 @@ def plot_headline(summary: dict) -> None:
     ax_bar.barh(y - h / 2, ul_vals, height=h, color=ULTISIM, zorder=3, label="Ultisim")
     ax_bar.barh(y + h / 2, mj_vals, height=h, color=MUJOCO, zorder=3, label="MuJoCo 4.0.1")
     for yy, w in zip(y - h / 2, ul_vals):
-        ax_bar.text(w + 1.2, yy, f"{w:.1f}%", va="center", fontsize=ANNOT_SIZE - 1, fontweight="bold", color=ULTISIM)
+        ax_bar.text(w + 1.2, yy, f"{w:.1f}%", va="center", fontsize=ANNOT_SIZE - 1, fontweight="bold", color=ULTISIM, clip_on=False)
     for yy, w in zip(y + h / 2, mj_vals):
-        ax_bar.text(w + 1.2, yy, f"{w:.1f}%", va="center", fontsize=ANNOT_SIZE - 1, fontweight="bold", color=MUJOCO)
+        ax_bar.text(w + 1.2, yy, f"{w:.1f}%", va="center", fontsize=ANNOT_SIZE - 1, fontweight="bold", color=MUJOCO, clip_on=False)
     ax_bar.set_yticks(y)
     ax_bar.set_yticklabels([f"{CATEGORY_STYLE[k][0]}\n(n={v['n_trials']})" for k, v in ordered])
     ax_bar.tick_params(axis="y", length=0)
@@ -615,14 +616,14 @@ def plot_headline(summary: dict) -> None:
 
     top = add_title(
         fig,
-        f"Ultisim matches real robots {ul_sim - mj_sim:.0f} points better than MuJoCo 4.0.1 "
+        f"At balanced settings Ultisim matches reality {ul_sim - mj_sim:.0f} points better than MuJoCo 4.0.1 "
         f"and runs {mj_ms / ul_ms:.1f}x faster (median)",
-        f"Macro similarity {ul_sim:.1f}% vs {mj_sim:.1f}% over {n_tot} strictly held-out real-world tests in "
-        f"{len(ordered)} regimes, both on Apple M4.",
+        f"Macro similarity {ul_sim:.1f}% vs {mj_sim:.1f}% over {n_tot} held-out tests in {len(ordered)} regimes, "
+        "both on Apple M4. Timings come from the benchmarks/ultibench.py run, separate from the profile sweep.",
     )
     fig.text(0.02, 0.015, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.",
              fontsize=ANNOT_SIZE - 1.5, color=MUTED, ha="left", va="bottom")
-    fig.subplots_adjust(left=0.07, right=0.95, top=top - 0.08, bottom=0.15)
+    fig.subplots_adjust(left=0.07, right=0.94, top=top - 0.08, bottom=0.15)
     save(fig, "ultibench_headline_scatter")
 
 

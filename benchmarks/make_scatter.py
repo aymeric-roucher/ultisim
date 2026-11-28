@@ -163,40 +163,40 @@ def plot_scatter(
     pinch_ul: list[dict],
     pinch_mj: list[dict],
 ) -> None:
-    fig, axes = plt.subplots(1, 3, figsize=(17, 6.6), gridspec_kw={"wspace": 0.32})
+    fig, axes = plt.subplots(1, 3, figsize=(15, 6.4), gridspec_kw={"wspace": 0.34})
 
     def panel(ax: plt.Axes, ul: list[dict], mj: list[dict], key: str, title: str, ylabel: str, mean: bool) -> None:
         style_axes(ax)
         for pts, color, marker, z in ((mj, MUJOCO, "s", 3), (ul, ULTISIM, "o", 4)):
             ax.scatter([p["wall_ms"] for p in pts], [p[key] for p in pts], c=color, marker=marker,
-                       alpha=0.6 if mean else 0.9, s=46, edgecolors="white", linewidths=0.6, zorder=z, clip_on=False)
+                       alpha=0.6 if mean else 0.9, s=60, edgecolors="white", linewidths=0.6, zorder=z + 8, clip_on=False)
             if mean:
                 ax.scatter([np.mean([p["wall_ms"] for p in pts])], [np.mean([p[key] for p in pts])], c=color,
-                           marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=6, clip_on=False)
+                           marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=14, clip_on=False)
         clean_axis(ax, "x", [p["wall_ms"] for p in ul + mj], scale="log", unit=" ms")
         clean_axis(ax, "y", [0.0] + [p[key] for p in ul + mj], max_intervals=6)
         ax.set_title(title, fontsize=LABEL_SIZE + 0.5, color=INK, loc="left", pad=12)
         ax.set_xlabel("Wall time per episode (log scale)")
         ax.set_ylabel(ylabel)
 
-    panel(axes[0], mit_ul, mit_mj, "pos_err_mm", f"Real MIT push ({len(mit_ul)} unseen trials)",
+    panel(axes[0], mit_ul, mit_mj, "pos_err_mm", f"Real MIT push ({len(mit_ul)} trials)",
           "Final position error vs real (mm)", True)
-    panel(axes[1], lean_ul, lean_mj, "drift_deg", f"Leaning M24 bolt, 60 s idle ({len(lean_ul)} tilts)",
+    panel(axes[1], lean_ul, lean_mj, "drift_deg", f"Leaning M24 bolt, 60 s ({len(lean_ul)} tilts)",
           "Friction angle drift (deg; real is 0)", False)
-    panel(axes[2], pinch_ul, pinch_mj, "tilt_deg", f"2F-140 edge pinch ({len(pinch_ul)} forces, 10 to 50 N)",
+    panel(axes[2], pinch_ul, pinch_mj, "tilt_deg", f"2F-140 pinch, 10 to 50 N ({len(pinch_ul)} forces)",
           "Pad tilt error (deg; real is below 0.5)", False)
 
     top = add_title(
         fig,
-        "Ultisim has lower error than MuJoCo 4.0.1 in all three regimes; it is faster on push and bolt, "
-        "slower on pinch",
-        "Lower is better on every axis. Each point is one episode; diamonds are means. Both measured on Apple M4.",
+        "Ultisim has lower error than MuJoCo 4.0.1 in all three regimes and is faster in two",
+        "Lower and further left is better. Earlier 3-regime subset from benchmarks/make_scatter.py (40 push trials, "
+        "6 tilts, 5 forces), not the 379-test suite. Each point is one episode; diamonds are means. Apple M4.",
         x=0.015,
     )
     fig.legend(
         handles=[
             plt.Line2D([0], [0], marker="o", ls="", markerfacecolor=ULTISIM, markeredgecolor="white", markersize=11,
-                       label="Ultisim (Rust)"),
+                       label="Ultisim"),
             plt.Line2D([0], [0], marker="s", ls="", markerfacecolor=MUJOCO, markeredgecolor="white", markersize=10,
                        label="MuJoCo 4.0.1"),
             plt.Line2D([0], [0], marker="D", ls="", markerfacecolor="white", markeredgecolor=INK, markersize=10,
@@ -207,7 +207,7 @@ def plot_scatter(
     )
     fig.text(0.015, 0.015, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.",
              fontsize=ANNOT_SIZE - 1.5, color=MUTED, ha="left", va="bottom")
-    fig.subplots_adjust(left=0.05, right=0.97, top=top - 0.15, bottom=0.16)
+    fig.subplots_adjust(left=0.06, right=0.97, top=top - 0.15, bottom=0.16)
     save(fig, "scatter_duration_vs_perf")
 
 

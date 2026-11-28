@@ -107,6 +107,19 @@ def fmt_number(v: float) -> str:
     return f"{v:.{decimals}f}".rstrip("0").rstrip(".")
 
 
+def tick_label(v: float, unit: str) -> str:
+    """Tick text: powers of ten below 0.01 as 10^k, milliseconds of 1000 or more as seconds."""
+    if unit == " ms" and v >= 1000:
+        return f"{fmt_number(v / 1000)} s"
+    if 0 < abs(v) < 0.01 and math.isclose(math.log10(abs(v)), round(math.log10(abs(v)))):
+        return f"$10^{{{round(math.log10(abs(v)))}}}${unit}"
+    return f"{fmt_number(v)}{unit}"
+
+
+def round_sig(v: float, sig: int = 2) -> float:
+    return round(v, sig - 1 - math.floor(math.log10(abs(v))))
+
+
 def clean_axis(
     ax: plt.Axes,
     axis: Literal["x", "y"],
@@ -138,7 +151,7 @@ def clean_axis(
         n = round((hi - lo) / step)
         target.set_major_locator(mticker.FixedLocator([lo + i * step for i in range(n + 1)]))
     set_lim(lo, hi)
-    target.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{fmt_number(v)}{unit}"))
+    target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit)))
 
 
 def add_title(fig: plt.Figure, title: str, subtitle: str, x: float = 0.02) -> float:
