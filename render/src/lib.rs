@@ -97,6 +97,60 @@ impl Scene {
     }
 }
 
+/// Deduplicate bit-identical vertices of a triangle soup: (unique vertices, index list).
+pub fn index_soup(soup: &[Vertex]) -> (Vec<Vertex>, Vec<u32>) {
+    let mut map = std::collections::HashMap::with_capacity(soup.len());
+    let mut verts = Vec::new();
+    let idx = soup
+        .iter()
+        .map(|v| {
+            let key: [u32; 10] = bytemuck::cast(*v);
+            *map.entry(key).or_insert_with(|| {
+                verts.push(*v);
+                (verts.len() - 1) as u32
+            })
+        })
+        .collect();
+    (verts, idx)
+}
+
+/// Vertex-clustering decimation: per geom, snap vertices to a `cell`-metre grid in the geom frame,
+/// replace each cluster by its mean (normal renormalised, colour averaged), drop collapsed triangles.
+pub fn decimate(soup: &[Vertex], cell: f32) -> Vec<Vertex> {
+    use std::collections::HashMap;
+    let key = |v: &Vertex| -> (u32, [i32; 3]) {
+        (v.geom, [(v.pos[0] / cell).floor() as i32, (v.pos[1] / cell).floor() as i32, (v.pos[2] / cell).floor() as i32])
+    };
+    let mut acc: HashMap<(u32, [i32; 3]), ([f32; 9], f32)> = HashMap::new();
+    for v in soup {
+        let e = acc.entry(key(v)).or_insert(([0.0; 9], 0.0));
+        for i in 0..3 {
+            e.0[i] += v.pos[i];
+            e.0[3 + i] += v.nrm[i];
+            e.0[6 + i] += v.col[i];
+        }
+        e.1 += 1.0;
+    }
+    let rep = |v: &Vertex| -> Vertex {
+        let (s, n) = acc[&key(v)];
+        let nl = (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]).sqrt().max(1e-12);
+        Vertex {
+            pos: [s[0] / n, s[1] / n, s[2] / n],
+            nrm: [s[3] / nl, s[4] / nl, s[5] / nl],
+            col: [s[6] / n, s[7] / n, s[8] / n],
+            geom: v.geom,
+        }
+    };
+    let mut out = Vec::new();
+    for t in soup.chunks_exact(3) {
+        let (a, b, c) = (key(&t[0]), key(&t[1]), key(&t[2]));
+        if a != b && b != c && a != c {
+            out.extend([rep(&t[0]), rep(&t[1]), rep(&t[2])]);
+        }
+    }
+    out
+}
+
 // ---------- small f64 rigid-transform math (row-major 4x4) ----------
 
 pub type M4 = [[f64; 4]; 4];
@@ -197,6 +251,8 @@ pub struct RenderConfig {
     pub readback: bool,
     /// Largest atlas side in pixels; bigger batches are split into several atlases.
     pub max_atlas: u32,
+    /// Draw deduplicated indexed vertices (post-transform vertex reuse) instead of a triangle soup.
+    pub indexed: bool,
 }
 
 #[repr(C)]
@@ -236,6 +292,8 @@ pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     vbuf: wgpu::Buffer,
+    ibuf: Option<wgpu::Buffer>,
+    /// Vertices (soup) or indices (indexed) per draw.
     n_vertices: u32,
     n_geoms: usize,
     params: wgpu::Buffer,
@@ -359,10 +417,23 @@ impl Renderer {
             multiview: None,
             cache: None,
         });
+        let (verts, indices) = if cfg.indexed {
+            let (v, i) = index_soup(&scene.vertices);
+            (v, Some(i))
+        } else {
+            (scene.vertices.clone(), None)
+        };
         let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("vertices"),
-            contents: bytemuck::cast_slice(&scene.vertices),
+            contents: bytemuck::cast_slice(&verts),
             usage: wgpu::BufferUsages::VERTEX,
+        });
+        let ibuf = indices.as_ref().map(|i| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("indices"),
+                contents: bytemuck::cast_slice(i),
+                usage: wgpu::BufferUsages::INDEX,
+            })
         });
         let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("params"),
@@ -376,6 +447,7 @@ impl Renderer {
             pipeline,
             layout,
             vbuf,
+            ibuf,
             n_vertices: scene.vertices.len() as u32,
             n_geoms: scene.desc.geoms.len(),
             params,
@@ -549,13 +621,25 @@ impl Renderer {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &bind, &[]);
                 pass.set_vertex_buffer(0, self.vbuf.slice(..));
+                if let Some(ib) = &self.ibuf {
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                }
+                let nv = self.n_vertices;
+                let indexed = self.ibuf.is_some();
+                let draw = |pass: &mut wgpu::RenderPass, inst: std::ops::Range<u32>| {
+                    if indexed {
+                        pass.draw_indexed(0..nv, 0, inst);
+                    } else {
+                        pass.draw(0..nv, inst);
+                    }
+                };
                 match self.cfg.mode {
-                    Mode::Instanced => pass.draw(0..self.n_vertices, first as u32..(first + count) as u32),
+                    Mode::Instanced => draw(&mut pass, first as u32..(first + count) as u32),
                     Mode::ViewportPerTile | Mode::SubmitPerTile => {
                         for t in first..first + count {
                             let p = &tiles[t].pix;
                             pass.set_viewport(p[0], p[1], w as f32, h as f32, 0.0, 1.0);
-                            pass.draw(0..self.n_vertices, t as u32..t as u32 + 1);
+                            draw(&mut pass, t as u32..t as u32 + 1);
                         }
                     }
                 }
@@ -629,6 +713,27 @@ pub fn write_png(path: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<(), Stri
 mod tests {
     use super::*;
 
+    /// Indexing is lossless; clustering with a cell far below the feature size changes nothing, and a
+    /// coarse cell removes triangles.
+    #[test]
+    fn indexing_and_decimation() {
+        let mut soup = Vec::new();
+        for k in 0..20 {
+            let z = k as f32 * 0.01;
+            for p in [[0.0, 0.0, z], [0.01, 0.0, z], [0.0, 0.01, z], [0.01, 0.0, z], [0.01, 0.01, z], [0.0, 0.01, z]] {
+                soup.push(Vertex { pos: p, nrm: [0.0, 0.0, 1.0], col: [0.5; 3], geom: (k % 2) as u32 });
+            }
+        }
+        let (v, idx) = index_soup(&soup);
+        assert!(v.len() < soup.len());
+        let back: Vec<[f32; 3]> = idx.iter().map(|&i| v[i as usize].pos).collect();
+        assert_eq!(back, soup.iter().map(|x| x.pos).collect::<Vec<_>>());
+        assert_eq!(decimate(&soup, 1e-5).len(), soup.len());
+        let coarse = decimate(&soup, 0.05);
+        assert!(coarse.len() < soup.len() / 2, "{} of {}", coarse.len(), soup.len());
+        assert!(coarse.iter().all(|x| x.geom < 2));
+    }
+
     /// A point straight ahead of a posed camera lands at the image centre with its true distance.
     #[test]
     fn camera_projection_centre_and_depth() {
@@ -676,14 +781,14 @@ mod tests {
             frames: vec![frame(0.0), frame(0.08)],
         };
         let scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect() };
-        let render = |mode| {
-            let cfg = RenderConfig { width: 48, height: 40, mode, depth: true, readback: true, max_atlas: 100 };
+        let render = |(mode, indexed)| {
+            let cfg = RenderConfig { width: 48, height: 40, mode, depth: true, readback: true, max_atlas: 100, indexed };
             Renderer::new(&scene, cfg).unwrap().render(&scene, &[0, 1, 1])
         };
-        let a = render(Mode::Instanced);
+        let a = render((Mode::Instanced, false));
         let lit = a.rgb.iter().filter(|&&v| v > 0).count();
         assert!(lit > a.rgb.len() / 20, "box barely visible: {lit} lit channels");
-        for mode in [Mode::ViewportPerTile, Mode::SubmitPerTile] {
+        for mode in [(Mode::ViewportPerTile, false), (Mode::SubmitPerTile, false), (Mode::ViewportPerTile, true)] {
             let b = render(mode);
             let diff = a.rgb.iter().zip(&b.rgb).filter(|(x, y)| x != y).count();
             assert!(diff * 1000 < a.rgb.len(), "{mode:?}: {diff} of {} channels differ", a.rgb.len());

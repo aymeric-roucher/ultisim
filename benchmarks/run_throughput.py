@@ -1,0 +1,100 @@
+"""Run every throughput measurement and write benchmarks/results_throughput.json.
+
+    cargo build --release --bin ultisim_bench
+    (cd render && cargo +1.91.1 build --release)          # renderer crate, needs Rust >= 1.85
+    env -u PYTHONPATH .venv/bin/python benchmarks/run_throughput.py
+
+Steps: batched physics (ultisim throughput_batch, MuJoCo rollout on the same leaning-bolt scene), scene bake from
+rc_engine, batched rendering (ultisim-render bench, MuJoCo Renderer bench), image accuracy (ultisim vs MuJoCo vs
+real Reality Check frames, full and shortcut configs), startup time and peak memory.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TMP = ROOT / "tmp"
+SCENE = TMP / "render_scene"
+DATASET = Path("/Users/aymeric/Documents/Code/DAVE/capture/rc_dataset")
+PY = str(ROOT / ".venv/bin/python")
+US_BENCH = str(ROOT / "target/release/ultisim_bench")
+US_RENDER = str(ROOT / "render/target/release/ultisim_render")
+ENV = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+COMPARE_FRAMES = "0,16,64,65,66,67"  # two demo frames + the four real frames
+
+
+def run_json(cmd: list[str]) -> dict:
+    p = subprocess.run(cmd, capture_output=True, text=True, env=ENV, cwd=ROOT, check=True)
+    return json.loads(p.stdout.strip().splitlines()[-1])
+
+
+def load_avg() -> str:
+    return subprocess.run(["uptime"], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def startup(cmd: list[str]) -> dict:
+    walls, rss, inner = [], [], None
+    for _ in range(5):
+        t = time.perf_counter()
+        p = subprocess.run(["/usr/bin/time", "-l", *cmd], capture_output=True, text=True, env=ENV, cwd=ROOT, check=True)
+        walls.append(time.perf_counter() - t)
+        rss.append(int(re.search(r"(\d+)\s+maximum resident set size", p.stderr).group(1)) / 2**20)
+        inner = json.loads(p.stdout.strip().splitlines()[-1])
+    return {"process_wall_s_median_of_5": statistics.median(walls), "peak_rss_mb_median_of_5": statistics.median(rss),
+            "breakdown_last_run": inner}
+
+
+def image_accuracy(label: str, w: int, h: int, cell: float) -> dict:
+    us_dir, mj_dir = TMP / f"us_{label}", TMP / f"mj_{w}x{h}"
+    subprocess.run([US_RENDER, "dump", str(SCENE), str(us_dir), str(w), str(h), COMPARE_FRAMES, "viewport", str(cell)],
+                   check=True, env=ENV, cwd=ROOT, capture_output=True)
+    if not (mj_dir / "mj_0_wrist.png").exists():
+        subprocess.run([PY, "benchmarks/render_mujoco_bench.py", "dump", str(mj_dir), str(w), str(h), COMPARE_FRAMES],
+                       check=True, env=ENV, cwd=ROOT, capture_output=True)
+    res = run_json([PY, "benchmarks/compare_render_images.py", str(SCENE), str(us_dir), str(mj_dir), str(w), str(h),
+                    COMPARE_FRAMES, str(TMP / f"sheet_{label}.png")])
+    return {"config": label, "width": w, "height": h, "decimate_cell_m": cell, **res["summary"]}
+
+
+def main() -> None:
+    out: dict = {"machine": "Apple M4 (4 performance + 6 efficiency cores, 10-core GPU), 24 GB; shared with other "
+                            "sessions during the run, so timings carry load noise (load averages recorded)",
+                 "load_before": load_avg()}
+    print("physics: ultisim throughput_batch", file=sys.stderr)
+    out["physics_ultisim"] = run_json([US_BENCH, "throughput_batch"])
+    print("physics: MuJoCo rollout", file=sys.stderr)
+    out["physics_mujoco_leaning_bolt"] = run_json([PY, "benchmarks/mujoco_batch_physics.py"])
+    if not (SCENE / "scene.json").exists():
+        subprocess.run([PY, "benchmarks/export_render_scene.py", str(SCENE), "--demo", "64", "--real", str(DATASET)],
+                       check=True, env=ENV, cwd=ROOT)
+    print("render: ultisim", file=sys.stderr)
+    out["render_ultisim"] = run_json([US_RENDER, "bench", str(SCENE)])
+    print("render: MuJoCo", file=sys.stderr)
+    out["render_mujoco"] = run_json([PY, "benchmarks/render_mujoco_bench.py", "bench"])
+    print("render: image accuracy", file=sys.stderr)
+    out["render_image_accuracy"] = [
+        image_accuracy("full_640x360", 640, 360, 0.0),
+        image_accuracy("decimate5mm_640x360", 640, 360, 0.005),
+        image_accuracy("full_320x180", 320, 180, 0.0),
+    ]
+    print("startup", file=sys.stderr)
+    out["startup_to_first_frame"] = {
+        "what": "process start to exit after the first 3-camera 224x224 RGB + depth frame is in host memory; warm "
+                "file cache; ultisim reads the pre-baked scene (bake: benchmarks/export_render_scene.py, one-off)",
+        "ultisim_render": startup([US_RENDER, "first_frame", str(SCENE)]),
+        "mujoco_rc_engine": startup([PY, "benchmarks/render_mujoco_bench.py", "first_frame"]),
+    }
+    out["load_after"] = load_avg()
+    (ROOT / "benchmarks/results_throughput.json").write_text(json.dumps(out, indent=1))
+    print("wrote benchmarks/results_throughput.json", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
