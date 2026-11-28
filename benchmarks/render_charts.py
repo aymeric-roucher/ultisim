@@ -55,8 +55,15 @@ def apply_editorial_style(ax: plt.Axes) -> None:
 def render_chart_1_pareto(pareto: dict) -> None:
     ul = pareto["pareto_ultisim"]
     mj = pareto["pareto_mujoco_4_0_1"]
+    isaac = pareto.get("pareto_isaac_sim")
+    hw = pareto.get("hardware", {})
+    hw_tag = (
+        f"{hw.get('gpu', 'NVIDIA A10G').split(',')[0]} | {hw.get('cpu_quota_vcpus', 8)} vCPU {hw.get('arch', 'x86_64')}"
+        if hw
+        else "Apple M4"
+    )
 
-    fig, ax = plt.subplots(figsize=(9.8, 5.9), dpi=220)
+    fig, ax = plt.subplots(figsize=(10.2, 6.2), dpi=220)
     fig.patch.set_facecolor(BG)
     apply_editorial_style(ax)
     ax.set_xscale("log")
@@ -66,30 +73,45 @@ def render_chart_1_pareto(pareto: dict) -> None:
     ul_y = [ul[p]["macro_sim_pct"] for p in PROFILES]
     mj_x = [mj[p]["median_ms"] for p in PROFILES]
     mj_y = [mj[p]["macro_sim_pct"] for p in PROFILES]
+    all_x = ul_x + mj_x
+    all_y = ul_y + mj_y
 
-    # Soft fill under Ultisim curve to emphasize frontier dominance
     ax.plot(ul_x, ul_y, "-o", color=TERRACOTTA, lw=2.8, markersize=9.5,
             markerfacecolor=TERRACOTTA, markeredgecolor=BG, markeredgewidth=1.6,
-            label="Ultisim (Rust, Apple M4): fast -> balanced -> accurate -> ultra", zorder=5)
+            label=f"Ultisim (Rust CPU, {hw_tag}): fast -> balanced -> accurate -> ultra", zorder=5)
     ax.plot(mj_x, mj_y, "-s", color=SLATE, lw=2.5, markersize=8.5,
             markerfacecolor=SLATE, markeredgecolor=BG, markeredgewidth=1.5,
-            label="MuJoCo 4.0.1 (Apple M4): fast -> balanced -> accurate -> ultra (noslip=20)", zorder=4)
-    ax.plot([], [], "-^", color=SAGE, lw=2.0, markersize=8, markerfacecolor=BG,
-            markeredgewidth=1.7,
-            label="Isaac Sim / PhysX 5: pending Linux NVIDIA GPU run (benchmarks/compare_vs_isaac.py)")
+            label=f"MuJoCo 4.0.1 (CPU, {hw_tag}): fast -> balanced -> accurate -> ultra", zorder=4)
 
-    ul_off = {"fast": (-8, -24), "balanced": (-24, 14), "accurate": (4, -24), "ultra": (-10, 14)}
-    mj_off = {"fast": (12, -4), "balanced": (12, -4), "accurate": (-54, 14), "ultra": (10, -22)}
+    if isaac:
+        is_x = [isaac[p]["median_ms"] for p in PROFILES]
+        is_y = [isaac[p]["macro_sim_pct"] for p in PROFILES]
+        all_x = all_x + is_x
+        all_y = all_y + is_y
+        ax.plot(is_x, is_y, "-^", color=SAGE, lw=2.5, markersize=9.0,
+                markerfacecolor=SAGE, markeredgecolor=BG, markeredgewidth=1.5,
+                label=f"Isaac Sim 6.2 / PhysX 5 + Warp ({hw_tag}): fast -> balanced -> accurate -> ultra", zorder=4)
+        is_off = {"fast": (10, -14), "balanced": (10, 8), "accurate": (-28, -20), "ultra": (-20, 12)}
+        for p, x, y in zip(PROFILES, is_x, is_y):
+            dx, dy = is_off[p]
+            ax.annotate(f"{p} {y:.1f}%", (x, y), xytext=(dx, dy), textcoords="offset points",
+                        fontsize=8.4, fontweight="bold", color=SAGE)
+    else:
+        ax.plot([], [], "-^", color=SAGE, lw=2.0, markersize=8, markerfacecolor=BG,
+                markeredgewidth=1.7,
+                label="Isaac Sim / PhysX 5: pending Linux NVIDIA GPU run")
+
+    ul_off = {"fast": (-8, -22), "balanced": (-24, 14), "accurate": (6, -22), "ultra": (-10, 14)}
+    mj_off = {"fast": (10, -6), "balanced": (10, -6), "accurate": (-48, 12), "ultra": (10, -20)}
     for p, x, y in zip(PROFILES, ul_x, ul_y):
         dx, dy = ul_off[p]
-        ax.annotate(f"{p}  {y:.1f}%", (x, y), xytext=(dx, dy), textcoords="offset points",
-                    fontsize=8.8, fontweight="bold", color="#B85636")
+        ax.annotate(f"{p} {y:.1f}%", (x, y), xytext=(dx, dy), textcoords="offset points",
+                    fontsize=8.6, fontweight="bold", color="#B85636")
     for p, x, y in zip(PROFILES, mj_x, mj_y):
         dx, dy = mj_off[p]
-        ax.annotate(f"{p}  {y:.1f}%", (x, y), xytext=(dx, dy), textcoords="offset points",
-                    fontsize=8.8, fontweight="bold", color=SLATE)
+        ax.annotate(f"{p} {y:.1f}%", (x, y), xytext=(dx, dy), textcoords="offset points",
+                    fontsize=8.6, fontweight="bold", color=SLATE)
 
-    # Clean directional pill in top-left
     ax.text(
         0.02, 0.94, "Faster & closer to 100% reality",
         transform=ax.transAxes, ha="left", va="top",
@@ -97,21 +119,23 @@ def render_chart_1_pareto(pareto: dict) -> None:
         bbox=dict(boxstyle="round,pad=0.32", fc=SOFT_SAGE, ec="#B7D1C2", lw=0.9),
     )
 
-    ax.set_xlim(min(ul_x + mj_x) * 0.45, max(ul_x + mj_x) * 2.8)
-    ax.set_ylim(40, 100)
-    ax.set_yticks([40, 50, 60, 70, 80, 90, 100])
+    ylo = max(0, int((min(all_y) - 8) // 10) * 10)
+    yhi = min(100, int(((max(all_y) + 9) // 10) + 1) * 10)
+    ax.set_xlim(min(all_x) * 0.45, max(all_x) * 2.8)
+    ax.set_ylim(ylo, yhi)
+    ax.set_yticks(list(range(ylo, yhi + 1, 10)))
     ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:g} ms"))
-    ax.set_xlabel("Median wall duration per trial (log scale)", fontsize=11, fontweight="bold", color=INK, labelpad=8)
-    ax.set_ylabel("Macro motion similarity (%)", fontsize=11, fontweight="bold", color=INK, labelpad=8)
+    ax.set_xlabel("Median serial wall duration per trial (batch=1, ms, log scale)", fontsize=10.8, fontweight="bold", color=INK, labelpad=8)
+    ax.set_ylabel("Macro similarity vs real hardware (%)", fontsize=10.8, fontweight="bold", color=INK, labelpad=8)
 
-    fig.text(0.08, 0.945, "UltiBench v0.3: Speed vs Accuracy Pareto Frontier",
-             fontsize=15, fontweight="bold", color=INK)
+    fig.text(0.08, 0.945, "UltiBench v0.3: Speed vs Accuracy Pareto Frontier (Real Hardware Only)",
+             fontsize=14.5, fontweight="bold", color=INK)
     fig.text(0.08, 0.903,
-             "362 strictly held-out real hardware recordings across 4 regimes (equal DOFs & calibration budgets)",
-             fontsize=9.8, color=MUTED)
+             f"362 strictly held-out real hardware trials (4 regimes) | Hardware: {hw_tag}",
+             fontsize=9.6, color=MUTED)
     handles, labels = ax.get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=1, frameon=True,
-               facecolor=PANEL, edgecolor=SPINE, fontsize=8.8, bbox_to_anchor=(0.52, 0.015))
+               facecolor=PANEL, edgecolor=SPINE, fontsize=8.6, bbox_to_anchor=(0.52, 0.015))
     fig.subplots_adjust(left=0.09, right=0.96, top=0.85, bottom=0.27)
 
     fig.savefig(ASSETS / "ultibench_pareto.png", dpi=220, facecolor=BG)
@@ -256,11 +280,12 @@ def main() -> None:
     ub = json.loads((ROOT / "benchmarks" / "ultibench_results.json").read_text())
     ul_pts = ub["trials"]["ultisim"]
     mj_pts = ub["trials"]["mujoco_4_0_1"]
+    is_pts = ub["trials"].get("isaac_sim") or []
 
     render_chart_1_pareto(pareto)
     render_chart_2_paired(ul_pts, mj_pts, "MuJoCo 4.0.1", 2, "ultibench_vs_mujoco_scatter")
-    render_chart_2_paired(ul_pts, [], "Isaac Sim (PhysX 5)", 3, "ultibench_vs_isaac_scatter")
-    print("Rendered all 3 Anthropic-styled UltiBench charts.")
+    render_chart_2_paired(ul_pts, is_pts, "Isaac Sim 6.2 (PhysX 5)", 3, "ultibench_vs_isaac_scatter")
+    print("Rendered all 3 UltiBench v0.3 real-only charts (including Isaac Sim if present).")
 
 
 if __name__ == "__main__":
