@@ -7,7 +7,7 @@
 Writes benchmarks/results_real_reality_check.json and benchmarks/real_reality_check_splits.json.
 Also an UltiBench regime (benchmarks/ultibench.py on main): load_reality_check_cell() and
 eval_reality_check_cell(train, test) -> (ultisim points, MuJoCo points, fit info), split mapped from UltiBench's
-regime 3 recordings (train = its first 15 bolt_to_tray recordings, the only data anything is fitted on).
+regime 3 recordings (train = its first 25 bolt_to_tray recordings, the only data anything is fitted on).
 
 Each real episode replays the measured arm joints (prescribed, 20 Hz, linear in between) and the real
 gripper command (0 closed .. 1 open, zero-order hold) in
@@ -15,8 +15,9 @@ gripper command (0 closed .. 1 open, zero-order hold) in
       quasi-static friction hold (src/replay.rs);
   (b) MuJoCo default: rc_engine's robot_spec() and its gripper convention (ctrl = 255 (1 - cmd), opening =
       driver angle / 0.8), with the part as rc_engine builds it (_add_part, grey PLA);
-  (c) MuJoCo tuned: same physics, command and opening mapped through the pad gap (datasheet stroke), plus
-      the transport delay and drive damping fitted on the train split.
+  (c) MuJoCo tuned: same physics, command and opening mapped through the pad gap (datasheet stroke), the
+      pads moved out by PAD_OUTSET as in ultisim, plus the transport delay and drive damping fitted on the
+      train split.
 The real data has no object poses or forces. ESTIMATED, not measured: the part identity per task (from the
 rc_engine task files), the part pose (pad midpoint from FK at the real stop frame), the moment the table
 stops supporting the part (fingertip 5 mm above its stop height), friction (ultisim mu 0.5) and grip force.
@@ -54,6 +55,8 @@ CASE_NAME = "reality_check_gripper_replay"
 FPS = 20.0
 COUNT = 1.0 / 227.0  # the real opening register quantum (observed in the data)
 STROKE = 0.140  # Robotiq 2F-140 datasheet stroke: register 1.0 = 140 mm pad gap
+# src/gripper.rs PAD_OUTSET: the URDF pads sit this far inside Robotiq's drawing (128.67 mm open, not 140).
+PAD_OUTSET = 0.0056668
 # Part per task group (ASSUMED from rc_engine/assets/tasks: P1 tray bolt M30x100, P2 nut M30), with the
 # grasped dimension and the collider point that sits between the pads. Width in metres.
 # Both lie on the table as rc_engine spawns them: the bolt on a head flat, axis along the gripper's lateral
@@ -75,6 +78,7 @@ ARM_KV_OVER_KP = np.array(E.ARM_KV) / np.array(E.ARM_KP)
 MJ_TRACKING_ERR: dict[int, float] = {}
 WALL_MS: dict[tuple[str, int], float] = {}  # (simulator, episode) -> wall time of the last replay  # largest MuJoCo arm joint error vs the measured joints, rad
 STOCK_SPLIT_DAMPING = 4.0  # 2f140.xml tendon "split" damping (checked in mj_model)
+STOCK_PAD_Z = -0.0272203  # 2f140.xml pad_box1 pos z in the follower frame (checked in mj_model)
 ULTISIM_MU = 0.5  # PLA on silicone, assumed
 GRIP_FORCE_N = 46.0  # per pad at stall, rc_engine's value (real setting unknown)
 
@@ -233,7 +237,7 @@ def pad_tip_min_above_table_mm() -> float:
 
 def ultibench_split() -> tuple[list[str], list[str]]:
     """UltiBench regime 3 (benchmarks/ultibench.py on main): bolt_to_tray JSON recordings over 1 KB whose
-    command and measured opening both span 0.2, sorted; train = the first 15, test = all the others."""
+    command and measured opening both span 0.2, sorted; train = the first 25 (main f796890), test = all the others."""
     names = []
     for f in sorted(f for f in (DATA / "bolt_to_tray").glob("*.json") if f.stat().st_size > 1024):
         steps = json.loads(f.read_text())["steps"]
@@ -241,7 +245,7 @@ def ultibench_split() -> tuple[list[str], list[str]]:
         meas = np.array([st["proprio"]["gripper"] for st in steps], float)
         if cmd.max() - cmd.min() >= 0.2 and meas.max() - meas.min() >= 0.2:
             names.append(f.name)
-    return names[:15], names[15:]
+    return names[:25], names[25:]
 
 
 def recording_spans() -> dict[int, tuple[str, float, float]]:
@@ -259,7 +263,7 @@ def recording_spans() -> dict[int, tuple[str, float, float]]:
 
 
 def make_split() -> dict[str, list[int]]:
-    """train: episodes of UltiBench's 15 train recordings (the only ones anything is fitted on); test:
+    """train: episodes of UltiBench's 25 train recordings (the only ones anything is fitted on); test:
     episodes of UltiBench's test recordings; holdout: the rest (policy-rollout MCAPs and JSONs UltiBench
     skips), minus any whose time span overlaps a train recording. Restricted to the PARTS groups."""
     ub_train, ub_test = ultibench_split()
@@ -544,6 +548,7 @@ def mj_model(group: str) -> mujoco.MjModel:
                             size=[2.0, 2.0, 0.01], friction=[1.1, 0.005, 0.0001])
     m = spec.compile()
     assert m.tendon_damping[m.tendon("gripper/split").id] == STOCK_SPLIT_DAMPING
+    assert all(m.geom_pos[m.geom(p).id, 2] == STOCK_PAD_Z for p in PADS)
     return m
 
 
@@ -562,13 +567,14 @@ def run_mujoco(i: int, tuned: dict | None) -> tuple[np.ndarray, list[bool]]:
     e, pl = load_episodes()[i], placements()[i]
     m = mj_model(e.group)
     m.tendon_damping[m.tendon("gripper/split").id] = STOCK_SPLIT_DAMPING if tuned is None else tuned["damping"]
+    pads = [m.geom(p).id for p in PADS]
+    m.geom_pos[pads, 2] = STOCK_PAD_Z + (0.0 if tuned is None else PAD_OUTSET)  # local z: outward normal
     d = mujoco.MjData(m)
     sub = int(round(1.0 / FPS / m.opt.timestep))
     act = m.actuator(E.GRIPPER_ACTUATOR).id
     qadr = int(m.jnt_qposadr[m.joint(E.GRIPPER_JOINT).id])
     padr = int(m.jnt_qposadr[m.joint("part_obj_free").id])
     vadr = int(m.jnt_dofadr[m.joint("part_obj_free").id])
-    pads = [m.geom(p).id for p in PADS]
     pbody = m.body("part_obj").id
     regs, ctrls = ctrl_for_gap_table()
     delay = 0.0 if tuned is None else tuned["delay_s"]
@@ -792,7 +798,7 @@ def main() -> None:
     report = {
         "case": CASE_NAME,
         "split": split,
-        "split_rule": "train = episodes of UltiBench regime 3's 15 train recordings; test = its test recordings; "
+        "split_rule": "train = episodes of UltiBench regime 3's 25 train recordings; test = its test recordings; "
                       "holdout = remaining episodes (policy MCAPs, JSONs UltiBench skips) not overlapping train in time",
         "ultibench_recordings": {"train": ub_train, "test": ub_test},
         "results": results,

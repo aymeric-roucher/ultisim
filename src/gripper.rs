@@ -16,8 +16,16 @@ use crate::math::Vec3;
 const X: Vec3 = Vec3([1.0, 0.0, 0.0]);
 /// rc_engine parallel-pad equality: q_follower = PARALLEL_OFFSET - q_spring.
 const PARALLEL_OFFSET: f64 = -0.0046;
-/// Pad collision box in the follower frame: centre and half thickness along local z.
-const PAD_POS: [f64; 3] = [0.0, 0.0457554, -0.0272203];
+/// Pad moved out along its normal from the URDF / MJCF pose. The ROS-Industrial URDF (and the MJCF from
+/// it) opens its pad faces only 128.67 mm at the open stop (finger joint 0), while Robotiq's manual
+/// (Fig. 5-3, opened, position request 0) dimensions them 140 mm apart. The same drawing's fingertip
+/// height (209.7 mm) and closed pose (pads touching) match the URDF linkage at its stops, and the
+/// whole distal phalanx sits about 5.5 mm further out per side in the drawing: the URDF misplaces the
+/// finger across the closing axis, not the joint range. Pads now touch at driver about -0.66, not -0.73.
+pub const PAD_OUTSET: f64 = 0.0056668;
+/// Pad collision box in the follower frame: centre (URDF inner_finger_pad origin + outset; local z is
+/// the outward pad normal) and half thickness along local z.
+const PAD_POS: [f64; 3] = [0.0, 0.0457554, -0.0272203 + PAD_OUTSET];
 pub const PAD_HALF_THICKNESS: f64 = 0.00375;
 pub const PAD_HALF_LENGTH: f64 = 0.0325;
 pub const DRIVER_RANGE: (f64, f64) = (-0.8, 0.0);
@@ -179,7 +187,7 @@ impl Robotiq2F140 {
     }
 
     /// Driver angle that puts the pad faces `gap` apart (bisection; gap decreases as the driver closes).
-    /// Gaps wider than the linkage opens (127.4 mm in this MJCF) clamp to fully open, and are reported.
+    /// Gaps wider than the linkage opens (140 mm, the datasheet stroke) clamp to fully open.
     pub fn driver_for_gap(&self, gap: f64) -> f64 {
         let (mut lo, mut hi) = (DRIVER_RANGE.0, DRIVER_RANGE.1);
         if gap >= self.solve(hi).gap() {
@@ -264,8 +272,10 @@ mod tests {
     use super::*;
 
     /// Pad poses against MuJoCo's settled, unloaded rc_engine model at 11 driver angles (0.01 mm), with
-    /// the exact loop closed to 1e-10 m here. Loaded by the stock spring preload, MuJoCo's soft loop
-    /// drifts about 1.8 mm from this geometry (see benchmarks/real_reality_check.py).
+    /// the exact loop closed to 1e-10 m here; the MuJoCo pads are moved out by PAD_OUTSET along their
+    /// normal, the one change from that model. Loaded by the stock spring preload, MuJoCo's soft loop
+    /// drifts about 1.8 mm from this geometry (see benchmarks/real_reality_check.py). Fully open (driver
+    /// 0, the URDF and MJCF open stop) the pad faces are 140 mm apart, Robotiq's manual Fig. 5-3.
     #[test]
     fn linkage_matches_mujoco_and_closes_exactly() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/robotiq_2f140_linkage_mujoco.txt");
@@ -278,7 +288,9 @@ mod tests {
             let st = g.solve(r[0]);
             residual = residual.max(st.residual);
             for (i, base) in [1usize, 13].iter().enumerate() {
-                pos_err = pos_err.max((st.pads[i].pos - Vec3([r[*base], r[base + 1], r[base + 2]])).norm());
+                let normal = Vec3([r[base + 5], r[base + 8], r[base + 11]]);
+                let mj_pos = Vec3([r[*base], r[base + 1], r[base + 2]]) + normal * PAD_OUTSET;
+                pos_err = pos_err.max((st.pads[i].pos - mj_pos).norm());
                 for k in 0..9 {
                     rot_err = rot_err.max((st.pads[i].rot.0[k / 3][k % 3] - r[base + 3 + k]).abs());
                 }
@@ -292,7 +304,7 @@ mod tests {
         assert!(rot_err < 1e-5, "pad rot err {rot_err}");
         let gap_open = g.solve(0.0).gap();
         assert!((g.solve(g.driver_for_gap(0.05)).gap() - 0.05).abs() < 1e-9);
-        assert!(gap_open > 0.12 && gap_open < 0.135, "open gap {gap_open}");
+        assert!((gap_open - 0.140).abs() < 1e-4, "open gap {gap_open}");
         let gaps: Vec<f64> = (0..=80).map(|i| g.solve(-0.01 * i as f64).gap()).collect();
         assert!(gaps.windows(2).all(|w| w[1] < w[0]), "gap must fall monotonically as the driver closes");
         assert!(gaps[80] < 0.0, "fully closed linkage must reach pad contact");
