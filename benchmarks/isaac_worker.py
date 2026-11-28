@@ -12,8 +12,9 @@ Per case, two variants, fitted on the train split only:
     contact and rest offsets) at v0.3's timesteps; physical parameters fitted with ISAAC_PHYS_GRIDS. These grids
     are coarser than the shared MuJoCo / ultisim search (each Isaac evaluation steps PhysX from Python): flagged
     in the results.
-  - isaac_tuned: one coordinate-descent round over ISAAC_TUNE_SPACE (timestep scale, iterations, contact and rest
-    offsets) from the default fit, physical parameters held at the default fit (a modest tune).
+  - isaac_tuned: one coordinate-descent round over ISAAC_TUNE_SPACE (a coarser timestep, iterations, contact and
+    rest offsets; finer timesteps were left out for cost) from the default fit, physical parameters held at the
+    default fit (a modest tune).
 Isaac's models are v0.3's: a kinematic cylinder pushing a box; a sphere probe in a 24-box polygonal hole (NOT the
 chamfered bore of the other simulators); a single revolute finger with a PD drive (not the 2F-140 linkage); a
 hand-written Warp Neo-Hookean relaxation (NOT a PhysX solver) for the silicone sheet.
@@ -52,8 +53,10 @@ from isaacsim.core.api.objects import DynamicCuboid, DynamicCylinder, DynamicSph
 print(f"[isaac_worker] Kit + PhysX 5 ready in {KIT_BOOT_S:.2f}s", flush=True)
 
 ISAAC_DEFAULT = {"dt_scale": 1.0, "pos_iters": 4, "vel_iters": 1, "contact_offset": None, "rest_offset": None}
-ISAAC_TUNE_SPACE: dict[str, list] = {"dt_scale": [0.5, 2.0], "pos_iters": [8, 16, 32], "vel_iters": [4],
+ISAAC_TUNE_SPACE: dict[str, list] = {"dt_scale": [2.0], "pos_iters": [8, 16, 32], "vel_iters": [4],
                                      "contact_offset": [0.0005, 0.002, 0.01], "rest_offset": [0.0, 0.0002]}
+# The gripper model has no contact: only the timestep and iterations are tuned.
+GRIP_TUNE_SPACE = {k: ISAAC_TUNE_SPACE[k] for k in ("dt_scale", "pos_iters", "vel_iters")}
 FEM_DEFAULT = {"n_xy": 3, "iters": 10}
 FEM_TUNE_SPACE: dict[str, list] = {"n_xy": [2, 4, 5], "iters": [4, 20, 35]}
 ISAAC_PHYS_GRIDS: dict[str, dict[str, list]] = {
@@ -338,7 +341,8 @@ def fit_default(name: str, train: list[dict], meta: dict) -> dict:
 
 
 def fit_tuned(name: str, train: list[dict], meta: dict, default: dict) -> dict:
-    space, s = (FEM_TUNE_SPACE, dict(FEM_DEFAULT)) if name == "silicone_biaxial" else (ISAAC_TUNE_SPACE, dict(ISAAC_DEFAULT))
+    space = {"silicone_biaxial": FEM_TUNE_SPACE, "ur12e_gripper": GRIP_TUNE_SPACE}.get(name, ISAAC_TUNE_SPACE)
+    s = dict(FEM_DEFAULT if name == "silicone_biaxial" else ISAAC_DEFAULT)
     params, best = default["params"], default["train_score"]
     tried = []
     for key, values in space.items():
