@@ -1,0 +1,325 @@
+{
+ "description": "MIT Push friction fitted by gradient descent through the World's discrete adjoint.\n\nThe gradient of the normalised final-pose error e = |SE(2) error| / max(d_real, 5 mm) (UltiBench\nsimilarity = 1 - e) with respect to (mu_table, mu_pusher) comes from `ultisim_bench world\npush_grad` (implicit-function-theorem adjoint per step, chained backwards, friction anchors in the\nstate, lagged normal force and slip speed differentiated). Steps:\n\n  1. Adjoint against central finite differences of the same differentiable forward model on\n     three UltiBench MIT Push TRAINING pushes, both lag modes.\n  2. Gradient descent in log(mu) on the mean e over the 20 TRAINING pushes (rep=0000,\n     s in {0, .2, .4, .6, .8}) with a backtracking step. Held-out pushes are never used to fit.\n  3. The fitted values and the grid fit of benchmarks/solver_ablation.py (0.45, 0.25) evaluated\n     with the fast production config on the training and the 191 held-out pushes.\n\nUsage:\n  env -u PYTHONPATH .venv/bin/python benchmarks/push_gradient_fit.py --ultibench PATH_TO_ultibench.py\nWrites benchmarks/results_push_gradient_fit.json.\n",
+ "hardware": {
+  "machine": "Apple M4 laptop (Mac16,13)",
+  "cpu_count": 10,
+  "cores_used": 8,
+  "load_avg_1_5_15": [
+   23.03271484375,
+   43.9462890625,
+   51.2001953125
+  ],
+  "load_avg_at_end": [
+   29.80810546875,
+   38.716796875,
+   46.7451171875
+  ]
+ },
+ "diff_opts": [
+  "base=reference",
+  "dt_max=0.0045",
+  "friction_passes=1",
+  "adaptive_kappa=0",
+  "newton_tol_v=3e-8",
+  "max_newton=200",
+  "newton_start=predictor",
+  "max_kin_rounds=1000"
+ ],
+ "kappa": 50000.0,
+ "check": [
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.000_t=-0.100_rep=0000.json",
+   "mode": "frozen",
+   "param": "mu_table",
+   "adjoint": -0.060974183166,
+   "fd": -0.04909656666662877,
+   "rel_err": 0.24192356626526637
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.200_t=1.000_rep=0000.json",
+   "mode": "frozen",
+   "param": "mu_table",
+   "adjoint": 0.027037660673,
+   "fd": -0.011616116666705405,
+   "rel_err": 3.327598925594167
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.600_t=0.400_rep=0000.json",
+   "mode": "frozen",
+   "param": "mu_table",
+   "adjoint": 0.10314513234,
+   "fd": -0.0010926833333516999,
+   "rel_err": 95.39617974551908
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.000_t=-0.100_rep=0000.json",
+   "mode": "frozen",
+   "param": "mu_pusher",
+   "adjoint": 0.10675805396,
+   "fd": 0.11803349999991997,
+   "rel_err": 0.09552750735958529
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.200_t=1.000_rep=0000.json",
+   "mode": "frozen",
+   "param": "mu_pusher",
+   "adjoint": -0.040451142878,
+   "fd": -0.03218852500000424,
+   "rel_err": 0.2566945170055065
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.600_t=0.400_rep=0000.json",
+   "mode": "frozen",
+   "param": "mu_pusher",
+   "adjoint": -0.15842754973,
+   "fd": -0.14566807499991064,
+   "rel_err": 0.08759280116866512
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.000_t=-0.100_rep=0000.json",
+   "mode": "differentiated",
+   "param": "mu_table",
+   "adjoint": -0.049096150167,
+   "fd": -0.04909656666662877,
+   "rel_err": 8.483274025923934e-06
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.200_t=1.000_rep=0000.json",
+   "mode": "differentiated",
+   "param": "mu_table",
+   "adjoint": -0.011603344057,
+   "fd": -0.011616116666705405,
+   "rel_err": 0.00109955935119133
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.600_t=0.400_rep=0000.json",
+   "mode": "differentiated",
+   "param": "mu_table",
+   "adjoint": -0.0010923000474,
+   "fd": -0.0010926833333516999,
+   "rel_err": 0.00035077495922280957
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.000_t=-0.100_rep=0000.json",
+   "mode": "differentiated",
+   "param": "mu_pusher",
+   "adjoint": 0.11803264828,
+   "fd": 0.11803349999991997,
+   "rel_err": 7.215916836894589e-06
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.200_t=1.000_rep=0000.json",
+   "mode": "differentiated",
+   "param": "mu_pusher",
+   "adjoint": -0.032181540399,
+   "fd": -0.03218852500000424,
+   "rel_err": 0.00021699040276744756
+  },
+  {
+   "trial": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.600_t=0.400_rep=0000.json",
+   "mode": "differentiated",
+   "param": "mu_pusher",
+   "adjoint": -0.14566951977,
+   "fd": -0.14566807499991064,
+   "rel_err": 9.918234241589184e-06
+  }
+ ],
+ "start": [
+  0.2,
+  0.4
+ ],
+ "path": [
+  {
+   "mu": [
+    0.2,
+    0.4
+   ],
+   "train_mean_e": 0.30337105568175005,
+   "train_sim_pct": 69.662894431825,
+   "grad_log": [
+    -0.003730946059375,
+    0.087667281457731
+   ]
+  },
+  {
+   "mu": [
+    0.20037344282139513,
+    0.3828452675514803
+   ],
+   "train_mean_e": 0.29986516605485,
+   "train_sim_pct": 70.01348339451499,
+   "grad_log": [
+    -0.003713727665142329,
+    0.05803949042397152
+   ],
+   "lr": 0.75
+  },
+  {
+   "mu": [
+    0.2009323200777844,
+    0.36653766612680794
+   ],
+   "train_mean_e": 0.29771276210034997,
+   "train_sim_pct": 70.228723789965,
+   "grad_log": [
+    -0.003746364146167135,
+    0.041096498524055274
+   ],
+   "lr": 1.125
+  },
+  {
+   "mu": [
+    0.2017809685485009,
+    0.34997710138244015
+   ],
+   "train_mean_e": 0.2958236028686,
+   "train_sim_pct": 70.41763971314,
+   "grad_log": [
+    -0.0035405808812118333,
+    0.031676894805724345
+   ],
+   "lr": 1.6875
+  },
+  {
+   "mu": [
+    0.2029901641141092,
+    0.3317603821209867
+   ],
+   "train_mean_e": 0.2938628860299,
+   "train_sim_pct": 70.61371139700998,
+   "grad_log": [
+    -0.00364599651739072,
+    0.03028843138993152
+   ],
+   "lr": 2.53125
+  },
+  {
+   "mu": [
+    0.20487221717078044,
+    0.30727569557309226
+   ],
+   "train_mean_e": 0.2912062367396,
+   "train_sim_pct": 70.87937632604,
+   "grad_log": [
+    -0.0038027255286244466,
+    0.02840243163857621
+   ],
+   "lr": 3.796875
+  },
+  {
+   "mu": [
+    0.2078517172025939,
+    0.27586314551325475
+   ],
+   "train_mean_e": 0.28787399609225006,
+   "train_sim_pct": 71.21260039077501,
+   "grad_log": [
+    -0.004078183099523978,
+    0.02076709434225673
+   ],
+   "lr": 5.6953125
+  },
+  {
+   "mu": [
+    0.21273589240567636,
+    0.24509105661692437
+   ],
+   "train_mean_e": 0.2850446864366001,
+   "train_sim_pct": 71.49553135634001,
+   "grad_log": [
+    -0.004967112313764312,
+    0.025537293424779256
+   ],
+   "lr": 8.54296875
+  },
+  {
+   "mu": [
+    0.2219573707672488,
+    0.19705157597847048
+   ],
+   "train_mean_e": 0.2804840509301,
+   "train_sim_pct": 71.95159490699,
+   "grad_log": [
+    -0.005907596096710089,
+    -0.0076750701003611655
+   ],
+   "lr": 12.814453125
+  },
+  {
+   "mu": [
+    0.2234747819068695,
+    0.19880355290388974
+   ],
+   "train_mean_e": 0.28038735461455,
+   "train_sim_pct": 71.961264538545,
+   "grad_log": [
+    -0.0058965562517627945,
+    -0.005016264708378969
+   ],
+   "lr": 1.729951171875
+  },
+  {
+   "mu": [
+    0.2234803214311409,
+    0.1988077451742796
+   ],
+   "train_mean_e": 0.28038710268265,
+   "train_sim_pct": 71.96128973173501,
+   "grad_log": [
+    -0.00589657175634749,
+    -0.005009934730948454
+   ],
+   "lr": 0.006305672021484374
+  },
+  {
+   "mu": [
+    0.2234810692794039,
+    0.19880831042337035
+   ],
+   "train_mean_e": 0.2803870693806,
+   "train_sim_pct": 71.96129306193998,
+   "grad_log": [
+    -0.005896621013739021,
+    -0.005009076206195673
+   ],
+   "lr": 0.0008512657229003905
+  },
+  {
+   "mu": [
+    0.2234810692794039,
+    0.19880831042337035
+   ],
+   "train_mean_e": 0.2803870693806,
+   "train_sim_pct": 71.96129306193998,
+   "grad_log": [
+    -0.005896621013739021,
+    -0.005009076206195673
+   ],
+   "lr": 7.661391506103514e-05
+  }
+ ],
+ "fit_wall_s": 244.09450101852417,
+ "fit_newton_iters": 2391995.0,
+ "eval_fast_config": {
+  "gradient": {
+   "mu_table_pusher": [
+    0.2234810692794039,
+    0.19880831042337035
+   ],
+   "train_similarity_pct": 71.97985865097554,
+   "heldout_similarity_pct": 69.88630611593352,
+   "heldout_pos_rmse_mm": 1.7870438836190794,
+   "heldout_yaw_rmse_deg": 1.9370051436925562
+  },
+  "grid": {
+   "mu_table_pusher": [
+    0.45,
+    0.25
+   ],
+   "train_similarity_pct": 71.9829581937656,
+   "heldout_similarity_pct": 70.4762038837839,
+   "heldout_pos_rmse_mm": 1.7697860140181563,
+   "heldout_yaw_rmse_deg": 1.8296171575194586
+  }
+ }
+}

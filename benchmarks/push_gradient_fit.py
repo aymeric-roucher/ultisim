@@ -29,13 +29,13 @@ from pathlib import Path
 
 import numpy as np
 
-from solver_ablation import BIN, N_PROC, load_ultibench, run_push
+from solver_ablation import BIN, N_PROC, hardware, load_ultibench, run_push
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "benchmarks" / "results_push_gradient_fit.json"
-# Differentiable forward model: fixed 4 ms steps (the recording period), fixed kappa, dense solve,
+# Differentiable forward model: one step per recorded sample (about 4 ms, dt_max above every period), fixed kappa, dense solve,
 # tight Newton from the predictor, one friction pass.
-DIFF_OPTS = ["base=reference", "dt_max=0.004", "friction_passes=1", "adaptive_kappa=0", "newton_tol_v=1e-8",
+DIFF_OPTS = ["base=reference", "dt_max=0.0045", "friction_passes=1", "adaptive_kappa=0", "newton_tol_v=3e-8",
              "max_newton=200", "newton_start=predictor", "max_kin_rounds=1000"]
 KAPPA = 5.0e4
 GRID_FIT = (0.45, 0.25)
@@ -79,6 +79,7 @@ def main() -> None:
     ap.add_argument("--iters", type=int, default=12)
     args = ap.parse_args()
     ub = load_ultibench(args.ultibench)
+    hw_start = hardware(N_PROC)
     train, test = ub.load_mit_push_unsubsampled()
     assert all("rep=0000" in t["name"] for t in train) and not any("rep=0000" in t["name"] for t in test)
     print(f"MIT Push: {len(train)} train, {len(test)} held-out", flush=True)
@@ -147,7 +148,7 @@ def main() -> None:
                        "heldout_pos_rmse_mm": float(np.sqrt(np.mean([p["pos_mm"] ** 2 for p in te_res]))),
                        "heldout_yaw_rmse_deg": float(np.sqrt(np.mean([p["yaw_deg"] ** 2 for p in te_res])))}
         print(f"  {name}: mu {mu} train sim {evals[name]['train_similarity_pct']:.2f}% held-out sim {evals[name]['heldout_similarity_pct']:.2f}%", flush=True)
-    OUT.write_text(json.dumps({"description": __doc__, "diff_opts": DIFF_OPTS, "kappa": KAPPA, "check": check,
+    OUT.write_text(json.dumps({"description": __doc__, "hardware": {**hw_start, "load_avg_at_end": hardware(N_PROC)["load_avg_1_5_15"]}, "diff_opts": DIFF_OPTS, "kappa": KAPPA, "check": check,
                                "start": list(start), "path": path, "fit_wall_s": fit_s, "fit_newton_iters": float(newton_fit),
                                "eval_fast_config": evals}, indent=1))
     print(f"wrote {OUT}")

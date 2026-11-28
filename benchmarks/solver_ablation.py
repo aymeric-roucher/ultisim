@@ -56,6 +56,18 @@ LEAN_TILTS = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0]
 N_PROC = 8
 
 
+def hardware(cores_used: int) -> dict:
+    """Machine, cores used and load averages (1, 5, 15 min) at call time, for every results file."""
+    import os
+    import platform
+    if platform.system() == "Darwin":
+        q = lambda k: subprocess.check_output(["sysctl", "-n", k], text=True).strip()
+        machine = f"{q('machdep.cpu.brand_string')} laptop ({q('hw.model')})"
+    else:
+        machine = f"{platform.system()} {platform.machine()} ({platform.processor() or 'unknown cpu'})"
+    return {"machine": machine, "cpu_count": os.cpu_count(), "cores_used": cores_used, "load_avg_1_5_15": list(os.getloadavg())}
+
+
 def load_ultibench(path: Path):
     spec = importlib.util.spec_from_file_location("ultibench", path)
     mod = importlib.util.module_from_spec(spec)
@@ -127,6 +139,7 @@ def main() -> None:
     ap.add_argument("--max-test", type=int, default=0, help="limit held-out pushes (0 = all)")
     args = ap.parse_args()
     ub = load_ultibench(args.ultibench)
+    hw_start = hardware(N_PROC)
     train, test = ub.load_mit_push_unsubsampled()
     if args.max_test:
         test = test[: args.max_test]
@@ -194,6 +207,7 @@ def main() -> None:
     table = [summarize(e) for e in results]
     OUT.write_text(json.dumps({
         "description": __doc__,
+        "hardware": {**hw_start, "load_avg_at_end": list(hardware(N_PROC)["load_avg_1_5_15"])},
         "mit_push_fit": {"mu_table_pusher": mu, "grid": grid, "n_train": len(train), "n_test": len(test)},
         "lean_tilts_deg": LEAN_TILTS,
         "table": table,
