@@ -19,6 +19,7 @@ use std::thread;
 use crate::abd::AffineBody;
 use crate::ipc::{ContactGeometry, FrictionParams, IpcParams};
 use crate::math::{Mat3, Vec3};
+use crate::world::{World, WorldState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
@@ -413,6 +414,53 @@ impl AbdBatch {
     }
 }
 
+/// N environments of one World scene. Static data (bodies, shapes, options) lives once in `template`;
+/// each environment is only its `WorldState`. A step restores a state into a per-job scratch World,
+/// advances it and snapshots it back, so results are bitwise those of advancing each World alone.
+pub struct WorldBatch {
+    pub template: World,
+    pub states: Vec<WorldState>,
+    pub threads: usize,
+    /// Environments per job pulled from the shared queue.
+    pub chunk: usize,
+    pool: Option<Pool>,
+}
+
+impl WorldBatch {
+    pub fn new(template: World, states: Vec<WorldState>, threads: usize, chunk: usize, pool: bool) -> Self {
+        assert!(threads >= 1 && chunk >= 1, "threads and chunk must be >= 1");
+        let pool = pool.then(|| Pool::new(threads));
+        Self { template, states, threads, chunk, pool }
+    }
+
+    pub fn len(&self) -> usize {
+        self.states.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.states.is_empty()
+    }
+
+    /// Advance every environment to simulated time `t` (environments already there do not move).
+    pub fn advance_to(&mut self, t: f64) {
+        let template = &self.template;
+        let jobs: Vec<&mut [WorldState]> = self.states.chunks_mut(self.chunk).collect();
+        dispatch_jobs(self.pool.as_ref(), jobs, self.threads, |job: &mut [WorldState]| {
+            let mut w = template.clone();
+            for s in job {
+                w.restore(s);
+                w.advance_to(t);
+                *s = w.snapshot();
+            }
+        });
+    }
+
+    /// Mean bytes of per-environment state (the template is shared and not counted).
+    pub fn bytes_per_env(&self) -> usize {
+        self.states.iter().map(WorldState::bytes).sum::<usize>() / self.states.len().max(1)
+    }
+}
+
 /// Run `jobs` on `threads` workers that pull from one shared queue: the pool's persistent workers
 /// plus the caller when `pool` is given, otherwise scoped threads spawned for this call.
 pub fn dispatch_jobs<J: Send, F: Fn(J) + Sync>(pool: Option<&Pool>, jobs: Vec<J>, threads: usize, run: F) {
@@ -669,5 +717,53 @@ mod tests {
             ran.fetch_add(1, Ordering::SeqCst);
         });
         assert_eq!(ran.into_inner(), threads, "pool unusable after a worker panic");
+    }
+
+    /// World environments through the step / snapshot / restore interface: every thread count, chunking
+    /// and pool setting gives bitwise the trajectories of advancing each World alone, and a restored or
+    /// forked environment replays the same future.
+    #[test]
+    fn world_batch_is_bitwise_equal_to_serial_worlds_and_forks_exactly() {
+        use crate::scene::{hole_insertion_world, leaning_bolt_world};
+        use crate::world::SolverOptions;
+        let opts = SolverOptions::fast();
+        let scenes: [(&str, Box<dyn Fn(u64) -> World>); 2] = [
+            ("leaning", Box::new(move |seed| leaning_bolt_world(8.0 + 3.0 * unit(seed, 0), opts))),
+            ("hole", Box::new(move |seed| hole_insertion_world(false, [0.0015 * unit(seed, 0), 0.0015 * unit(seed, 1)], opts))),
+        ];
+        // Hole seeds 2, 4, 7, 11, 13 fail in the World itself (LineSearchFailed at dt_min, serial too).
+        for (name, make) in &scenes {
+            let seeds: Vec<u64> = if *name == "hole" { vec![0, 1, 3, 5, 6] } else { (0..5).collect() };
+            let times = [0.05, 0.10, 0.15, 0.20];
+            let want: Vec<WorldState> = seeds
+                .iter()
+                .map(|&s| {
+                    let mut w = make(s);
+                    for &t in &times {
+                        w.advance_to(t);
+                    }
+                    w.snapshot()
+                })
+                .collect();
+            for (threads, chunk, pool) in [(1, 1, false), (3, 1, false), (3, 2, true), (4, 1, true)] {
+                let mut batch = WorldBatch::new(make(0), seeds.iter().map(|&s| make(s).snapshot()).collect(), threads, chunk, pool);
+                for &t in &times {
+                    batch.advance_to(t);
+                }
+                for i in 0..seeds.len() {
+                    assert!(batch.states[i] == want[i], "{name} threads={threads} chunk={chunk} pool={pool} env {i}");
+                }
+                assert!(batch.bytes_per_env() > 0);
+                // fork env 1 into 3, restore env 2 to an earlier snapshot: both replay exactly
+                let snap = batch.states[2].clone();
+                batch.states[3] = batch.states[1].clone();
+                batch.advance_to(0.3);
+                assert!(batch.states[1] == batch.states[3], "{name}: fork diverged");
+                let after = batch.states[2].clone();
+                batch.states[2] = snap;
+                batch.advance_to(0.3);
+                assert!(batch.states[2] == after, "{name}: restored env did not replay its future");
+            }
+        }
     }
 }

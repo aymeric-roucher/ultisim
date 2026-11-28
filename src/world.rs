@@ -89,7 +89,7 @@ impl Sdf for BoxShape {
 }
 
 /// Rigid pose x_world = r * x_local + t.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub r: Mat3,
     pub t: Vec3,
@@ -215,6 +215,16 @@ pub struct FemBody {
 pub struct StaticShape {
     pub shape: Arc<dyn Sdf>,
     pub friction: FrictionParams,
+}
+
+/// Cartesian impedance: a spring with per-axis (world) stiffness from an affine body's origin to a
+/// kinematic body's origin, plus a damper on the body's origin velocity (energy 0.5 c/h |p - p_n|^2).
+#[derive(Clone, Copy, Debug)]
+pub struct Spring {
+    pub body: usize,
+    pub kin: usize,
+    pub stiffness: Vec3,
+    pub damping: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -415,7 +425,7 @@ impl SolverOptions {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stats {
     pub steps: usize,
     pub rejected: usize,
@@ -535,12 +545,42 @@ struct StepCtx {
     fric: Vec<FricTerm>,
 }
 
+/// Everything `advance_to` changes: with the World's static data (bodies, shapes, options) it
+/// determines the future exactly. `World::restore(snapshot)` then stepping replays bit for bit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldState {
+    pub x: Vec<Vec3>,
+    pub v: Vec<Vec3>,
+    pub time: f64,
+    pub dt: f64,
+    pub kappa: f64,
+    kappa_balanced: bool,
+    fine: Vec<bool>,
+    anchors: HashMap<usize, Vec3>,
+    /// Per kinematic body: (pose, target, t_target).
+    kin: Vec<(Pose, Pose, f64)>,
+    pub stats: Stats,
+}
+
+impl WorldState {
+    /// Heap + inline bytes of this state (hash map counted at its bucket capacity).
+    pub fn bytes(&self) -> usize {
+        use std::mem::size_of;
+        size_of::<Self>()
+            + (self.x.capacity() + self.v.capacity()) * size_of::<Vec3>()
+            + self.fine.capacity()
+            + self.anchors.capacity() * (size_of::<(usize, Vec3)>() + 1)
+            + self.kin.capacity() * size_of::<(Pose, Pose, f64)>()
+    }
+}
+
 #[derive(Clone)]
 pub struct World {
     pub bodies: Vec<Body>,
     pub kinematics: Vec<Kinematic>,
     pub fems: Vec<FemBody>,
     pub statics: Vec<StaticShape>,
+    pub springs: Vec<Spring>,
     /// Flat DOF blocks: 4 per body, then FEM nodes.
     pub x: Vec<Vec3>,
     pub v: Vec<Vec3>,
@@ -568,6 +608,7 @@ impl World {
             kinematics: Vec::new(),
             fems: Vec::new(),
             statics: Vec::new(),
+            springs: Vec::new(),
             x: Vec::new(),
             v: Vec::new(),
             time: 0.0,
@@ -653,6 +694,14 @@ impl World {
         });
         self.rebuild();
         self.fems.len() - 1
+    }
+
+    /// Springs act only in the fine solve: multi-fidelity free flight would ignore them.
+    pub fn add_spring(&mut self, spring: Spring) -> usize {
+        assert!(self.opts.multi_fidelity.is_none(), "springs need multi_fidelity = None");
+        assert!(spring.body < self.bodies.len() && spring.kin < self.kinematics.len(), "spring endpoints must exist");
+        self.springs.push(spring);
+        self.springs.len() - 1
     }
 
     pub fn set_kinematic_target(&mut self, k: usize, target: Pose, t_target: f64) {
@@ -958,6 +1007,29 @@ impl World {
                         trip.push((4 * b + bi, 4 * b + bj, m));
                     }
                 }
+            }
+        }
+
+        // Impedance springs to kinematic targets, with a velocity damper
+        for sp in &self.springs {
+            let i = 4 * sp.body;
+            if !free[i] {
+                continue;
+            }
+            let d = x[i] - ctx.kin_pose[sp.kin].t;
+            let c = sp.damping / ctx.h;
+            let dv = x[i] - self.x[i];
+            let mut gs = dv * c;
+            let mut hs = Mat3::IDENTITY * c;
+            for a in 0..3 {
+                e += 0.5 * sp.stiffness.0[a] * d.0[a] * d.0[a];
+                gs.0[a] += sp.stiffness.0[a] * d.0[a];
+                hs.0[a][a] += sp.stiffness.0[a];
+            }
+            e += 0.5 * c * dv.norm_sq();
+            g[i] += gs;
+            if need_hess {
+                trip.push((i, i, hs));
             }
         }
 
@@ -2045,6 +2117,46 @@ impl World {
         grad
     }
 
+    /// Not for a World recording a tape or replaying lagged friction (that state is not captured).
+    pub fn snapshot(&self) -> WorldState {
+        assert!(self.tape.is_none() && self.replay.is_none(), "snapshot: tape recording and lag replay are not captured");
+        WorldState {
+            x: self.x.clone(),
+            v: self.v.clone(),
+            time: self.time,
+            dt: self.dt,
+            kappa: self.kappa,
+            kappa_balanced: self.kappa_balanced,
+            fine: self.fine.clone(),
+            anchors: self.anchors.clone(),
+            kin: self.kinematics.iter().map(|k| (k.pose, k.target, k.t_target)).collect(),
+            stats: self.stats.clone(),
+        }
+    }
+
+    /// Load a state taken from a World with the same static data (same scene builder).
+    pub fn restore(&mut self, s: &WorldState) {
+        assert!(self.tape.is_none() && self.replay.is_none(), "restore: tape recording and lag replay are not captured");
+        assert!(
+            s.x.len() == self.x.len() && s.kin.len() == self.kinematics.len() && s.fine.len() == self.fine.len(),
+            "snapshot from a different scene"
+        );
+        self.x.clone_from(&s.x);
+        self.v.clone_from(&s.v);
+        self.time = s.time;
+        self.dt = s.dt;
+        self.kappa = s.kappa;
+        self.kappa_balanced = s.kappa_balanced;
+        self.fine.clone_from(&s.fine);
+        self.anchors.clone_from(&s.anchors);
+        for (k, &(pose, target, t_target)) in self.kinematics.iter_mut().zip(&s.kin) {
+            k.pose = pose;
+            k.target = target;
+            k.t_target = t_target;
+        }
+        self.stats.clone_from(&s.stats);
+    }
+
     /// Run `f` on an independent copy of this world for every parameter set, in parallel threads.
     pub fn fork_run<P, R, F>(&self, params: &[P], f: F) -> Vec<R>
     where
@@ -2217,6 +2329,28 @@ mod tests {
             let f_table: f64 = w.contacts().iter().filter(|c| c.shape == ShapeSrc::Static(0)).map(|c| c.force).sum();
             assert!((f_table - 0.15 * 9.81).abs() < 0.02 * 0.15 * 9.81, "table force {f_table}");
             assert!(w.body_pos(1).0[2] > 0.0279 && w.body_pos(1).0[2] < 0.0281, "stack z {}", w.body_pos(1).0[2]);
+        }
+    }
+
+    /// A body hung on an impedance spring to a kinematic target settles at the target minus the weight
+    /// over the stiffness (per axis), follows a moving target, and the damper removes the oscillation.
+    #[test]
+    fn spring_settles_at_weight_over_stiffness_and_follows_target() {
+        for &(kz, kd) in &[(400.0, 30.0), (1600.0, 60.0)] {
+            let mut opts = SolverOptions::fast();
+            opts.multi_fidelity = None;
+            let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+            let target = Pose::new(Mat3::IDENTITY, Vec3::new(0.0, 0.0, 1.0));
+            let b = w.add_body(cube_body(0.01, 0.5), target, Vec3::ZERO, Vec3::ZERO);
+            let k = w.add_kinematic(Vec::new(), None, fr(0.5), 0.01, target);
+            w.add_spring(Spring { body: b, kin: k, stiffness: Vec3::new(900.0, 900.0, kz), damping: kd });
+            w.advance_to(3.0);
+            let sag = 1.0 - w.body_pos(0).0[2];
+            let expect = 0.5 * 9.81 / kz;
+            assert!((sag - expect).abs() < 1e-3 * expect, "k={kz}: sag {sag} vs m g / k = {expect}");
+            w.set_kinematic_target(k, Pose::new(Mat3::IDENTITY, Vec3::new(0.01, 0.0, 1.0)), 3.5);
+            w.advance_to(6.0);
+            assert!((w.body_pos(0).0[0] - 0.01).abs() < 1e-6, "k={kz}: x {} does not follow the target", w.body_pos(0).0[0]);
         }
     }
 
