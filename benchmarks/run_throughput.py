@@ -4,8 +4,7 @@
     (cd render && cargo +1.91.1 build --release)          # renderer crate, needs Rust >= 1.85
     env -u PYTHONPATH .venv/bin/python benchmarks/run_throughput.py
 
-Steps: batched physics (ultisim throughput_batch, pool ablation, World batch, MuJoCo rollout on the same
-leaning-bolt scene), scene bake from rc_engine, arm posing check, batched rendering (ultisim-render bench with
+Steps: batched physics (ultisim World batch, MuJoCo rollout on the same leaning-bolt scene), scene bake from rc_engine, arm posing check, batched rendering (ultisim-render bench with
 and without shadows, MuJoCo Renderer bench), one loop for physics + 3 cameras (ultisim loop vs rc_engine
 env.step), image accuracy (ultisim vs MuJoCo vs real Reality Check frames: legacy shading, MuJoCo lights,
 MuJoCo lights + shadow maps, decimated, low resolution), startup time and peak memory. Every section records the
@@ -96,11 +95,8 @@ def main() -> None:
     out: dict = {"hardware": hardware(), "load_before": load_avg(),
                  "note": "laptop numbers only; the Modal A10G pass is benchmarks/results_throughput_a10g.json, never "
                          "mixed into one ratio with these"}
-    print("physics: ultisim throughput_batch", file=sys.stderr)
-    out["physics_ultisim"] = run_json([US_BENCH, "throughput_batch"])
-    out["physics_pool_ablation"] = run_json([US_BENCH, "pool_ablation"])
+    print("physics: ultisim world_batch", file=sys.stderr)
     out["physics_world_batch"] = run_json([US_BENCH, "world_batch"])
-    out["physics_ultibench_leaning_batch"] = run_json([US_BENCH, "ultibench_leaning_batch"])
     print("physics: MuJoCo rollout", file=sys.stderr)
     out["physics_mujoco_leaning_bolt"] = run_json([PY, "benchmarks/mujoco_batch_physics.py"])
     if not (SCENE / "scene.json").exists():

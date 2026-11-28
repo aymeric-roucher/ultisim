@@ -1,5 +1,5 @@
 """Speed pass on one Modal A10G container: ultisim, MuJoCo CPU, mujoco-warp (GPU) and Isaac Sim (PhysX) on the
-same leaning-bolt scene, plus ultisim's own throughput ablations. Run from the repo root inside the container:
+same leaning-bolt scene, plus ultisim's World batch scaling table. Run from the repo root inside the container:
 
     python benchmarks/a10g_throughput.py --threads 8 --out benchmarks/results_throughput_a10g.json
 
@@ -8,7 +8,7 @@ rollout nthread); ultisim has no GPU physics, mujoco-warp and Isaac run on the G
 separately: per-trial latency (one environment, 60 s simulated) and batched throughput (N = 1, 64, 1024, 4096,
 10 s simulated). Startup / initialisation is timed apart from stepping for every simulator. The load average is
 logged before and after every section. Accuracy setting per simulator: each one's own leaning-bolt model
-(ultisim AbdBatch, MuJoCo benchmarks/mujoco_batch_physics.py XML at 5 ms, Isaac 5 ms PhysX); the creep metric
+(ultisim WorldBatch, MuJoCo benchmarks/mujoco_batch_physics.py XML at 5 ms, Isaac 5 ms PhysX); the creep metric
 (mean |tilt change| from step 5, deg, real bolt 0) is reported next to every timing.
 """
 from __future__ import annotations
@@ -173,9 +173,8 @@ def main() -> None:
         section(s, f"batched_{n}_mujoco_warp", lambda n=n: mujoco_warp(n, BATCH_STEPS))
         section(s, f"batched_{n}_isaac_gpu", lambda n=n: isaac(n, BATCH_STEPS))
     env = {**os.environ, "ULTISIM_THREADS": str(T)}
-    for mode in ("pool_ablation", "world_batch", "throughput_batch"):
-        section(s, f"ultisim_ablation_{mode}", lambda mode=mode: json.loads(subprocess.run(
-            [BENCH, mode], capture_output=True, text=True, env=env, check=True).stdout.strip().splitlines()[-1]))
+    section(s, "ultisim_world_batch", lambda: json.loads(subprocess.run(
+        [BENCH, "world_batch"], capture_output=True, text=True, env=env, check=True).stdout.strip().splitlines()[-1]))
     out["sections"] = s
     a.out.write_text(json.dumps(out, indent=1))
     print(f"[a10g] wrote {a.out}", flush=True)
