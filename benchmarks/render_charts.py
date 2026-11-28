@@ -79,7 +79,7 @@ def render_chart_1_pareto(pareto: dict) -> None:
         f"{ul['balanced']['macro_sim_pct'] - mj['balanced']['macro_sim_pct']:.0f} points closer to reality",
         f"Ultisim's fastest profile is still {mj[best_mj]['median_ms'] / ul['fast']['median_ms']:.0f}x faster than "
         f"MuJoCo's most accurate one and {ul['fast']['macro_sim_pct'] - mj[best_mj]['macro_sim_pct']:.0f} points closer. "
-        "379 held-out tests in 5 regimes, Apple M4.",
+        "Speed-ups are ratios of median trial times. 379 held-out tests in 5 regimes, Apple M4.",
     )
     bottom = footnote(fig, "Timings come from the profile sweep, a separate run from the headline chart: compare ratios, not "
              "absolute times. Y axis starts at 40%.\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
@@ -140,8 +140,8 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
     ax.set_ylabel(f"Error reduction vs {opponent}")
 
     if not paired:
-        ax.text(0.5, 0.68, "PENDING", transform=ax.transAxes, ha="center", va="center", fontsize=64,
-                fontweight="bold", color="#E3E3E3", zorder=0.8)
+        ax.text(0.36, 0.72, "PENDING", transform=ax.transAxes, ha="center", va="center", fontsize=56,
+                fontweight="bold", color="#EAEAEA", zorder=0.8)
         ax.text(0.36, 0.25, "No paired data yet.\nRun benchmarks/compare_vs_isaac.py\non a Linux NVIDIA GPU host.",
                 transform=ax.transAxes, ha="center", va="center", fontsize=ANNOT_SIZE + 2, color=INK,
                 bbox=dict(boxstyle="round,pad=0.7", fc="white", ec=INK, lw=1.2))
@@ -152,11 +152,11 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
                                       markersize=12,
                                       label=f"{lab} (n={sum(p['category'] == cat for p in reference)})")
                            for cat, (lab, c, mk) in CATEGORY_STYLE.items()],
-                  loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE - 1,
-                  title="Regime (large marker = median)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
+                  loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE + 0.5,
+                  title="Regime", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
         bottom = footnote(fig, f"Error reduction = 1 \u2212 Ultisim error / {opponent} error; +100% means Ultisim has zero error.")
-        fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=bottom)
+        fig.subplots_adjust(left=0.115, right=0.68, top=top - 0.04, bottom=bottom)
         save(fig, out_stem)
         return
 
@@ -171,10 +171,10 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
                    edgecolors=color, marker=marker, s=30, linewidths=1.1, zorder=10, clip_on=False)
         mx, my = float(np.median(sx)), float(np.median(sy))
         ax.scatter([mx], [my], c=color, marker=marker, s=190, edgecolors=INK, linewidths=1.5, zorder=11,
-                   clip_on=False, label=f"{label} (n={len(sub)})\nmedian ratio {ratio_label(mx)}, {my:+.0f}%")
+                   clip_on=False, label=f"{label} (n={len(sub)})\nmedian ratio {ratio_label(mx)}, {round(my):+d}%".replace("+0%", "0%"))
 
     floor_x = [p["duration_ratio"] for p in paired if p["err_red_raw"] < -100.0]
-    ax.annotate(f"{len(floor_x)} below \u2212100%", (min(floor_x), -100.0), xytext=(-10, 0),
+    ax.annotate(f"{len(floor_x)} trials below \u2212100%", (min(floor_x), -100.0), xytext=(-12, 0),
                 textcoords="offset points", ha="right", va="center", fontsize=ANNOT_SIZE - 1, color=INK)
     st = paired_stats(paired)
     clipped = sum(1 for p in paired if p["err_red_raw"] < -100.0)
@@ -188,13 +188,13 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
         f"reduction {st['median_error_reduced_pct']:.1f}%; faster and at least as accurate on "
         f"{st['pareto_win_both_pct']:.0f}%.",
     )
-    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE - 1,
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE + 0.5,
               title="Regime (large marker = median)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left",
               labelspacing=1.1, borderaxespad=0)
     bottom = footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials fall below \u2212100% (lowest \u2212{-lowest:,.0f}%) and are "
              "drawn at \u2212100%.\nError reduction = 1 \u2212 Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
              "same run as the headline chart.")
-    fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=bottom)
+    fig.subplots_adjust(left=0.115, right=0.68, top=top - 0.04, bottom=bottom)
     save(fig, out_stem)
 
 
