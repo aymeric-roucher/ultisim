@@ -140,6 +140,16 @@ def test_case_smoke(name: str, pack: dict) -> None:
     assert got == pytest.approx((want_ultisim, want_mujoco), rel=1e-6)
 
 
+@pytest.mark.parametrize(("variant", "want", "tolerance"), [("legacy", SMOKE["leaning_bolt"][2], 1e-7), ("full", 3.46e-6, 1e-6)])
+def test_ablation_leaning_bolt(variant: str, want: float, tolerance: float, pack: dict) -> None:
+    """The ablation runs on the registry's pack: its legacy unit gives the leaning_bolt case's number, its World
+    unit holds the bolt (drift in degrees over 60 s, mean of the two test angles)."""
+    sys.path.insert(0, str(BENCH / "ablation"))
+    import ablation
+
+    assert ablation.lean(ablation.VARIANTS[variant])["test"]["drift_deg"] == pytest.approx(want, abs=tolerance)
+
+
 def test_ultisim_options_interface() -> None:
     ub.self_test()
 
