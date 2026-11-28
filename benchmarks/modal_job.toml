@@ -11,6 +11,6 @@ outputs = [
 # One unit per regime: pass the regime name as the only argument, then merge the unit files with --merge.
 parallel_units = "3 regimes, selected by positional argument: `python benchmarks/spread.py ur12e` | `push` | `rings`; merge with `python benchmarks/spread.py --merge` (each unit writes benchmarks/results_spread/<regime>.json)"
 expected_minutes = 25  # serial on 8 cores: ur12e ~10 (MuJoCo replays are single-threaded), push ~12, rings ~3
-needs_gpu = false  # CPU only; runs fine on the A10G container type, uses all its cores (SPREAD_PROCS overrides)
+needs_gpu = false  # CPU only: run on CPU-only containers (no GPU request); uses all reserved cores (SPREAD_PROCS overrides)
 skip = false
 requirements = "python 3.12 with numpy, mujoco 4.0.1, pyarrow; data/ (mit_push_rect1_json.zip, copper_rings_insertion.zip, reality_check_real/); the rc_engine package at ../reality-check-contestant-pack/reality-check-practice/engine (set RC_ENGINE=<path to engine> if it is elsewhere; default is the laptop path in benchmarks/real_reality_check.py)"
