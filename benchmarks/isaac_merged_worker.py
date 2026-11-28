@@ -1,41 +1,51 @@
-"""Headless NVIDIA Isaac Sim 6.2 (PhysX 5) worker for UltiBench, run by benchmarks/modal_ultibench_merged.py in its own
-process (Kit owns the process and its shutdown hooks).
+"""Headless NVIDIA Isaac Sim 6.2 (PhysX 5) evaluation server for UltiBench. benchmarks/isaac_merged.py starts several
+of these (Kit owns each process and its shutdown hooks) and sends them jobs over a local socket.
 
-    python isaac_worker.py PACK OUT_JSON [--subset N] [--cases a,b]
+    python isaac_merged_worker.py SOCKET PACK SUBSET        (SUBSET 0 = every item)
 
-Reads the same pack as every other simulator and scores with the same metric functions (ultibench_cases).
-Cases: mit_push, copper_rings, ur12e_gripper, silicone_biaxial. Not run in Isaac: peg_hex_real (needs the
-socket meshes as USD) and leaning_bolt (analytic).
+Each job evaluates one fitted setting on one split part of one case, on the same pack and with the same metric
+functions (ultibench_cases) as every other simulator. An exception ends the process: the caller reports it.
 
-Per case, two variants, fitted on the train split only:
-  - isaac_default: PhysX default solver settings (ISAAC_DEFAULT: 4 position / 1 velocity iterations, default
-    contact and rest offsets) at v0.3's timesteps; physical parameters fitted with ISAAC_PHYS_GRIDS. These grids
-    are coarser than the shared MuJoCo / ultisim search (each Isaac evaluation steps PhysX from Python): flagged
-    in the results.
-  - isaac_tuned: one coordinate-descent round over ISAAC_TUNE_SPACE (a coarser timestep, iterations, contact and
-    rest offsets; finer timesteps were left out for cost) from the default fit, physical parameters held at the
-    default fit (a modest tune).
-Isaac's models are v0.3's: a kinematic cylinder pushing a box; a sphere probe in a 24-box polygonal hole (NOT the
-chamfered bore of the other simulators); a single revolute finger with a PD drive (not the 2F-140 linkage); a
-hand-written Warp Neo-Hookean relaxation (NOT a PhysX solver) for the silicone sheet.
-Latency: the worker runs alone with every Kit thread pinned to ultibench_merged.latency_cores() (the single core of the
-other simulators' latency runs); the test evaluation's per-trial times are the latency.
+Isaac's models, case by case:
+  mit_push          a box on a table pushed by a 1000 kg cylinder whose velocity is set to follow the recorded tip
+                    path (a rigid pusher with a true contact velocity). Friction: the table and the pusher carry the
+                    fitted values with PhysX combine mode "max" and the box carries 0, so each pair gets exactly
+                    its fitted coefficient (the MuJoCo side uses explicit pairs for the same reason).
+  copper_rings      a sphere probe under the fitted impedance in the SAME chamfered bore as MuJoCo: the 48 convex
+                    sector prisms of ultibench_cases.ring_hole_xml as PhysX convex hulls.
+  ur12e_gripper     the 2F-140 linkage built from the cell's 2f140.xml (the file MuJoCo loads), read through MuJoCo's
+                    compiler: every body, hinge, limit, armature, spring and damper, the two loop-closing connects
+                    (spherical joints outside the articulation), the joint couplings (PhysX mimic joints), the pad
+                    boxes, and the tendon position drive with its force clamp applied as joint efforts every physics
+                    step. Link collision meshes other than the pads are left out (the pads meet first).
+  silicone_biaxial  a hand-written Warp Neo-Hookean relaxation (NOT a PhysX solver; unchanged from v0.3).
+  peg_hex_real      the socket and tool collision meshes of the pack's MuJoCo model as PhysX convex hulls. The
+                    fitted damper F = c v (c dt / m = 62 at 2 ms, far outside what PhysX's own damping can
+                    integrate) is integrated implicitly around the contact solve: the PhysX body carries the
+                    effective inertia M + dt D about the tool origin and its velocity is set to
+                    (M + dt D)^-1 (M u + dt Q) before every step, which is MuJoCo's implicit-damping Euler
+                    step without the gyroscopic term. Contact force = effective mass x velocity change / dt.
+  leaning_bolt      the cell's M24x70 bolt as one body: the hex head (convex hull of its 12 corners) and the shank
+                    cylinder, on a table box against a wall box, friction 1.2 everywhere.
+Gaps: mit_push reports the geometric pusher to box gap at control steps (counted when under 0.1 mm), leaning_bolt
+the geometric gap of the bolt's surface samples to the table and the wall; copper_rings and peg_hex_real report
+none (PhysX contact separations are not read).
 """
 from __future__ import annotations
 
-import argparse
-import gzip
-import json
 import math
 import os
+import re
 import sys
 import time
+from multiprocessing.connection import Client
 from pathlib import Path
 
+import mujoco
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ultibench_merged import latency_cores, load_pack, uc_json  # noqa: E402
+from ultibench_merged import load_pack  # noqa: E402
 import ultibench_cases as uc  # noqa: E402
 
 t_boot0 = time.perf_counter()
@@ -44,29 +54,34 @@ from isaacsim import SimulationApp  # noqa: E402
 sim_app = SimulationApp({"headless": True, "hide_ui": True, "extra_args": ["--/app/renderer/enabled=false"]})
 KIT_BOOT_S = time.perf_counter() - t_boot0
 
+import carb  # noqa: E402
+import omni.physx  # noqa: E402
 import omni.usd  # noqa: E402
-from pxr import Gf, PhysxSchema, UsdPhysics  # noqa: E402
+from pxr import Gf, PhysxSchema, Sdf, UsdGeom, UsdPhysics  # noqa: E402
 from isaacsim.core.api import World  # noqa: E402
 from isaacsim.core.api.materials import PhysicsMaterial  # noqa: E402
 from isaacsim.core.api.objects import DynamicCuboid, DynamicCylinder, DynamicSphere, FixedCuboid  # noqa: E402
+from isaacsim.core.prims import SingleArticulation, SingleRigidPrim  # noqa: E402
 
 print(f"[isaac_worker] Kit + PhysX 5 ready in {KIT_BOOT_S:.2f}s", flush=True)
 
-ISAAC_DEFAULT = {"dt_scale": 1.0, "pos_iters": 4, "vel_iters": 1, "contact_offset": None, "rest_offset": None}
-ISAAC_TUNE_SPACE: dict[str, list] = {"dt_scale": [2.0], "pos_iters": [8, 16, 32], "vel_iters": [4],
-                                     "contact_offset": [0.0005, 0.002, 0.01], "rest_offset": [0.0, 0.0002]}
-# The gripper model has no contact: only the timestep and iterations are tuned.
-GRIP_TUNE_SPACE = {k: ISAAC_TUNE_SPACE[k] for k in ("dt_scale", "pos_iters", "vel_iters")}
-FEM_DEFAULT = {"n_xy": 3, "iters": 10}
-FEM_TUNE_SPACE: dict[str, list] = {"n_xy": [2, 4, 5], "iters": [4, 20, 35]}
-ISAAC_PHYS_GRIDS: dict[str, dict[str, list]] = {
-    "mit_push": {"mu_table": [0.05, 0.12, 0.27, 0.6], "mu_pusher": [0.05, 0.12, 0.27, 0.6]},
-    "copper_rings": {"kp_xy": [400.0, 900.0, 3000.0], "kp_z": [400.0, 900.0, 3000.0], "kd": [30.0, 60.0, 120.0],
-                     "hole_r": [0.0006, 0.0012, 0.0018], "top_z": [0.0035, 0.0045, 0.0055], "mu": [0.1, 0.25, 0.4]},
-    "ur12e_gripper": {"damp": [2.0, 6.0, 14.0], "stop": [0.18, 0.21, 0.24], "lag": [0, 1, 2]},
-}
-ISAAC_START = {"copper_rings": {"kp_xy": 900.0, "kp_z": 900.0, "kd": 60.0, "hole_r": 0.0012, "top_z": 0.0045, "mu": 0.25},
-               "ur12e_gripper": {"damp": 6.0, "stop": 0.21, "lag": 1}}
+# Stepping harness, measured on the A10G container (one box on a table, microseconds per 2 ms step): World.step
+# 800 to 2250; without the per-step USD write-back 510; PhysX on the calling thread (no worker threads) 230;
+# simulate + fetch_results called directly 115. Poses and velocities are read through the physics tensors, so
+# none of this changes the physics. The GPU batch at the end keeps World.step.
+_settings = carb.settings.get_settings()
+_settings.set("/physics/updateToUsd", False)
+_settings.set("/physics/updateVelocitiesToUsd", False)
+_settings.set("/persistent/physics/numThreads", 0)
+PHYSX = omni.physx.get_physx_simulation_interface()
+
+
+def physx_step(dt: float) -> None:
+    PHYSX.simulate(dt, 0.0)
+    PHYSX.fetch_results()
+
+
+PUSH_GAP_CONTACT = 1e-4  # a pusher to box gap under 0.1 mm counts as contact
 
 
 def pin_all_threads(cores: set[int]) -> None:
@@ -74,118 +89,227 @@ def pin_all_threads(cores: set[int]) -> None:
         os.sched_setaffinity(int(tid), cores)
 
 
-def new_world(dt: float, gravity: bool = True) -> tuple[World, object]:
+# ----------------------------------------------------------------------------------------------------------
+# Scene helpers
+# ----------------------------------------------------------------------------------------------------------
+def new_world(s: dict, gravity: bool = True) -> tuple[World, object]:
     omni.usd.get_context().new_stage()
-    world = World(stage_units_in_meters=1.0, physics_dt=dt, rendering_dt=dt)
+    world = World(stage_units_in_meters=1.0, physics_dt=s["timestep"], rendering_dt=s["timestep"])
     stage = omni.usd.get_context().get_stage()
+    scene_prim = stage.GetPrimAtPath("/physicsScene")
+    assert scene_prim.IsValid(), "no /physicsScene prim"
     if not gravity:
-        scene_prim = stage.GetPrimAtPath("/physicsScene")
-        assert scene_prim.IsValid(), "no /physicsScene prim"
         UsdPhysics.Scene(scene_prim).CreateGravityMagnitudeAttr(0.0)
+    if s["solver"] is not None:
+        PhysxSchema.PhysxSceneAPI.Apply(scene_prim).CreateSolverTypeAttr(s["solver"])
     return world, stage
 
 
 def apply_settings(stage: object, s: dict) -> None:
-    """Iterations on every rigid body, contact / rest offsets on every collider (None = PhysX default)."""
+    """Solver iterations on every rigid body and articulation, contact / rest offsets on every collider.
+    None leaves the attribute unauthored (Isaac Sim's own default)."""
     for prim in stage.Traverse():
-        if prim.HasAPI(UsdPhysics.RigidBodyAPI):
-            api = PhysxSchema.PhysxRigidBodyAPI.Apply(prim)
-            api.CreateSolverPositionIterationCountAttr(s["pos_iters"])
-            api.CreateSolverVelocityIterationCountAttr(s["vel_iters"])
+        for has, api in ((UsdPhysics.RigidBodyAPI, PhysxSchema.PhysxRigidBodyAPI),
+                         (UsdPhysics.ArticulationRootAPI, PhysxSchema.PhysxArticulationAPI)):
+            if prim.HasAPI(has):
+                a = api.Apply(prim)
+                if s["pos_iters"] is not None:
+                    a.CreateSolverPositionIterationCountAttr(s["pos_iters"])
+                if s["vel_iters"] is not None:
+                    a.CreateSolverVelocityIterationCountAttr(s["vel_iters"])
         if prim.HasAPI(UsdPhysics.CollisionAPI):
-            api = PhysxSchema.PhysxCollisionAPI.Apply(prim)
+            a = PhysxSchema.PhysxCollisionAPI.Apply(prim)
             if s["contact_offset"] is not None:
-                api.CreateContactOffsetAttr(s["contact_offset"])
+                a.CreateContactOffsetAttr(s["contact_offset"])
             if s["rest_offset"] is not None:
-                api.CreateRestOffsetAttr(s["rest_offset"])
+                a.CreateRestOffsetAttr(s["rest_offset"])
+
+
+def material(path: str, mu: float, combine: str | None = None) -> PhysicsMaterial:
+    mat = PhysicsMaterial(prim_path=path, static_friction=mu, dynamic_friction=mu, restitution=0.0)
+    if combine is not None:
+        PhysxSchema.PhysxMaterialAPI.Apply(mat.prim).CreateFrictionCombineModeAttr(combine)
+    return mat
+
+
+def bind_material(prim: object, mat: PhysicsMaterial) -> None:
+    from pxr import UsdShade
+    UsdShade.MaterialBindingAPI.Apply(prim).Bind(UsdShade.Material(mat.prim), UsdShade.Tokens.weakerThanDescendants, "physics")
+
+
+def place(prim: object, pos: np.ndarray, quat_wxyz: np.ndarray, scale: np.ndarray | None = None) -> None:
+    x = UsdGeom.Xformable(prim)
+    x.AddTranslateOp().Set(Gf.Vec3d(*map(float, pos)))
+    w, qx, qy, qz = map(float, quat_wxyz)
+    x.AddOrientOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Quatd(w, qx, qy, qz))
+    if scale is not None:
+        x.AddScaleOp(UsdGeom.XformOp.PrecisionDouble).Set(Gf.Vec3d(*map(float, scale)))
+
+
+def quat_to_mat(quat_wxyz: np.ndarray) -> np.ndarray:
+    m = np.zeros(9)
+    mujoco.mju_quat2Mat(m, np.asarray(quat_wxyz, dtype=np.float64))
+    return m.reshape(3, 3)
+
+
+def mat_to_quat(rot: np.ndarray) -> np.ndarray:
+    q = np.empty(4)
+    mujoco.mju_mat2Quat(q, np.ascontiguousarray(rot, dtype=np.float64).ravel())
+    return q
+
+
+def body_prim(stage: object, path: str, pos: np.ndarray, quat_wxyz: np.ndarray, mass: float, com: np.ndarray,
+              inertia_diag: np.ndarray, principal_wxyz: np.ndarray) -> object:
+    prim = UsdGeom.Xform.Define(stage, path).GetPrim()
+    place(prim, pos, quat_wxyz)
+    UsdPhysics.RigidBodyAPI.Apply(prim)
+    m = UsdPhysics.MassAPI.Apply(prim)
+    m.CreateMassAttr(float(mass))
+    m.CreateCenterOfMassAttr(Gf.Vec3f(*map(float, com)))
+    m.CreateDiagonalInertiaAttr(Gf.Vec3f(*map(float, inertia_diag)))
+    w, x, y, z = map(float, principal_wxyz)
+    m.CreatePrincipalAxesAttr(Gf.Quatf(w, x, y, z))
+    return prim
+
+
+def add_mj_geom(stage: object, path: str, model: mujoco.MjModel, g: int, mat: PhysicsMaterial) -> None:
+    """One MuJoCo collision geom as a PhysX collider under `path`'s parent, in the frame of the geom's body
+    (the world for static geoms). Meshes become convex hulls of the compiled mesh vertices (MuJoCo collides
+    with the same hull)."""
+    gtype, pos, quat, size = model.geom_type[g], model.geom_pos[g], model.geom_quat[g], model.geom_size[g]
+    if gtype == mujoco.mjtGeom.mjGEOM_MESH:
+        did = model.geom_dataid[g]
+        verts = model.mesh_vert[model.mesh_vertadr[did]:model.mesh_vertadr[did] + model.mesh_vertnum[did]]
+        faces = model.mesh_face[model.mesh_faceadr[did]:model.mesh_faceadr[did] + model.mesh_facenum[did]]
+        mesh = UsdGeom.Mesh.Define(stage, path)
+        mesh.CreatePointsAttr([Gf.Vec3f(*map(float, v)) for v in verts @ quat_to_mat(quat).T + pos])
+        mesh.CreateFaceVertexCountsAttr([3] * len(faces))
+        mesh.CreateFaceVertexIndicesAttr([int(i) for i in faces.ravel()])
+        prim = mesh.GetPrim()
+        UsdPhysics.MeshCollisionAPI.Apply(prim).CreateApproximationAttr("convexHull")
+    elif gtype == mujoco.mjtGeom.mjGEOM_BOX:
+        cube = UsdGeom.Cube.Define(stage, path)
+        cube.CreateSizeAttr(1.0)
+        prim = cube.GetPrim()
+        place(prim, pos, quat, 2.0 * size)
+    elif gtype == mujoco.mjtGeom.mjGEOM_CYLINDER:
+        cyl = UsdGeom.Cylinder.Define(stage, path)
+        cyl.CreateAxisAttr("Z")
+        cyl.CreateRadiusAttr(float(size[0]))
+        cyl.CreateHeightAttr(float(2.0 * size[1]))
+        prim = cyl.GetPrim()
+        place(prim, pos, quat)
+    else:
+        raise ValueError(f"geom type {gtype} of {mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, g)} has no PhysX collider here")
+    UsdPhysics.CollisionAPI.Apply(prim)
+    bind_material(prim, mat)
+
+
+def rigid(world: World, path: str, name: str) -> SingleRigidPrim:
+    return world.scene.add(SingleRigidPrim(prim_path=path, name=name))
+
+
+# ----------------------------------------------------------------------------------------------------------
+# mit_push
+# ----------------------------------------------------------------------------------------------------------
+def push_gap(tip: np.ndarray, box_xy: np.ndarray, yaw: float) -> float:
+    """Signed distance from the pusher cylinder to the box, in the table plane."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    d = tip - box_xy
+    q = np.abs(np.array([c * d[0] + s * d[1], -s * d[0] + c * d[1]])) - uc.PUSH_HALF
+    return float(np.linalg.norm(np.maximum(q, 0.0)) + min(max(q[0], q[1]), 0.0)) - uc.PUSH_RADIUS
 
 
 def push_isaac(trials: list[dict], meta: dict, f: dict) -> dict:
     s, p = f["settings"], f["params"]
-    dt_phys = 0.002 * s["dt_scale"]
-    world, stage = new_world(dt_phys)
-    mt, mp = p["mu_table"], p["mu_pusher"]
-    mat_table = PhysicsMaterial(prim_path="/World/MatTable", static_friction=mt, dynamic_friction=mt, restitution=0.0)
-    mat_push = PhysicsMaterial(prim_path="/World/MatPush", static_friction=mp, dynamic_friction=mp, restitution=0.0)
-    world.scene.add_default_ground_plane(static_friction=mt, dynamic_friction=mt, restitution=0.0)
+    dt = s["timestep"]
+    world, stage = new_world(s)
+    mat_table = material("/World/MatTable", p["mu_table"], "max")
+    mat_push = material("/World/MatPush", p["mu_pusher"], "max")
+    mat_box = material("/World/MatBox", 0.0)
+    world.scene.add(FixedCuboid(prim_path="/World/Table", name="table", position=np.array([0.0, 0.0, -0.05]),
+                                scale=np.array([4.0, 4.0, 0.1]), physics_material=mat_table))
     rect = world.scene.add(DynamicCuboid(prim_path="/World/Rect1", name="rect1", position=np.array([0.0, 0.0, uc.PUSH_HALF_Z]),
                                          scale=np.array([2 * uc.PUSH_HALF, 2 * uc.PUSH_HALF, 2 * uc.PUSH_HALF_Z]),
-                                         mass=uc.PUSH_MASS, physics_material=mat_table))
-    pusher = world.scene.add(DynamicCylinder(prim_path="/World/Pusher", name="pusher", position=np.array([0.0, 0.3, 0.015]),
-                                             radius=uc.PUSH_RADIUS, height=0.030, mass=50.0, physics_material=mat_push))
-    UsdPhysics.RigidBodyAPI(pusher.prim).CreateKinematicEnabledAttr(True)
+                                         mass=uc.PUSH_MASS, physics_material=mat_box))
+    z_push = 0.016  # 1 mm above the table: the pusher only touches the box
+    pusher = world.scene.add(DynamicCylinder(prim_path="/World/Pusher", name="pusher", position=np.array([0.0, 0.3, z_push]),
+                                             radius=uc.PUSH_RADIUS, height=0.030, mass=1000.0, physics_material=mat_push))
+    pusher_api = PhysxSchema.PhysxRigidBodyAPI.Apply(pusher.prim)
+    pusher_api.CreateDisableGravityAttr(True)
+    pusher_api.CreateSleepThresholdAttr(0.0)  # velocity-driven every step: never asleep
     apply_settings(stage, s)
     world.reset()
-    finals, trial_ms = [], []
+    finals, gaps, trial_ms = [], [], []
+    upright = np.array([1.0, 0.0, 0.0, 0.0])
     for tr in trials:
         ox, oy, oth = tr["obj_init"]
         tips = tr["tip_xy"]
-        sub = max(1, round(tr["dt"] / dt_phys))
+        sub = max(1, round(tr["dt"] / dt))
         t0 = time.perf_counter()
         rect.set_world_pose(position=np.array([ox, oy, uc.PUSH_HALF_Z]),
                             orientation=np.array([math.cos(oth / 2.0), 0.0, 0.0, math.sin(oth / 2.0)]))
         rect.set_linear_velocity(np.zeros(3))
         rect.set_angular_velocity(np.zeros(3))
-        pusher.set_world_pose(position=np.array([tips[0][0], tips[0][1], 0.015]))
-        world.step(render=False)
+        pusher.set_world_pose(position=np.array([tips[0][0], tips[0][1], z_push]), orientation=upright)
         for k in range(1, len(tips)):
-            for j in range(1, sub + 1):
-                q = tips[k - 1] + (j / sub) * (tips[k] - tips[k - 1])
-                pusher.set_world_pose(position=np.array([q[0], q[1], 0.015]))
-                world.step(render=False)
+            at = pusher.get_world_pose()[0]
+            v = (np.array([tips[k][0], tips[k][1], z_push]) - at) / (sub * dt)
+            pusher.set_angular_velocity(np.zeros(3))
+            for _ in range(sub):
+                pusher.set_linear_velocity(v)
+                physx_step(dt)
+            pos, quat = rect.get_world_pose()
+            gap = push_gap(tips[k], np.asarray(pos[:2], dtype=float), 2.0 * math.atan2(float(quat[3]), float(quat[0])))
+            if gap < PUSH_GAP_CONTACT:
+                gaps.append(gap)
         trial_ms.append((time.perf_counter() - t0) * 1e3)
         pos, quat = rect.get_world_pose()
         finals.append((float(pos[0]), float(pos[1]), 2.0 * math.atan2(float(quat[3]), float(quat[0]))))
     world.clear_instance()
     out = uc.push_errors(trials, finals)
+    out.update(uc.gap_stats(gaps))
     out["trial_ms"] = trial_ms
     out["ctrl_steps_per_s"] = sum(len(t["tip_xy"]) - 1 for t in trials) / (sum(trial_ms) * 1e-3)
     return out
 
 
+# ----------------------------------------------------------------------------------------------------------
+# copper_rings
+# ----------------------------------------------------------------------------------------------------------
 def ring_isaac(eps: list[dict], meta: dict, f: dict) -> dict:
     s, p = f["settings"], f["params"]
-    dt_phys = 0.004 * s["dt_scale"]
-    world, stage = new_world(dt_phys, gravity=False)
-    mu = p["mu"]
-    mat = PhysicsMaterial(prim_path="/World/MatHole", static_friction=mu, dynamic_friction=mu, restitution=0.0)
-    n_sides, wt = 24, 0.015
-    hr, top = p["hole_r"], p["top_z"]
-    ww = 2.0 * (hr + uc.RING_PROBE_R) * math.tan(math.pi / n_sides) * 1.15
-    # Same bore as the other simulators without the chamfer: radius hole_r, floor RING_DEPTH under top_z, faces
-    # offset outward by the probe radius so the probe centre's free space matches ultisim's point free space.
-    rs = uc.RING_PROBE_R
-    world.scene.add(FixedCuboid(prim_path="/World/Floor", name="floor", position=np.array([0.0, 0.0, top - uc.RING_DEPTH - rs - 0.005]),
-                                scale=np.array([0.06, 0.06, 0.01]), physics_material=mat))
-    for k in range(n_sides):
-        ang = k * 2.0 * math.pi / n_sides
-        r_mid = hr + rs + wt
-        world.scene.add(FixedCuboid(prim_path=f"/World/Wall_{k}", name=f"wall_{k}",
-                                    position=np.array([r_mid * math.cos(ang), r_mid * math.sin(ang), top - rs - 0.5 * uc.RING_DEPTH]),
-                                    orientation=np.array([math.cos(ang / 2.0), 0.0, 0.0, math.sin(ang / 2.0)]),
-                                    scale=np.array([2.0 * wt, ww, uc.RING_DEPTH]), physics_material=mat))
+    dt = s["timestep"]
+    world, stage = new_world(s, gravity=False)
+    mat = material("/World/MatHole", p["mu"])
+    meshes, geoms = uc.ring_hole_xml(p)
+    hole = mujoco.MjModel.from_xml_string(f"<mujoco><asset>{meshes}</asset><worldbody>{geoms}</worldbody></mujoco>")
+    UsdGeom.Xform.Define(stage, "/World/Hole")
+    for g in range(hole.ngeom):
+        add_mj_geom(stage, f"/World/Hole/g{g}", hole, g, mat)
     ring = world.scene.add(DynamicSphere(prim_path="/World/Ring", name="ring", position=np.array([0.0, 0.0, 0.03]),
                                          radius=uc.RING_PROBE_R, mass=0.5, physics_material=mat))
+    PhysxSchema.PhysxRigidBodyAPI.Apply(ring.prim).CreateSleepThresholdAttr(0.0)  # velocity-driven: never asleep
     apply_settings(stage, s)
     world.reset()
     kp = np.array([p["kp_xy"], p["kp_xy"], p["kp_z"]])
     preds, trial_ms = [], []
     for ep in eps:
-        sub = max(1, round(ep["dt"] / dt_phys))
+        sub = max(1, round(ep["dt"] / dt))
         t0 = time.perf_counter()
         ring.set_world_pose(position=ep["x_real"][0], orientation=np.array([1.0, 0.0, 0.0, 0.0]))
-        ring.set_linear_velocity(np.zeros(3))
+        vel = np.zeros(3)
         x = np.empty_like(ep["x_real"])
         fz = np.empty(len(ep["x_ref"]))
         for k, xr in enumerate(ep["x_ref"]):
             acc = 0.0
             for _ in range(sub):
-                pos, _ = ring.get_world_pose()
-                vel = ring.get_linear_velocity()
-                v_next = vel + ((kp * (xr - pos) - p["kd"] * vel) / 0.5) * dt_phys  # impedance as a velocity update
+                pos = np.asarray(ring.get_world_pose()[0], dtype=float)
+                v_next = vel + ((kp * (xr - pos) - p["kd"] * vel) / 0.5) * dt  # impedance as a velocity update
                 ring.set_linear_velocity(v_next)
-                world.step(render=False)
-                acc += 0.5 * (float(ring.get_linear_velocity()[2]) - float(v_next[2])) / dt_phys  # contact fz
+                physx_step(dt)
+                vel = np.asarray(ring.get_linear_velocity(), dtype=float)
+                acc += 0.5 * (vel[2] - v_next[2]) / dt  # contact fz
             x[k] = ring.get_world_pose()[0]
             fz[k] = acc / sub
         trial_ms.append((time.perf_counter() - t0) * 1e3)
@@ -194,53 +318,138 @@ def ring_isaac(eps: list[dict], meta: dict, f: dict) -> dict:
     return uc.ring_scores(eps, preds, trial_ms, [float("nan")])
 
 
+# ----------------------------------------------------------------------------------------------------------
+# ur12e_gripper: the 2F-140 linkage of the cell's 2f140.xml
+# ----------------------------------------------------------------------------------------------------------
+GRIP_ROOT = "/World/G"
+GRIP_SETTLE_S = 0.5  # hold the first recorded opening before the replay (not timed)
+
+
+def build_gripper(stage: object, model: mujoco.MjModel) -> None:
+    """Every body of the MJCF as a rigid link at its qpos0 pose, hinges with their limits, armature, springs and
+    dampers, welded bodies as fixed joints, connects as spherical joints outside the articulation, joint
+    equalities as mimic joints, pad boxes as colliders. The tendon's damping is spread on its joints
+    (coef^2 x damping each, exact while the two drivers move together, which the mimic joint enforces)."""
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    name = lambda b: model.body(b).name
+    UsdGeom.Xform.Define(stage, GRIP_ROOT)
+    UsdGeom.Scope.Define(stage, f"{GRIP_ROOT}/joints")
+    UsdPhysics.ArticulationRootAPI.Apply(stage.GetPrimAtPath(GRIP_ROOT))
+    art_api = PhysxSchema.PhysxArticulationAPI.Apply(stage.GetPrimAtPath(GRIP_ROOT))
+    art_api.CreateEnabledSelfCollisionsAttr(True)  # the two pads meet
+    art_api.CreateSleepThresholdAttr(0.0)  # driven by joint efforts every step: never asleep
+    for b in range(1, model.nbody):
+        body_prim(stage, f"{GRIP_ROOT}/{name(b)}", data.xpos[b], data.xquat[b], model.body_mass[b], model.body_ipos[b],
+                  model.body_inertia[b], model.body_iquat[b])
+    pad_mat = material("/World/MatPad", float(model.geom_friction[model.geom("right_pad1").id, 0]))
+    for g in range(model.ngeom):
+        if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX and model.geom_contype[g]:
+            add_mj_geom(stage, f"{GRIP_ROOT}/{name(model.geom_bodyid[g])}/{model.geom(g).name}", model, g, pad_mat)
+
+    def frames(joint: object, parent: int, child: int, pos0: np.ndarray, quat0: np.ndarray, pos1: np.ndarray) -> None:
+        if parent > 0:
+            joint.CreateBody0Rel().SetTargets([f"{GRIP_ROOT}/{name(parent)}"])
+        joint.CreateBody1Rel().SetTargets([f"{GRIP_ROOT}/{name(child)}"])
+        joint.CreateLocalPos0Attr().Set(Gf.Vec3f(*map(float, pos0)))
+        joint.CreateLocalRot0Attr().Set(Gf.Quatf(float(quat0[0]), *map(float, quat0[1:])))
+        joint.CreateLocalPos1Attr().Set(Gf.Vec3f(*map(float, pos1)))
+        joint.CreateLocalRot1Attr().Set(Gf.Quatf(1.0, 0.0, 0.0, 0.0))
+
+    tendon_damp = np.zeros(model.nv)
+    for t in range(model.ntendon):
+        for w in range(model.tendon_adr[t], model.tendon_adr[t] + model.tendon_num[t]):
+            assert model.wrap_type[w] == mujoco.mjtWrap.mjWRAP_JOINT, "only fixed tendons are converted"
+            tendon_damp[model.jnt_dofadr[model.wrap_objid[w]]] += abs(model.wrap_prm[w]) * model.tendon_damping[t] * abs(
+                sum(model.wrap_prm[model.tendon_adr[t]:model.tendon_adr[t] + model.tendon_num[t]]))
+    for b in range(1, model.nbody):
+        parent = int(model.body_parentid[b])
+        if model.body_jntnum[b] == 0:
+            frames(UsdPhysics.FixedJoint.Define(stage, f"{GRIP_ROOT}/joints/weld_{name(b)}"), parent, b,
+                   model.body_pos[b], model.body_quat[b], np.zeros(3))
+            continue
+        j = int(model.body_jntadr[b])
+        assert model.body_jntnum[b] == 1 and model.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE
+        assert np.allclose(model.jnt_axis[j], [1.0, 0.0, 0.0]), "hinge axes are expected along the body x axis"
+        joint = UsdPhysics.RevoluteJoint.Define(stage, f"{GRIP_ROOT}/joints/{model.joint(j).name}")
+        joint.CreateAxisAttr("X")
+        frames(joint, parent, b, model.body_pos[b] + quat_to_mat(model.body_quat[b]) @ model.jnt_pos[j], model.body_quat[b],
+               model.jnt_pos[j])
+        joint.CreateLowerLimitAttr(math.degrees(model.jnt_range[j, 0]))
+        joint.CreateUpperLimitAttr(math.degrees(model.jnt_range[j, 1]))
+        dof = int(model.jnt_dofadr[j])
+        PhysxSchema.PhysxJointAPI.Apply(joint.GetPrim()).CreateArmatureAttr(float(model.dof_armature[dof]))
+        # Passive spring and damper as an unclamped drive around 0 (USD angular drives are per degree); the
+        # spring's constant torque stiffness x springref is added to the joint efforts in gripper_isaac_raw.
+        drive = UsdPhysics.DriveAPI.Apply(joint.GetPrim(), "angular")
+        drive.CreateTypeAttr("force")
+        drive.CreateStiffnessAttr(math.radians(float(model.jnt_stiffness[j])))
+        drive.CreateDampingAttr(math.radians(float(model.dof_damping[dof] + tendon_damp[dof])))
+        drive.CreateTargetPositionAttr(0.0)
+    for e in range(model.neq):
+        d = model.eq_data[e]
+        if model.eq_type[e] == mujoco.mjtEq.mjEQ_CONNECT:
+            b1, b2 = int(model.eq_obj1id[e]), int(model.eq_obj2id[e])
+            loop = UsdPhysics.SphericalJoint.Define(stage, f"{GRIP_ROOT}/joints/connect_{name(b1)}")
+            loop.CreateBody0Rel().SetTargets([f"{GRIP_ROOT}/{name(b1)}"])
+            loop.CreateBody1Rel().SetTargets([f"{GRIP_ROOT}/{name(b2)}"])
+            loop.CreateLocalPos0Attr().Set(Gf.Vec3f(*map(float, d[0:3])))
+            loop.CreateLocalPos1Attr().Set(Gf.Vec3f(*map(float, d[3:6])))
+            loop.CreateExcludeFromArticulationAttr(True)
+        elif model.eq_type[e] == mujoco.mjtEq.mjEQ_JOINT:
+            # MuJoCo: q1 = c0 + c1 q2; PhysX mimic joint: q1 + gearing q2 + offset = 0 (angles in degrees)
+            assert np.allclose(d[2:5], 0.0), "only linear joint couplings are converted"
+            j1, j2 = model.joint(int(model.eq_obj1id[e])).name, model.joint(int(model.eq_obj2id[e])).name
+            mimic = PhysxSchema.PhysxMimicJointAPI.Apply(stage.GetPrimAtPath(f"{GRIP_ROOT}/joints/{j1}"), "rotX")
+            mimic.CreateReferenceJointRel().SetTargets([f"{GRIP_ROOT}/joints/{j2}"])
+            mimic.CreateReferenceJointAxisAttr("rotX")
+            mimic.CreateGearingAttr(float(-d[1]))
+            mimic.CreateOffsetAttr(math.degrees(float(-d[0])))
+        else:
+            raise ValueError(f"equality type {model.eq_type[e]} is not converted")
+
+
 def gripper_isaac_raw(eps: list[dict], f: dict) -> tuple[list[np.ndarray], list[float]]:
-    """Unclamped openings per episode (the part stop is applied afterwards, so one simulation scores every stop).
-    Episodes start from the recorded opening by posing the finger, without rebuilding the PhysX scene (from
-    main's working-tree edit of isaac_worker.py)."""
-    s, p = f["settings"], f["params"]
-    dt_phys = 0.002 * s["dt_scale"]
-    world, stage = new_world(dt_phys)
-    world.scene.add(FixedCuboid(prim_path="/World/Base", name="base", position=np.array([0.0, 0.0, 0.2]),
-                                scale=np.array([0.06, 0.06, 0.04])))
-    finger = world.scene.add(DynamicCuboid(prim_path="/World/Finger", name="finger", position=np.array([0.0, 0.04, 0.2]),
-                                           scale=np.array([0.02, 0.08, 0.02]), mass=0.05))
-    j_prim = UsdPhysics.RevoluteJoint.Define(stage, "/World/DriverJoint")
-    j_prim.CreateAxisAttr("X")
-    j_prim.CreateBody0Rel().SetTargets(["/World/Base"])
-    j_prim.CreateBody1Rel().SetTargets(["/World/Finger"])
-    j_prim.CreateLocalPos0Attr().Set(Gf.Vec3f(0.0, 0.0, 0.0))
-    j_prim.CreateLocalPos1Attr().Set(Gf.Vec3f(0.0, -0.04, 0.0))
-    j_prim.CreateLowerLimitAttr(0.0)
-    j_prim.CreateUpperLimitAttr(math.degrees(0.8))
-    drive = UsdPhysics.DriveAPI.Apply(j_prim.GetPrim(), "angular")
-    drive.CreateTypeAttr("force")
-    drive.CreateStiffnessAttr(120.0)
-    drive.CreateDampingAttr(p["damp"])
-    drive.CreateMaxForceAttr(6.2)
-    target = drive.CreateTargetPositionAttr(0.0)
+    """Unclamped openings per episode (the part stop is applied afterwards, so one simulation scores every stop)."""
+    s = f["settings"]
+    dt = s["timestep"]
+    model = mujoco.MjModel.from_xml_path(str(uc.gripper_xml_path()))
+    assert model.nu == 1 and model.ntendon == 1, "one tendon actuator expected"
+    world, stage = new_world(s, gravity=False)  # every link has gravcomp = 1 in the MJCF
+    build_gripper(stage, model)
+    art = world.scene.add(SingleArticulation(prim_path=GRIP_ROOT, name="gripper"))
     apply_settings(stage, s)
     world.reset()
-    lag = int(round(p["lag"]))
+    wraps = range(model.tendon_adr[0], model.tendon_adr[0] + model.tendon_num[0])
+    dofs = [art.get_dof_index(model.joint(int(model.wrap_objid[w])).name) for w in wraps]
+    coef = np.array([model.wrap_prm[w] for w in wraps])
+    gain, bias, frange = model.actuator_gainprm[0, 0], model.actuator_biasprm[0, 1], model.actuator_forcerange[0]
+    ctrl_max = model.actuator_ctrlrange[0, 1]
+    closed = ctrl_max * gain / -bias  # tendon length at full close (0.8)
+    spring = np.zeros(art.num_dof)  # constant part of each joint spring: stiffness x springref
+    for j in range(model.njnt):
+        spring[art.get_dof_index(model.joint(j).name)] = model.jnt_stiffness[j] * model.qpos_spring[model.jnt_qposadr[j]]
+
+    def advance(ctrl: float, n: int) -> float:
+        for _ in range(n):
+            length = float(coef @ np.asarray(art.get_joint_positions(), dtype=float)[dofs])
+            efforts = spring.copy()
+            efforts[dofs] += coef * float(np.clip(gain * ctrl + bias * length, frange[0], frange[1]))
+            art.set_joint_efforts(efforts)
+            physx_step(dt)
+        return float(coef @ np.asarray(art.get_joint_positions(), dtype=float)[dofs])
+
+    ctrl_of = lambda opening: ctrl_max * min(1.0, max(0.0, 1.0 - float(opening)))
     preds, trial_ms = [], []
     for ep in eps:
-        sub = max(1, round(ep["dt"] / dt_phys))
-        q0 = 0.8 * max(0.0, min(1.0, 1.0 - float(ep["meas"][0])))
-        target.Set(math.degrees(q0))
-        finger.set_world_pose(position=np.array([0.0, 0.04, 0.2]),
-                              orientation=np.array([math.cos(q0 / 2.0), math.sin(q0 / 2.0), 0.0, 0.0]))
-        finger.set_linear_velocity(np.zeros(3))
-        finger.set_angular_velocity(np.zeros(3))
-        world.step(render=False)
+        sub = max(1, round(ep["dt"] / dt))
+        art.set_joint_positions(np.zeros(art.num_dof))
+        art.set_joint_velocities(np.zeros(art.num_dof))
+        advance(ctrl_of(ep["meas"][0]), round(GRIP_SETTLE_S / dt))
         t0 = time.perf_counter()
         pr = np.empty(len(ep["cmds"]))
-        for k in range(len(ep["cmds"])):
-            target.Set(math.degrees(0.8 * max(0.0, min(1.0, 1.0 - float(ep["cmds"][max(0, k - lag)])))))
-            for _ in range(sub):
-                world.step(render=False)
-            _, quat = finger.get_world_pose()
-            ang = 2.0 * math.atan2(float(quat[1]), float(quat[0]))
-            pr[k] = max(0.0, min(1.0, 1.0 - max(0.0, min(0.8, abs(ang))) / 0.8))
+        for k, c in enumerate(ep["cmds"]):
+            pr[k] = min(1.0, 1.0 - advance(ctrl_of(c), sub) / closed)
         trial_ms.append((time.perf_counter() - t0) * 1e3)
         preds.append(pr)
     world.clear_instance()
@@ -251,10 +460,9 @@ def gripper_score(eps: list[dict], raw: tuple[list[np.ndarray], list[float]], st
     return uc.grip_scores(eps, [np.maximum(stop, pr) for pr in raw[0]], raw[1])
 
 
-def gripper_isaac(eps: list[dict], meta: dict, f: dict) -> dict:
-    return gripper_score(eps, gripper_isaac_raw(eps, f), f["params"]["stop"])
-
-
+# ----------------------------------------------------------------------------------------------------------
+# silicone_biaxial (Warp, not PhysX)
+# ----------------------------------------------------------------------------------------------------------
 def biaxial_warp(specs: list[dict], meta: dict, f: dict) -> dict:
     """NVIDIA Warp (ships with Isaac Sim) 3D Neo-Hookean tetrahedral sheet, free thickness relaxed by gradient steps."""
     import warp as wp
@@ -335,102 +543,143 @@ def biaxial_warp(specs: list[dict], meta: dict, f: dict) -> dict:
     return uc.elasto_scores(specs, preds, trial_ms)
 
 
-EVAL = {"mit_push": push_isaac, "copper_rings": ring_isaac, "ur12e_gripper": gripper_isaac, "silicone_biaxial": biaxial_warp}
-SPEED = {"mit_push": "ctrl_steps_per_s", "copper_rings": "ctrl_steps_per_s", "ur12e_gripper": "ctrl_steps_per_s",
-         "silicone_biaxial": "points_per_s"}
+# ----------------------------------------------------------------------------------------------------------
+# peg_hex_real
+# ----------------------------------------------------------------------------------------------------------
+def cross_mat(r: np.ndarray) -> np.ndarray:
+    return np.array([[0.0, -r[2], r[1]], [r[2], 0.0, -r[0]], [-r[1], r[0], 0.0]])
 
 
-def fit_default(name: str, train: list[dict], meta: dict) -> dict:
-    run = lambda s, p: EVAL[name](train, meta, {"settings": s, "params": p})
-    if name == "silicone_biaxial":
-        by = {sp["material"]: sp for sp in train}
-        fit = uc.elasto_fit_e(lambda m, e: EVAL[name]([by[m]], meta, {"settings": FEM_DEFAULT, "params": {m: e}})["score"], train)
-        return {**fit, "settings": FEM_DEFAULT}
-    if name == "mit_push":
-        grid = ISAAC_PHYS_GRIDS[name]
-        best = min((run(ISAAC_DEFAULT, {"mu_table": a, "mu_pusher": b})["score"], a, b) for a in grid["mu_table"] for b in grid["mu_pusher"])
-        params = {"mu_table": best[1], "mu_pusher": best[2]}
-        return {"settings": ISAAC_DEFAULT, "params": params, "train_score": best[0],
-                "on_grid_edge": {k: params[k] in (grid[k][0], grid[k][-1]) for k in params}}
-    if name == "ur12e_gripper":  # exhaustive grid: one simulation per (damp, lag) scores every stop
-        grid = ISAAC_PHYS_GRIDS[name]
-        best = None
-        for damp in grid["damp"]:
-            for lag in grid["lag"]:
-                raw = gripper_isaac_raw(train, {"settings": ISAAC_DEFAULT, "params": {"damp": damp, "lag": lag}})
-                for stop in grid["stop"]:
-                    sc = gripper_score(train, raw, stop)["score"]
-                    if best is None or sc < best[0]:
-                        best = (sc, {"damp": damp, "stop": stop, "lag": lag})
-        return {"settings": ISAAC_DEFAULT, "params": best[1], "train_score": best[0],
-                "on_grid_edge": {k: v in (grid[k][0], grid[k][-1]) for k, v in best[1].items()}}
-    fit = uc.fit_cd(lambda p: run(ISAAC_DEFAULT, p), ISAAC_PHYS_GRIDS[name], ISAAC_START[name], SPEED[name], rounds=1)
-    fit["settings"] = ISAAC_DEFAULT
-    return fit
+def peg_isaac(items: list[dict], meta: dict, f: dict) -> dict:
+    s, mu = f["settings"], f["params"]["mu"]
+    dt, damp = s["timestep"], meta["damping"]
+    c_lin, c_ang = damp["c_lin"], damp["c_ang"]
+    sub = max(1, round(damp["record_dt"] / dt))
+    rows: list[dict] = []
+    for split in sorted({it["split"] for it in items}):
+        xml, assets = uc.peg_xml(meta["models"][split], damp, uc.MJ_DEFAULT, mu)  # geometry and inertia only
+        model = mujoco.MjModel.from_xml_string(xml, assets)
+        m, r = float(model.body_mass[1]), model.body_ipos[1].copy()
+        assert np.allclose(model.body_iquat[1], [1.0, 0.0, 0.0, 0.0]), "tool inertia frame is expected axis-aligned"
+        inertia_o = np.diag(model.body_inertia[1]) + m * (r @ r * np.eye(3) - np.outer(r, r))  # about the tool origin
+        # PhysX body = effective inertia M + dt D about the tool origin: mass, centre of mass and inertia below
+        m_p = m + c_lin * dt
+        r_p = m * r / m_p
+        inertia_p = inertia_o + c_ang * dt * np.eye(3) - m_p * (r_p @ r_p * np.eye(3) - np.outer(r_p, r_p))
+        assert np.allclose(inertia_p, np.diag(np.diag(inertia_p)), atol=1e-12), "effective inertia is expected diagonal"
+        world, stage = new_world(s, gravity=False)
+        mat = material("/World/MatPeg", mu)
+        UsdGeom.Xform.Define(stage, "/World/Static")
+        for g in range(model.ngeom):
+            if not model.geom_contype[g] or model.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE:
+                continue  # the floor plane is 0.8 m under the socket
+            if model.geom_bodyid[g] == 0:
+                add_mj_geom(stage, f"/World/Static/g{g}", model, g, mat)
+        body_prim(stage, "/World/Peg", model.body_pos[1], np.array([1.0, 0.0, 0.0, 0.0]), m_p, r_p, np.diag(inertia_p),
+                  np.array([1.0, 0.0, 0.0, 0.0]))
+        for g in range(model.ngeom):
+            if model.geom_contype[g] and model.geom_bodyid[g] == 1:
+                add_mj_geom(stage, f"/World/Peg/g{g}", model, g, mat)
+        PhysxSchema.PhysxRigidBodyAPI.Apply(stage.GetPrimAtPath("/World/Peg")).CreateSleepThresholdAttr(0.0)  # driven
+        peg = rigid(world, "/World/Peg", "peg")
+        apply_settings(stage, s)
+        world.reset()
+        for e in (it for it in items if it["split"] == split):
+            for t0 in uc.peg_windows(e):
+                t_start = time.perf_counter()
+                quat = e["qpos"][t0, 3:7]
+                v_o, w = e["qvel"][t0, :3].copy(), e["qvel"][t0, 3:6].copy()
+                peg.set_world_pose(position=e["qpos"][t0, :3], orientation=quat)
+                f_sim = np.zeros((uc.PEG_H, 3))
+                for k in range(uc.PEG_H):
+                    wrench = e["ft"][t0 + k + uc.PEG_FT_OFFSET]
+                    acc = np.zeros(3)
+                    for _ in range(sub):
+                        rot = quat_to_mat(quat)
+                        rw, rpw = rot @ r, rot @ r_p
+                        cx = cross_mat(rw)
+                        mass = np.block([[m * np.eye(3), -m * cx], [m * cx, rot @ inertia_o @ rot.T]])
+                        q_ext = np.concatenate([wrench[:3], wrench[3:] + np.cross(rw, wrench[:3])])
+                        u = np.linalg.solve(mass + dt * np.diag([c_lin] * 3 + [c_ang] * 3),
+                                            mass @ np.concatenate([v_o, w]) + dt * q_ext)
+                        v_set = u[:3] + np.cross(u[3:], rpw)  # PhysX linear velocity is the centre of mass's
+                        peg.set_linear_velocity(v_set)
+                        peg.set_angular_velocity(u[3:])
+                        physx_step(dt)
+                        v_cp = np.asarray(peg.get_linear_velocity(), dtype=float)
+                        w = np.asarray(peg.get_angular_velocity(), dtype=float)
+                        pos, quat = (np.asarray(a, dtype=float) for a in peg.get_world_pose())
+                        v_o = v_cp - np.cross(w, quat_to_mat(quat) @ r_p)
+                        acc += m_p * (v_cp - v_set) / dt
+                    f_sim[k] = acc / sub
+                wall_ms = (time.perf_counter() - t_start) * 1e3
+                rows.append({"pos_err_mm": float(np.linalg.norm(pos - e["qpos"][t0 + uc.PEG_H, :3])) * 1e3,
+                             "rot_err_deg": uc.quat_angle_deg(quat, e["qpos"][t0 + uc.PEG_H, 3:7]), "f_sim": f_sim,
+                             "f_meas": e["wrench"][t0 + 1:t0 + uc.PEG_H + 1], "skipped": False, "key": (e["id"], t0),
+                             "wall_ms": wall_ms})
+        world.clear_instance()
+    return uc.peg_metrics(rows, [])
 
 
-def fit_tuned(name: str, train: list[dict], meta: dict, default: dict) -> dict:
-    space = {"silicone_biaxial": FEM_TUNE_SPACE, "ur12e_gripper": GRIP_TUNE_SPACE}.get(name, ISAAC_TUNE_SPACE)
-    s = dict(FEM_DEFAULT if name == "silicone_biaxial" else ISAAC_DEFAULT)
-    params, best = default["params"], default["train_score"]
-    tried = []
-    for key, values in space.items():
-        for v in values:
-            cand = {**s, key: v}
-            r = EVAL[name](train, meta, {"settings": cand, "params": params})
-            tried.append({"fitted": {"settings": cand, "params": params}, "train_score": r["score"], SPEED[name]: r[SPEED[name]]})
-            if r["score"] < best:
-                s, best = cand, r["score"]
-    return {"settings": s, "params": params, "train_score": best, "tried": tried,
-            "note": "one coordinate-descent round over the solver settings; physical parameters from isaac_default"}
+# ----------------------------------------------------------------------------------------------------------
+# leaning_bolt
+# ----------------------------------------------------------------------------------------------------------
+def bolt_isaac_one(s: dict, b: dict, lean_over_deg: float) -> dict:
+    dt = s["timestep"]
+    origin, rot = uc.bolt_pose(b, lean_over_deg)
+    model = mujoco.MjModel.from_xml_string(uc.bolt_xml(uc.MJ_DEFAULT, b, origin, rot))  # geometry only
+    world, stage = new_world(s)
+    mat = material("/World/MatBolt", uc.BOLT_MU)
+    world.scene.add(FixedCuboid(prim_path="/World/Table", name="table", position=np.array([0.0, 0.0, -0.05]),
+                                scale=np.array([2.0, 2.0, 0.1]), physics_material=mat))
+    UsdGeom.Xform.Define(stage, "/World/Static")
+    add_mj_geom(stage, "/World/Static/wall", model, model.geom("wall").id, mat)
+    I = b["inertia"]
+    evals, evecs = np.linalg.eigh(np.array([[I[0], I[3], I[4]], [I[3], I[1], I[5]], [I[4], I[5], I[2]]]))
+    if np.linalg.det(evecs) < 0:
+        evecs[:, 0] = -evecs[:, 0]
+    body_prim(stage, "/World/Bolt", origin, mat_to_quat(rot), b["mass"], b["com"], evals, mat_to_quat(evecs))
+    for gname in ("head", "shank"):
+        add_mj_geom(stage, f"/World/Bolt/{gname}", model, model.geom(gname).id, mat)
+    bolt = rigid(world, "/World/Bolt", "bolt")
+    apply_settings(stage, s)
+    world.reset()
+    pts = uc.bolt_samples(b)
+    tip = np.array([b["shank"]["pos"][0] - b["shank"]["half_height"], 0.0, 0.0])
+
+    def state() -> tuple[np.ndarray, np.ndarray]:
+        pos, quat = bolt.get_world_pose()
+        return np.asarray(pos, dtype=float), quat_to_mat(np.asarray(quat, dtype=float))
+
+    t0 = time.perf_counter()
+    for _ in range(round(uc.BOLT_SETTLE_S / dt)):
+        physx_step(dt)
+    p0, r0 = state()
+    min_gap = float("inf")
+    for _ in range(round(uc.BOLT_IDLE_S / dt)):
+        physx_step(dt)
+        p1, r1 = state()
+        w = p1 + pts @ r1.T
+        min_gap = min(min_gap, float(w[:, 2].min()), float(w[:, 0].min()))
+    wall_ms = (time.perf_counter() - t0) * 1e3
+    world.clear_instance()
+    return {"drift_deg": abs(uc.bolt_tilt_deg(r1) - uc.bolt_tilt_deg(r0)),
+            "tip_slide_mm": float(np.linalg.norm((p1 + r1 @ tip) - (p0 + r0 @ tip))) * 1e3,
+            "min_gap_mm": min_gap * 1e3, "rest_gap_table_mm": float(w[:, 2].min()) * 1e3,
+            "rest_gap_wall_mm": float(w[:, 0].min()) * 1e3, "wall_ms": wall_ms}
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("pack")
-    ap.add_argument("out")
-    ap.add_argument("--subset", type=int, default=None)
-    ap.add_argument("--cases", default=",".join(EVAL))
-    args = ap.parse_args()
-    pack = load_pack(Path(args.pack), args.subset)
-    out: dict = {"kit_boot_s": KIT_BOOT_S, "cases": {}}
-    # The worker runs alone (exclusive) with every Kit thread on the same single core as the other simulators'
-    # latency runs, so the test evaluation doubles as the latency measurement.
-    all_cores = os.sched_getaffinity(0)
-    pin_all_threads(latency_cores())
-    for name in args.cases.split(","):
-        data = pack[name]
-        train = data["items"]["train"]
-        res: dict = {}
-        t0 = time.perf_counter()
-        print(f"[isaac_worker] {name}: default fit", flush=True)
-        fd = fit_default(name, train, data["meta"])
-        print(f"[isaac_worker] {name}: tuned fit ({time.perf_counter() - t0:.0f} s so far)", flush=True)
-        ft = fit_tuned(name, train, data["meta"], fd)
-        for label, fitted in (("isaac_default", fd), ("isaac_tuned", ft)):
-            r: dict = {"fitted": fitted, "fit_wall_s": time.perf_counter() - t0}
-            for part in ("train", "test", "holdout"):
-                if data["items"][part]:
-                    m = EVAL[name](data["items"][part], data["meta"], fitted)
-                    ms = np.asarray(m.pop("trial_ms"))
-                    err = m.pop("trial_err")
-                    r[part] = m
-                    if part == "test":
-                        r["test_trial_err"] = err
-                        r["latency"] = {"part": "test", "n_trials": len(ms), "median_ms": float(np.median(ms)),
-                                        "p90_ms": float(np.percentile(ms, 90)), SPEED[name]: m[SPEED[name]],
-                                        "score": m["score"], "trial_ms": ms.tolist()}
-            res[label] = r
-        print(f"[isaac_worker] {name}: done in {time.perf_counter() - t0:.0f} s", flush=True)
-        out["cases"][name] = res
-    pin_all_threads(all_cores)
-    out["batched_gpu"] = bench_batched_physx_gpu()
-    Path(args.out).write_text(json.dumps(uc_json(out)))
-    print(f"[isaac_worker] wrote {args.out}", flush=True)
+def bolt_isaac(items: list[dict], meta: dict, f: dict) -> dict:
+    return uc.bolt_aggregate([bolt_isaac_one(f["settings"], meta["bolt"], it["lean_deg"]) for it in items])
+
+
+EVAL = {"mit_push": push_isaac, "copper_rings": ring_isaac, "silicone_biaxial": biaxial_warp, "peg_hex_real": peg_isaac,
+        "leaning_bolt": bolt_isaac}
 
 
 def bench_batched_physx_gpu(n_envs: int = 1024, n_steps: int = 200) -> dict:
     """PhysX 5 GPU: n_envs free boxes resting on a plane (a different scene from the CPU push batch)."""
+    _settings.set("/persistent/physics/numThreads", 8)
     omni.usd.get_context().new_stage()
     world = World(stage_units_in_meters=1.0, physics_dt=0.005, rendering_dt=0.005, backend="torch", device="cuda:0")
     world.scene.add_default_ground_plane()
@@ -451,6 +700,29 @@ def bench_batched_physx_gpu(n_envs: int = 1024, n_steps: int = 200) -> dict:
             "n_steps": n_steps, "wall_s": wall, "env_steps_per_sec": n_envs * n_steps / wall}
 
 
+def serve(address: str, pack_path: str, subset: int) -> None:
+    pack = load_pack(Path(pack_path), subset or None)
+    conn = Client(address, family="AF_UNIX")
+    conn.send({"kit_boot_s": KIT_BOOT_S, "pid": os.getpid()})
+    while True:
+        job = conn.recv()
+        if job["cmd"] == "exit":
+            return
+        if job["cmd"] == "pin":
+            pin_all_threads(set(job["cores"]))
+            conn.send(sorted(os.sched_getaffinity(0)))
+        elif job["cmd"] == "batched_gpu":
+            conn.send(bench_batched_physx_gpu())
+        else:
+            data = pack[job["case"]]
+            items = [it for it in data["items"][job["part"]] if job["ids"] is None or it["id"] in job["ids"]]
+            if job["cmd"] == "grip_raw":
+                conn.send(gripper_isaac_raw(items, job["fitted"]))
+            else:
+                assert job["cmd"] == "eval", job["cmd"]
+                conn.send(EVAL[job["case"]](items, data["meta"], job["fitted"]))
+
+
 if __name__ == "__main__":
-    main()
+    serve(sys.argv[1], sys.argv[2], int(sys.argv[3]))
     sim_app.close()
