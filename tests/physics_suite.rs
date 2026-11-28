@@ -558,3 +558,56 @@ fn test_world_two_sided_contact_fixture_edges_hold_sparse_bar() {
         }
     }
 }
+
+#[test]
+fn test_pocket_sdf_continuous_across_chamfer_to_bore_junction() {
+    // ChamferedHole and HexPocket: along vertical and radial lines crossing the chamfer-to-bore junction (and the
+    // rim and floor corners), the signed distance moves by at most the step (an exact distance is 1-Lipschitz),
+    // and away from the medial axis the returned normal equals the finite-difference gradient.
+    use ultisim::{ContactGeometry, Vec3};
+    let mm = 1e-3;
+    let hole = ContactGeometry::ChamferedHole {
+        center_xy: [0.0, 0.0], top_z: 0.115, depth: 0.055, hole_radius: 10.0 * mm, chamfer_depth: 8.0 * mm, chamfer_radius: 18.0 * mm,
+    };
+    // HexPocket: 4 mm chamfer, 45 deg; yaw 0 puts a face normal on +x.
+    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.115, depth: 0.010, inradius: 20.5 * mm, yaw: 0.0 };
+    // (geometry, wall radius, chamfer bottom z, top radius): lines through (wall radius, chamfer bottom z).
+    for (g, r_wall, z_ch, r_top) in [(hole, 10.0 * mm, 0.107, 18.0 * mm), (hex, 20.5 * mm, 0.111, 24.5 * mm)] {
+        let h = 1e-6;
+        let lines: [(Vec3, Vec3); 5] = [
+            (Vec3::new(r_wall - 0.3 * mm, 0.0, z_ch - 2.0 * mm), Vec3::new(0.0, 0.0, 1.0)), // vertical, inside the bore
+            (Vec3::new(r_wall - 1.5 * mm, 0.0, z_ch - 2.0 * mm), Vec3::new(0.0, 0.0, 1.0)),
+            (Vec3::new(r_wall - 3.0 * mm, 0.0, z_ch - 0.2 * mm), Vec3::new(1.0, 0.0, 0.0)), // radial, just below the junction
+            (Vec3::new(r_wall - 3.0 * mm, 0.0, z_ch + 0.2 * mm), Vec3::new(1.0, 0.0, 0.0)), // radial, just above
+            (Vec3::new(r_top - 3.0 * mm, 0.0, 0.115 + 0.5 * mm), Vec3::new(1.0, 0.0, -1.0).normalized()), // across the rim
+        ];
+        for (k, (p0, dir)) in lines.iter().enumerate() {
+            let n = 4000;
+            let step = 4.0 * mm / n as f64;
+            let mut prev = g.signed_distance_and_normal(*p0).0;
+            for i in 1..=n {
+                let p = *p0 + *dir * (step * i as f64);
+                let (d, nrm) = g.signed_distance_and_normal(p);
+                assert!((d - prev).abs() <= step * (1.0 + 1e-9), "{g:?} line {k}: jump {:.4} mm at {p:?}", (d - prev) * 1e3);
+                prev = d;
+                // Gradient check where the field is smooth (both one-sided differences agree).
+                let mut fd = [0.0; 3];
+                let mut smooth = true;
+                for a in 0..3 {
+                    let mut e = Vec3::ZERO;
+                    e.0[a] = h;
+                    let (dp, dm) = (g.signed_distance_and_normal(p + e).0, g.signed_distance_and_normal(p - e).0);
+                    smooth &= ((dp - d) - (d - dm)).abs() < 1e-3 * h;
+                    fd[a] = (dp - dm) / (2.0 * h);
+                }
+                if smooth {
+                    // Central differences err by about h / |d| where the field curves (around concave corners).
+                    let tol = 1e-5 + 2.0 * h / d.abs().max(h);
+                    for a in 0..3 {
+                        assert!((nrm.0[a] - fd[a]).abs() < tol, "{g:?} line {k}: normal {:?} vs gradient {fd:?} at {p:?}", nrm.0);
+                    }
+                }
+            }
+        }
+    }
+}
