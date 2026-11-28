@@ -1,9 +1,9 @@
 """UltiBench cases: one entry per regime, each with a real data source (or an honest "analytic" label), a fixed
 split (benchmarks/ultibench_splits.json), a metric (lower is better) and fit / eval runners for ultisim, MuJoCo
-default and MuJoCo tuned. Isaac Sim runners live in benchmarks/isaac_worker.py (Kit must own its process) and use
+default and MuJoCo tuned. Isaac Sim runners live in benchmarks/isaac_merged_worker.py (Kit must own its process) and use
 the same pack, metrics and fitting rules.
 
-Every simulator reads the SAME inputs: benchmarks/ultibench.py --make-pack writes every split item (and the
+Every simulator reads the SAME inputs: benchmarks/ultibench_merged.py --make-pack writes every split item (and the
 per-case metadata: peg models and scenes, the bolt part) into one gzipped JSON pack.
 
 Fairness rules:
@@ -24,7 +24,7 @@ Case runner signatures (items are pack entries with numpy arrays; meta is the ca
 metrics hold the case metric, its "score" (train objective), the speed key and "trial_ms" (per-trial wall time).
 A tuned MuJoCo fit logs every setting it tried under fitted["tried"] as {"fitted", "train_score", speed_key}.
 
-ultisim options (the plug-in point for variants) are documented in benchmarks/ultibench.py.
+ultisim options (the plug-in point for variants) are documented in benchmarks/ultibench_merged.py.
 """
 from __future__ import annotations
 
