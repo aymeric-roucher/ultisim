@@ -1,4 +1,8 @@
+use std::sync::Arc;
+
 use crate::math::{Mat3, Vec3};
+use crate::mesh::MeshSdf;
+use crate::thread::IsoThread;
 
 #[derive(Clone, Copy, Debug)]
 pub struct IpcParams {
@@ -84,7 +88,40 @@ pub fn ipc_friction(
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// Exact signed distance to the (s, z) profile of a pocket with a straight wall and a chamfered mouth, and its
+/// gradient (d/ds, d/dz). `s` is the radial coordinate (distance from the axis for a round bore, largest face
+/// projection for a hex). Profile polyline: floor (0, z_floor) -> (wall, z_floor), wall up to (wall, z_chamfer),
+/// chamfer to (top, top_z), then the top face (s >= top, z = top_z). Free space (positive) is above the top face
+/// or inside the pocket. Distance to the nearest segment, so it is continuous everywhere, including at the
+/// chamfer-to-wall junction and the rim.
+fn pocket_profile_distance(s: f64, z: f64, wall: f64, top: f64, z_floor: f64, z_chamfer: f64, top_z: f64) -> (f64, [f64; 2]) {
+    let segs = [
+        ([0.0, z_floor], [wall, z_floor]),
+        ([wall, z_floor], [wall, z_chamfer]),
+        ([wall, z_chamfer], [top, top_z]),
+    ];
+    // Top face: ray from (top, top_z) toward +s.
+    let mut best = ((s - s.max(top)).hypot(z - top_z), [s.max(top), top_z], [0.0, 1.0]);
+    for (p0, p1) in segs {
+        let (ex, ez) = (p1[0] - p0[0], p1[1] - p0[1]);
+        let t = (((s - p0[0]) * ex + (z - p0[1]) * ez) / (ex * ex + ez * ez)).clamp(0.0, 1.0);
+        let c = [p0[0] + t * ex, p0[1] + t * ez];
+        let d = (s - c[0]).hypot(z - c[1]);
+        if d < best.0 {
+            // Segment normal toward the pocket interior (free side): (-ez, ex) rotated for this winding.
+            let len = ex.hypot(ez);
+            best = (d, c, [-ez / len, ex / len]);
+        }
+    }
+    let r_mouth = if z <= z_chamfer { wall } else { wall + (z - z_chamfer) * (top - wall) / (top_z - z_chamfer) };
+    let free = z > top_z || (z > z_floor && s < r_mouth);
+    let sign = if free { 1.0 } else { -1.0 };
+    let (d, c, seg_n) = best;
+    let grad = if d > 0.0 { [sign * (s - c[0]) / d, sign * (z - c[1]) / d] } else { seg_n };
+    (sign * d, grad)
+}
+
+#[derive(Clone, Debug)]
 pub enum ContactGeometry {
     Plane {
         point: Vec3,
@@ -112,6 +149,16 @@ pub enum ContactGeometry {
         center_xy: [f64; 2],
         radius: f64,
     },
+    /// Static closed triangle mesh in world coordinates (e.g. the fixture STL): exact signed distance inside
+    /// the field's exact band, sparse grid beyond (see `mesh::MeshSdf`).
+    Mesh(Arc<MeshSdf>),
+    /// Static vertical threaded rod (a bolt held in a fixture): ISO thread field about the vertical axis
+    /// through `center_xy`, capped by the planes z = z_range[0] and z = z_range[1] (max of the fields).
+    ThreadedRod {
+        center_xy: [f64; 2],
+        z_range: [f64; 2],
+        thread: IsoThread,
+    },
 }
 
 impl ContactGeometry {
@@ -133,72 +180,9 @@ impl ContactGeometry {
                 let dx = p.0[0] - center_xy[0];
                 let dy = p.0[1] - center_xy[1];
                 let r = (dx * dx + dy * dy).sqrt();
-                let z = p.0[2];
-                let z_floor = top_z - depth;
-                let z_chamfer = top_z - chamfer_depth;
-                let (ux, uy) = if r > 1e-12 {
-                    (dx / r, dy / r)
-                } else {
-                    (1.0, 0.0)
-                };
-
-                // Chamfer cone line from (r = chamfer_radius, z = top_z) to (r = hole_radius, z = z_chamfer)
-                let dr = chamfer_radius - hole_radius;
-                let dz = chamfer_depth;
-                let slope_len = (dr * dr + dz * dz).sqrt();
-                // Inward-and-upward unit normal to chamfer cone
-                let n_chamfer_r = -dz / slope_len;
-                let n_chamfer_z = dr / slope_len;
-
-                if z >= top_z && r >= chamfer_radius {
-                    return (z - top_z, Vec3::new(0.0, 0.0, 1.0));
-                }
-
-                // Inside or above the mouth: compute distances to cone wall, bore wall, top rim, and floor
-                let d_floor = z - z_floor;
-                let d_bore = hole_radius - r;
-                // Signed distance to the chamfer cone plane in (r, z)
-                let d_cone = (r - hole_radius) * n_chamfer_r + (z - z_chamfer) * n_chamfer_z;
-
-                if z >= z_chamfer {
-                    // Above or in chamfer zone: closest of chamfer cone, top face, or bore lip
-                    if z > top_z {
-                        // Above opening: distance to rim circle (chamfer_radius, top_z) or cone
-                        let d_rim = ((r - chamfer_radius).powi(2) + (z - top_z).powi(2)).sqrt();
-                        if d_cone < d_rim && d_cone > 0.0 {
-                            (
-                                d_cone,
-                                Vec3::new(n_chamfer_r * ux, n_chamfer_r * uy, n_chamfer_z),
-                            )
-                        } else if r < chamfer_radius {
-                            // Project onto cone or floor
-                            if d_cone <= d_floor {
-                                (
-                                    d_cone,
-                                    Vec3::new(n_chamfer_r * ux, n_chamfer_r * uy, n_chamfer_z),
-                                )
-                            } else {
-                                (d_floor, Vec3::new(0.0, 0.0, 1.0))
-                            }
-                        } else {
-                            (z - top_z, Vec3::new(0.0, 0.0, 1.0))
-                        }
-                    } else if d_cone <= d_floor {
-                        (
-                            d_cone,
-                            Vec3::new(n_chamfer_r * ux, n_chamfer_r * uy, n_chamfer_z),
-                        )
-                    } else {
-                        (d_floor, Vec3::new(0.0, 0.0, 1.0))
-                    }
-                } else {
-                    // Cylindrical bore zone (z < z_chamfer)
-                    if d_bore <= d_floor {
-                        (d_bore, Vec3::new(-ux, -uy, 0.0))
-                    } else {
-                        (d_floor, Vec3::new(0.0, 0.0, 1.0))
-                    }
-                }
+                let (ux, uy) = if r > 1e-12 { (dx / r, dy / r) } else { (1.0, 0.0) };
+                let (d, g) = pocket_profile_distance(r, p.0[2], hole_radius, chamfer_radius, top_z - depth, top_z - chamfer_depth, top_z);
+                (d, Vec3::new(g[0] * ux, g[0] * uy, g[1]))
             }
             ContactGeometry::HexPocket {
                 center_xy,
@@ -228,27 +212,22 @@ impl ContactGeometry {
                     }
                 }
 
-                let top_inradius = inradius + chamfer_extra;
-                if z >= top_z && worst_proj >= top_inradius {
-                    return (z - top_z, Vec3::new(0.0, 0.0, 1.0));
-                }
-
-                let d_floor = z - z_floor;
-                if z >= z_chamfer {
-                    let s2 = std::f64::consts::FRAC_1_SQRT_2;
-                    let d_cone = -(worst_proj - inradius) * s2 + (z - z_chamfer) * s2;
-                    if d_cone <= d_floor {
-                        (d_cone, Vec3::new(-worst_dir.0 * s2, -worst_dir.1 * s2, s2))
-                    } else {
-                        (d_floor, Vec3::new(0.0, 0.0, 1.0))
-                    }
+                // Exact in the (largest face projection, z) profile: Euclidean inside the hexagon, the max-of-planes
+                // metric outside its corners.
+                let (d, g) = pocket_profile_distance(worst_proj, z, inradius, inradius + chamfer_extra, z_floor, z_chamfer, top_z);
+                (d, Vec3::new(g[0] * worst_dir.0, g[0] * worst_dir.1, g[1]))
+            }
+            ContactGeometry::Mesh(ref sdf) => sdf.signed_distance_and_normal(p),
+            ContactGeometry::ThreadedRod { center_xy, z_range, thread } => {
+                let local = Vec3::new(p.0[0] - center_xy[0], p.0[1] - center_xy[1], p.0[2]);
+                let (d, n) = thread.signed_distance_and_normal(local);
+                let (d_bot, d_top) = (z_range[0] - p.0[2], p.0[2] - z_range[1]);
+                if d >= d_bot && d >= d_top {
+                    (d, n)
+                } else if d_top >= d_bot {
+                    (d_top, Vec3::new(0.0, 0.0, 1.0))
                 } else {
-                    let d_wall = inradius - worst_proj;
-                    if d_wall <= d_floor {
-                        (d_wall, Vec3::new(-worst_dir.0, -worst_dir.1, 0.0))
-                    } else {
-                        (d_floor, Vec3::new(0.0, 0.0, 1.0))
-                    }
+                    (d_bot, Vec3::new(0.0, 0.0, -1.0))
                 }
             }
             ContactGeometry::VerticalCylinder { center_xy, radius } => {

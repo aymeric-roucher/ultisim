@@ -161,6 +161,458 @@ fn test_throughput_faster_than_mujoco() {
 }
 
 #[test]
+fn test_pocket_sdf_just_below_top_face_outside_mouth_is_shallow() {
+    // A point 0.2 mm under the socket's top face, well outside the mouth, is 0.2 mm deep (normal +z), not
+    // measured against the mouth's chamfer cone (found replaying the real hex-peg data, Zenodo 22802802).
+    use ultisim::{ContactGeometry, Vec3};
+    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, inradius: 0.0277, yaw: 0.0 };
+    let hole = ContactGeometry::ChamferedHole {
+        center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, hole_radius: 0.014, chamfer_depth: 0.008, chamfer_radius: 0.022,
+    };
+    for (g, r) in [(hex.clone(), 0.043), (hole.clone(), 0.035), (hex, 0.080), (hole, 0.060)] {
+        let (d, n) = g.signed_distance_and_normal(Vec3::new(r, 0.0, 0.0498));
+        assert!((d + 2.0e-4).abs() < 1e-9, "depth {d} at r = {r}, want -0.0002");
+        assert!((n.0[2] - 1.0).abs() < 1e-12, "normal {:?}, want +z", n.0);
+    }
+}
+
+/// The real M16x50 bolt mesh dropped head-up into the real fixture mesh's M16 bore (fixture_v3.json:
+/// centre (7.2, 3.5) mm, 20 mm bore, 8 mm 45 deg chamfer from z = 115 mm), 1.5 mm off-centre. Contact:
+/// adaptive samples of the bolt against the fixture's exact mesh signed distance field. Reports resting
+/// gap (minimum sample distance to the fixture) and lateral error vs the analytic bore centre, with the
+/// current hole-test barrier (d_hat 1.5 mm) and a smaller one.
+#[test]
+fn test_m16_bolt_mesh_seats_in_real_fixture_bore() {
+    use std::path::Path;
+    use std::sync::Arc;
+    use ultisim::mesh::{sample_surface, MeshSdf, TriMesh};
+    use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, Vec3};
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rc");
+    let fixture = TriMesh::load_stl(&dir.join("fixture_body.stl")).unwrap().transformed(1e-3, Mat3::IDENTITY, Vec3::ZERO);
+
+    let mut bolt = TriMesh::load_obj(&dir.join("bolt_m16x50.obj")).unwrap();
+    assert_eq!(bolt.remove_cancelling_pairs(), 4, "bolt_m16x50.obj carries two zero-volume fins");
+    let mp = bolt.mass_properties(680.0); // printed PLA, rc_engine tabletop.PART_DENSITY
+    let bolt = bolt.transformed(1.0, Mat3::IDENTITY, -mp.com);
+    let samples = sample_surface(&bolt, 2e-3, 1e-3, 30.0);
+    let s = mp.second_moment_com;
+    let inertia_diag = [s.0[0][0], s.0[1][1], s.0[2][2]];
+    let rot = Mat3::rot_y(-std::f64::consts::FRAC_PI_2); // body +x (head) to world +z
+    let bore = [7.2e-3, 3.5e-3];
+    let offset = 1.5e-3;
+    // Lowest point of the bolt (shank end, body x = -30 mm before the COM shift) 3 mm above the top face.
+    let z0 = 0.115 + 0.003 + (0.030 + mp.com.0[0]);
+
+    // (d_hat, kappa, friction coefficient): current hole-test barrier and a 15x smaller one. PLA on PLA.
+    // With the small barrier the bolt rests on 2-3 head corners on the chamfer cone and leans its thread
+    // crests on the bore wall (about 1.7 deg): a frictional rest, as a real bolt in a 2 mm clearance bore.
+    for &(d_hat, kappa, mu) in &[(1.5e-3, 2.0e4, 0.45), (1.0e-4, 50.0, 0.45)] {
+        let t0 = std::time::Instant::now();
+        let geoms = [ContactGeometry::Mesh(Arc::new(MeshSdf::new(fixture.clone(), 1e-3, d_hat).unwrap()))];
+        let build_s = t0.elapsed().as_secs_f64();
+        let mut body = AffineBody::new(Vec3::new(bore[0] + offset, bore[1], z0), rot, mp.mass, inertia_diag, mp.volume, 1.0e9, samples.clone());
+        let ipc = IpcParams { d_hat, kappa };
+        let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v: 1e-4 };
+        let gravity = Vec3::new(0.0, 0.0, -9.81);
+        let dt = 0.005;
+        let t1 = std::time::Instant::now();
+        let mut min_gap = f64::INFINITY;
+        let steps = 200;
+        for _ in 0..steps {
+            min_gap = min_gap.min(body.step_ipc(&geoms, ipc, friction, gravity, dt, 16));
+        }
+        let wall = t1.elapsed().as_secs_f64();
+        let rest_gap = body.min_clearance(&body.q, &geoms);
+        let p = AffineBody::pos(&body.q);
+        let axis = AffineBody::mat_a(&body.q).col(0).normalized();
+        // Lateral error of the bolt axis at the bore mouth height vs the analytic bore centre.
+        let t = (0.115 - p.0[2]) / axis.0[2];
+        let at_mouth = p + axis * t;
+        let lateral_mm = ((at_mouth.0[0] - bore[0]).powi(2) + (at_mouth.0[1] - bore[1]).powi(2)).sqrt() * 1e3;
+        let tilt_deg = axis.0[2].clamp(-1.0, 1.0).acos().to_degrees();
+        let speed = (body.q_dot[0].powi(2) + body.q_dot[1].powi(2) + body.q_dot[2].powi(2)).sqrt();
+        let shank_end_z = (p + axis * (-(0.030 + mp.com.0[0]))).0[2];
+        println!(
+            "BOLT IN FIXTURE d_hat {:.2} mm kappa {kappa} mu {mu}: {} samples, field build {build_s:.2} s, {steps} steps in {wall:.2} s; rest gap {:.4} mm, min gap {:.4} mm, lateral {lateral_mm:.3} mm, tilt {tilt_deg:.3} deg, shank end z {:.3} mm, speed {speed:.2e} m/s",
+            d_hat * 1e3, samples.len(), rest_gap * 1e3, min_gap * 1e3, shank_end_z * 1e3
+        );
+        assert!(min_gap > 0.0, "bolt must never penetrate the fixture mesh");
+        assert!(rest_gap < d_hat, "bolt must rest inside the barrier band, gap {rest_gap}");
+        assert!(speed < 1e-3, "bolt must come to rest, speed {speed}");
+        assert!(lateral_mm < offset * 1e3, "chamfer must pull the bolt toward the bore centre, lateral {lateral_mm} mm");
+    }
+}
+
+/// Nut on a vertical bolt with parametric ISO M16x2 threads (6g bolt: 9.5 um flank offset, 6H nut: basic).
+/// Frictionless, gravity screws the nut down: once settled on the flanks, the descent must follow the lead
+/// (dz = P dtheta / 2 pi) and the frictionless screw law z = a t^2 / 2, a = m g / (m + I_zz (2 pi / P)^2).
+/// With PLA friction (mu 0.3, friction angle 19 deg against a 2.5 deg lead) the thread self-locks.
+#[test]
+fn test_nut_screws_down_frictionless_and_self_locks_with_friction() {
+    use ultisim::thread::{iso_coarse_pitch, IsoThread};
+    use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, Vec3};
+
+    let pitch = iso_coarse_pitch(0.016);
+    let bolt = IsoThread { major_d: 0.016, pitch, external: true, offset: 9.5e-6 };
+    let geoms = [ContactGeometry::ThreadedRod { center_xy: [0.0, 0.0], z_range: [0.0, 0.05], thread: bolt }];
+    let nut = IsoThread { major_d: 0.016, pitch, external: false, offset: 0.0 };
+    let samples = nut.surface_samples([-0.0074, 0.0074], 36, 4);
+    // PLA nut (680 kg/m^3), 14.8 mm thick, as a ring of radii 8 and 13 mm for mass and inertia.
+    let (r_in, r_out, t) = (0.008, 0.013, 0.0148);
+    let mass = 680.0 * std::f64::consts::PI * (r_out * r_out - r_in * r_in) * t;
+    let s_xx = 0.25 * mass * (r_out * r_out + r_in * r_in);
+    let s_zz = mass * t * t / 12.0;
+    let acc = mass * 9.81 / (mass + 2.0 * s_xx * (std::f64::consts::TAU / pitch).powi(2));
+    let (dt, steps, settle) = (0.001, 500, 20);
+    for &mu in &[0.0, 0.3] {
+        // Started in phase with the bolt thread: a whole number of pitches up.
+        let mut body = AffineBody::new(Vec3::new(0.0, 0.0, 12.0 * pitch), Mat3::IDENTITY, mass, [s_xx, s_xx, s_zz], mass / 680.0, 1.0e9, samples.clone());
+        let ipc = IpcParams { d_hat: 4e-6, kappa: 10.0 };
+        let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v: 1e-5 };
+        let gravity = Vec3::new(0.0, 0.0, -9.81);
+        let mut min_gap = f64::INFINITY;
+        let t0 = std::time::Instant::now();
+        let yaw = |q: &[f64; 12]| q[4].atan2(q[3]);
+        let (mut theta, mut z_settled, mut v_settled) = (0.0, 0.0, 0.0);
+        for i in 0..steps {
+            if i == settle {
+                z_settled = body.q[2];
+                v_settled = body.q_dot[2];
+                theta = 0.0;
+            }
+            let before = yaw(&body.q);
+            min_gap = min_gap.min(body.step_ipc(&geoms, ipc, friction, gravity, dt, 16));
+            let mut dth = yaw(&body.q) - before;
+            dth -= std::f64::consts::TAU * (dth / std::f64::consts::TAU).round();
+            theta += dth;
+        }
+        let wall = t0.elapsed().as_secs_f64();
+        let dz = body.q[2] - z_settled;
+        let dz_lead = pitch * theta / std::f64::consts::TAU;
+        let t_run = (steps - settle) as f64 * dt;
+        let dz_law = v_settled * t_run - 0.5 * acc * t_run * t_run;
+        println!(
+            "NUT ON BOLT mu {mu}: {} samples, {steps} steps of {dt} s in {wall:.2} s; after settling dz {:.4} mm, rotation {:.2} deg (lead predicts {:.4} mm, screw law {:.4} mm), min gap {:.3} um",
+            samples.len(), dz * 1e3, theta.to_degrees(), dz_lead * 1e3, dz_law * 1e3, min_gap * 1e6
+        );
+        assert!(min_gap > 0.0, "threads must never interpenetrate");
+        if mu == 0.0 {
+            assert!((dz - dz_lead).abs() < 0.01 * dz.abs(), "descent {dz} must follow the lead {dz_lead}");
+            assert!((dz - dz_law).abs() < 0.03 * dz.abs(), "descent {dz} must follow the frictionless screw law {dz_law}");
+        } else {
+            assert!(dz.abs() < 1e-7 && theta.abs() < 1e-4, "nut must self-lock under friction, dz {dz}, theta {theta}");
+        }
+    }
+}
+
+use ultisim::scene::{world_drop_episode, world_hole_insertion, world_leaning_bolt, world_pinch};
+use ultisim::world::SolverOptions;
+
+#[test]
+fn test_world_small_standoff_and_zero_creep_leaning_bolt() {
+    // Before (legacy step_ipc, d_hat 0.8 mm): resting gap 0.74 mm at +8 deg, 0.29 mm at +20 deg.
+    for (lean, opts) in [(8.0, SolverOptions::fast()), (20.0, SolverOptions::fast()), (8.0, SolverOptions::reference())] {
+        let r = world_leaning_bolt(lean, 60.0, opts);
+        println!("WORLD LEAN +{lean}: drift={:.5} deg, rest_gap_max={:.3e} m, min_gap={:.3e} m, support={:.4}, steps={}, newton={}, wall={:.3}s", r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.support_ratio, r.steps, r.newton_iters, r.wall_s);
+        assert!(r.drift_deg < 0.05, "creep {:.4} deg", r.drift_deg);
+        assert!(r.min_gap_m > 0.0, "penetration {:e}", r.min_gap_m);
+        assert!(r.rest_gap_max_m < 5.0e-5, "standoff {:e} m above 0.05 mm", r.rest_gap_max_m);
+    }
+}
+
+#[test]
+fn test_world_hole_insertion_seats_on_floor() {
+    // Before (legacy, d_hat 1.5 mm): chamfer part hung at 7.4 mm depth with 1.30 mm standoff.
+    for &(hex, floor_depth_mm) in &[(false, 35.0), (true, 25.0)] {
+        let r = world_hole_insertion(hex, SolverOptions::fast());
+        println!("WORLD HOLE hex={hex}: depth={:.4} mm, radial={:.3} mm, rest_gap_max={:.3e} m, min_gap={:.3e}", r.depth_mm, r.radial_err_mm, r.rest_gap_max_m, r.min_gap_m);
+        assert!(r.min_gap_m > 0.0);
+        assert!((r.support_ratio - 1.0).abs() < 0.01, "support ratio {}", r.support_ratio);
+        assert!((r.depth_mm - floor_depth_mm).abs() < 0.05, "part must seat on the floor, depth {}", r.depth_mm);
+        assert!(r.rest_gap_max_m < 5.0e-5);
+    }
+}
+
+#[test]
+fn test_world_fem_pad_pinch_holds_or_slips_with_friction() {
+    // Real FEM pads on position-driven fingers squeeze a bolt under gravity. Slip is measured, not
+    // imposed: high friction must hold, near-zero friction must let the bolt fall.
+    for &(mu, squeeze_mm, expect_hold) in &[(0.01, 0.4, false), (0.8, 0.4, true)] {
+        let r = world_pinch(mu, squeeze_mm * 1e-3, SolverOptions::fast());
+        println!("WORLD PINCH mu={mu}: normal={:.2} N, slip={:.4} mm, tilt={:.4} deg, comp={:.4} mm, min_gap={:.3e}, min_vol={:.3e}", r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume);
+        assert!(r.min_gap_m > 0.0 && r.min_tet_volume > 0.0);
+        assert!(r.normal_force_n > 1.0, "pads must press the bolt, got {} N", r.normal_force_n);
+        if expect_hold {
+            assert!(r.bolt_slip_mm < 0.05, "bolt must be held, slip {} mm", r.bolt_slip_mm);
+        } else {
+            assert!(r.bolt_slip_mm > 5.0, "bolt must slip out, slip {} mm", r.bolt_slip_mm);
+        }
+    }
+}
+
+#[test]
+fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
+    // Long free flight then a short landing: multi-fidelity must match the same solver without it,
+    // and the adaptive fast configuration must match the 1 ms fixed-step reference.
+    let mut no_mf = SolverOptions::fast();
+    no_mf.multi_fidelity = None;
+    let fine = world_drop_episode(no_mf);
+    let fast = world_drop_episode(SolverOptions::fast());
+    let reference = world_drop_episode(SolverOptions::reference());
+    let dev = |a: &[[f64; 3]], b: &[[f64; 3]]| -> f64 {
+        a.iter().zip(b).map(|(p, q)| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()).fold(0.0, f64::max)
+    };
+    let d_mf = dev(&fast.samples, &fine.samples);
+    let d_ref = dev(&fast.samples, &reference.samples);
+    println!("DROP: mf dev={:.3e} m (newton {} vs {}, wall {:.4}s vs {:.4}s, coarse steps {}), fast vs ref dev={:.3e} m (ref newton {}, wall {:.4}s)", d_mf, fast.newton_iters, fine.newton_iters, fast.wall_s, fine.wall_s, fast.coarse_steps, d_ref, reference.newton_iters, reference.wall_s);
+    assert!(d_mf < 1.0e-4, "multi-fidelity deviates {d_mf:e} m");
+    // Work, not wall time (wall time is unreliable on a loaded machine): Newton iterations.
+    assert!(fast.coarse_steps > 0 && fast.newton_iters < fine.newton_iters, "multi-fidelity saves no Newton work: {} vs {}", fast.newton_iters, fine.newton_iters);
+    assert!(fast.newton_iters < reference.newton_iters, "fast config does more Newton work than the reference: {} vs {}", fast.newton_iters, reference.newton_iters);
+}
+
+#[test]
+fn test_world_leaning_bolt_rest_does_not_depend_on_newton_start() {
+    // A physical answer must not depend on where Newton starts: previous state, inertial
+    // predictor, or a perturbed start must all hold the +8 deg bolt still for 60 s.
+    use ultisim::world::NewtonStart;
+    let mut finals = Vec::new();
+    for start in [NewtonStart::Previous, NewtonStart::Predictor, NewtonStart::Perturbed] {
+        let mut opts = SolverOptions::fast();
+        opts.newton_start = start;
+        let r = world_leaning_bolt(8.0, 60.0, opts);
+        println!("START {start:?}: final={:.5} deg, drift={:.5} deg, rest_gap_max={:.3e} m, steps={}, newton={}, wall={:.2}s", r.final_tilt_deg, r.drift_deg, r.rest_gap_max_m, r.steps, r.newton_iters, r.wall_s);
+        assert!(r.drift_deg < 0.05, "{start:?}: creep {:.4} deg", r.drift_deg);
+        assert!(r.min_gap_m > 0.0, "{start:?}: penetration {:e}", r.min_gap_m);
+        finals.push(r.final_tilt_deg);
+    }
+    let spread = finals.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - finals.iter().cloned().fold(f64::INFINITY, f64::min);
+    assert!(spread < 0.05, "final tilt depends on the Newton start: {finals:?}");
+}
+
+// ----- Discrete adjoint through contact trajectories -----
+use ultisim::math::{Mat3 as M3, Vec3 as V3};
+use ultisim::scene::{drive_push, push_world, sliding_block_world};
+use ultisim::world::{LagMode, Param, ShapeSrc, World};
+
+/// Differentiable configuration: fixed 1 ms steps, fixed kappa, dense solve, tight Newton.
+fn diff_opts() -> SolverOptions {
+    SolverOptions::from_kv(&["base=reference", "friction_passes=1", "adaptive_kappa=0", "newton_tol_v=1e-8", "max_newton=200", "max_kin_rounds=1000"])
+}
+
+/// Final pose error of body 0: |p - p*|^2 + r^2 sum_k |a_k - a_k*|^2 with the height error
+/// weighted 1e6 so the micrometre contact gap (set by the barrier stiffness) counts; and dL/dx.
+fn pose_loss(w: &World, target: &[V3; 4], r: f64) -> (f64, Vec<V3>) {
+    let mut dl = vec![V3::ZERO; w.x.len()];
+    let mut l = 0.0;
+    for k in 0..4 {
+        let d = w.x[k] - target[k];
+        for c in 0..3 {
+            let wk = if k > 0 { r * r } else if c == 2 { 1e6 } else { 1.0 };
+            l += wk * d.0[c] * d.0[c];
+            dl[k].0[c] = 2.0 * wk * d.0[c];
+        }
+    }
+    (l, dl)
+}
+
+#[test]
+fn test_world_adjoint_matches_finite_differences_through_contact() {
+    // Off-centre push: pusher 1 mm behind the block's -x face, 10 mm off-axis, 50 mm/s for 0.3 s.
+    let push_tips: Vec<[f64; 2]> = (0..76).map(|s| [-0.045 - 0.00475 - 0.001 + 0.05 * 0.004 * s as f64, 0.01]).collect();
+    type Build = Box<dyn Fn(&[(Param, f64)], Option<(ultisim::world::LagTape, LagMode)>, bool) -> World>;
+    let scenes: Vec<(&str, Vec<Param>, Build)> = vec![
+        (
+            "sliding block",
+            vec![Param::Friction(ShapeSrc::Static(0)), Param::Kappa, Param::Mass(0)],
+            Box::new(|ps, replay, tape| {
+                let mut w = sliding_block_world(diff_opts());
+                for &(p, v) in ps {
+                    w.set_param(p, v);
+                }
+                if tape {
+                    w.record_tape();
+                }
+                if let Some((t, m)) = replay {
+                    w.replay_lag(t, m);
+                }
+                w.advance_to(0.15);
+                w
+            }),
+        ),
+        (
+            "MIT push",
+            vec![Param::Friction(ShapeSrc::Static(0)), Param::Friction(ShapeSrc::Body(0)), Param::Kappa, Param::Mass(0)],
+            Box::new(move |ps, replay, tape| {
+                let (mut w, k) = push_world([0.0, 0.0], 0.0, push_tips[0], [0.045, 0.045], 0.837, 0.00475, 0.3, 0.2, diff_opts());
+                // Stiff enough that the pusher's resting gap (about kappa d_hat^2 / F) stays near d_hat / 2.
+                w.set_param(Param::Kappa, 5e4);
+                for &(p, v) in ps {
+                    w.set_param(p, v);
+                }
+                if tape {
+                    w.record_tape();
+                }
+                if let Some((t, m)) = replay {
+                    w.replay_lag(t, m);
+                }
+                drive_push(&mut w, k, &push_tips, 0.004);
+                w
+            }),
+        ),
+    ];
+    for (name, params, build) in &scenes {
+        let base = build(&[], None, true);
+        let r = base.bodies[0].radius;
+        let a_rot = M3::rot_z(0.1);
+        let target = [
+            base.x[0] + V3::new(0.01, 0.005, 2.0e-6),
+            a_rot.mul_vec(base.x[1]),
+            a_rot.mul_vec(base.x[2]),
+            a_rot.mul_vec(base.x[3]),
+        ];
+        let (_, dl) = pose_loss(&base, &target, r);
+        let zero = vec![V3::ZERO; dl.len()];
+        let tape = base.lag_tape();
+        let fd = |p: Param, replay: Option<LagMode>| -> f64 {
+            let v0 = base.param_value(p);
+            let d = 1e-3 * v0;
+            let l = |v: f64| pose_loss(&build(&[(p, v)], replay.map(|m| (tape.clone(), m)), false), &target, r).0;
+            (l(v0 + d) - l(v0 - d)) / (2.0 * d)
+        };
+        let t0 = std::time::Instant::now();
+        let frozen = base.adjoint(&dl, &zero, params, LagMode::Frozen);
+        let t1 = std::time::Instant::now();
+        let diff = base.adjoint(&dl, &zero, params, LagMode::Differentiated);
+        println!("ADJ {name}: {} steps, adjoint wall frozen {:.2}s differentiated {:.2}s", base.stats.steps, (t1 - t0).as_secs_f64(), t1.elapsed().as_secs_f64());
+        for (i, &p) in params.iter().enumerate() {
+            let fd_full = fd(p, None);
+            let fd_frozen = fd(p, Some(LagMode::Frozen));
+            let rel = |a: f64, b: f64| (a - b).abs() / b.abs().max(1e-300);
+            println!(
+                "ADJ {name} {p:?}: differentiated {:.6e} vs fd {fd_full:.6e} (rel {:.2e}); frozen-lag adjoint {:.6e} vs fd of frozen-lag model {fd_frozen:.6e} (rel {:.2e}), vs fd {:.2e}",
+                diff[i], rel(diff[i], fd_full), frozen[i], rel(frozen[i], fd_frozen), rel(frozen[i], fd_full)
+            );
+            assert!(rel(diff[i], fd_full) < 1e-3, "{name} {p:?}: adjoint {} vs finite difference {fd_full}", diff[i]);
+            assert!(rel(frozen[i], fd_frozen) < 1e-3, "{name} {p:?}: frozen-lag adjoint {} vs finite difference {fd_frozen}", frozen[i]);
+        }
+    }
+}
+
+#[test]
+fn test_world_real_mesh_stack_contacts_both_ways() {
+    use ultisim::scene::world_mesh_stack;
+    let r = world_mesh_stack(SolverOptions::fast());
+    println!(
+        "WORLD MESH STACK: nut on washer {} contacts, washer on nut {}, gap diff {:.2e} m, normal diff {:.2e}, nut rest {:.4} mm, washer rest {:.4} mm, speed {:.2e} m/s, min gap {:.3e} m, wall {:.1} s",
+        r.nut_on_washer, r.washer_on_nut, r.max_gap_diff, r.max_normal_diff, r.nut_rest_m * 1e3, r.washer_rest_m * 1e3, r.max_speed, r.min_gap_m, r.wall_s
+    );
+    assert!(r.min_gap_m > 0.0, "no interpenetration");
+    assert!(r.nut_on_washer > 0 && r.washer_on_nut > 0, "body-vs-body contact must act in both directions");
+    assert!(r.max_gap_diff < 1e-12 && r.max_normal_diff < 1e-9, "World contact must equal body_mesh_contacts");
+    assert!(r.nut_rest_m.abs() < 1e-4 && r.washer_rest_m.abs() < 1e-4, "parts must rest flat on each other");
+    assert!(r.max_speed < 1e-3, "stack must come to rest");
+}
+
+#[test]
+fn test_world_real_part_seats_in_real_fixture_mesh() {
+    use ultisim::scene::{world_fixture_seat, FixtureSeat};
+    // Lateral bound: the bolt's chamfer centres it from 1.5 mm off; the nut, dropped straight 1 mm off-centre
+    // into a pocket with 2.5 mm clearance per flat, has nothing to centre it and must stay clear of the walls.
+    for &(seat, clearance_mm, flat, lateral_max_mm) in &[(FixtureSeat::BoltM16Bore, [0.05, 1.0], false, 1.0), (FixtureSeat::NutM24Pocket, [0.0, 0.05], true, 1.01)] {
+        for analytic in [true, false] {
+            let r = world_fixture_seat(seat, analytic, SolverOptions::fast());
+            println!(
+                "WORLD SEAT {seat:?} {}: depth {:.3} mm, floor clearance {:.3} mm, lateral {:.3} mm, tilt {:.3} deg, rest gap {:.2e} m, min gap {:.2e} m, support {:.3}, speed {:.1e}, wall {:.1} s",
+                if analytic { "analytic" } else { "mesh" },
+                r.seat_depth_mm, r.floor_clearance_mm, r.lateral_mm, r.tilt_deg, r.rest_gap_max_m, r.min_gap_m, r.support_ratio, r.speed, r.wall_s
+            );
+            if analytic {
+                continue;
+            }
+            assert!(r.min_gap_m > 0.0, "no interpenetration");
+            if flat {
+                assert!((r.support_ratio - 1.0).abs() < 0.02, "floor must carry the part, ratio {}", r.support_ratio);
+            }
+            assert!(r.speed < 1e-3, "part must come to rest, speed {}", r.speed);
+            assert!(r.rest_gap_max_m < 2e-5, "resting gap {} m", r.rest_gap_max_m);
+            assert!(r.floor_clearance_mm >= clearance_mm[0] && r.floor_clearance_mm <= clearance_mm[1], "floor clearance {} mm", r.floor_clearance_mm);
+            assert!(r.lateral_mm < lateral_max_mm, "lateral error {} mm", r.lateral_mm);
+        }
+    }
+}
+
+#[test]
+fn test_world_two_sided_contact_fixture_edges_hold_sparse_bar() {
+    use ultisim::scene::world_bar_on_tray_walls;
+    for two_sided in [false, true] {
+        let r = world_bar_on_tray_walls(two_sided, SolverOptions::fast());
+        println!(
+            "WORLD EDGES two_sided={two_sided}: bar bottom {:.3} mm, {} edge samples, min gap {:.2e} m, wall {:.1} s",
+            r.bar_bottom_mm, r.n_edge_samples, r.min_gap_m, r.wall_s
+        );
+        if two_sided {
+            assert!(r.min_gap_m > 0.0);
+            assert!((r.bar_bottom_mm - 22.0).abs() < 0.05, "bar must rest on the wall tops, bottom at {} mm", r.bar_bottom_mm);
+        }
+    }
+}
+
+#[test]
+fn test_pocket_sdf_continuous_across_chamfer_to_bore_junction() {
+    // ChamferedHole and HexPocket: along vertical and radial lines crossing the chamfer-to-bore junction (and the
+    // rim and floor corners), the signed distance moves by at most the step (an exact distance is 1-Lipschitz),
+    // and away from the medial axis the returned normal equals the finite-difference gradient.
+    use ultisim::{ContactGeometry, Vec3};
+    let mm = 1e-3;
+    let hole = ContactGeometry::ChamferedHole {
+        center_xy: [0.0, 0.0], top_z: 0.115, depth: 0.055, hole_radius: 10.0 * mm, chamfer_depth: 8.0 * mm, chamfer_radius: 18.0 * mm,
+    };
+    // HexPocket: 4 mm chamfer, 45 deg; yaw 0 puts a face normal on +x.
+    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.115, depth: 0.010, inradius: 20.5 * mm, yaw: 0.0 };
+    // (geometry, wall radius, chamfer bottom z, top radius): lines through (wall radius, chamfer bottom z).
+    for (g, r_wall, z_ch, r_top) in [(hole, 10.0 * mm, 0.107, 18.0 * mm), (hex, 20.5 * mm, 0.111, 24.5 * mm)] {
+        let h = 1e-6;
+        let lines: [(Vec3, Vec3); 5] = [
+            (Vec3::new(r_wall - 0.3 * mm, 0.0, z_ch - 2.0 * mm), Vec3::new(0.0, 0.0, 1.0)), // vertical, inside the bore
+            (Vec3::new(r_wall - 1.5 * mm, 0.0, z_ch - 2.0 * mm), Vec3::new(0.0, 0.0, 1.0)),
+            (Vec3::new(r_wall - 3.0 * mm, 0.0, z_ch - 0.2 * mm), Vec3::new(1.0, 0.0, 0.0)), // radial, just below the junction
+            (Vec3::new(r_wall - 3.0 * mm, 0.0, z_ch + 0.2 * mm), Vec3::new(1.0, 0.0, 0.0)), // radial, just above
+            (Vec3::new(r_top - 3.0 * mm, 0.0, 0.115 + 0.5 * mm), Vec3::new(1.0, 0.0, -1.0).normalized()), // across the rim
+        ];
+        for (k, (p0, dir)) in lines.iter().enumerate() {
+            let n = 4000;
+            let step = 4.0 * mm / n as f64;
+            let mut prev = g.signed_distance_and_normal(*p0).0;
+            for i in 1..=n {
+                let p = *p0 + *dir * (step * i as f64);
+                let (d, nrm) = g.signed_distance_and_normal(p);
+                assert!((d - prev).abs() <= step * (1.0 + 1e-9), "{g:?} line {k}: jump {:.4} mm at {p:?}", (d - prev) * 1e3);
+                prev = d;
+                // Gradient check where the field is smooth (both one-sided differences agree).
+                let mut fd = [0.0; 3];
+                let mut smooth = true;
+                for a in 0..3 {
+                    let mut e = Vec3::ZERO;
+                    e.0[a] = h;
+                    let (dp, dm) = (g.signed_distance_and_normal(p + e).0, g.signed_distance_and_normal(p - e).0);
+                    smooth &= ((dp - d) - (d - dm)).abs() < 1e-3 * h;
+                    fd[a] = (dp - dm) / (2.0 * h);
+                }
+                if smooth {
+                    // Central differences err by about h / |d| where the field curves (around concave corners).
+                    let tol = 1e-5 + 2.0 * h / d.abs().max(h);
+                    for a in 0..3 {
+                        assert!((nrm.0[a] - fd[a]).abs() < tol, "{g:?} line {k}: normal {:?} vs gradient {fd:?} at {p:?}", nrm.0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn test_planar_push_reports_resting_contact_standoff() {
     // Pusher (r = 4.75 mm) drives a 90 mm box +x at 2 cm/s from 1 mm off its face. The benchmark reports the
     // median pusher-box gap while in contact (resting standoff of the barrier) next to the minimum gap.
