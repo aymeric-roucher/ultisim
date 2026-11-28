@@ -1,11 +1,13 @@
-"""UltiBench on one Modal container (NVIDIA A10G, 8 vCPU): ultisim variants, MuJoCo default and tuned, Isaac Sim 6.2
-default and tuned, plus GPU batches (mujoco-warp, PhysX), all on the same hardware.
+"""UltiBench on Modal: ultisim variants and MuJoCo default and tuned on a CPU-only container; Isaac Sim 6.2 default and
+tuned plus the GPU batches (mujoco-warp, PhysX) on one A10G container. Both containers reserve the same CPUs.
 
     env -u PYTHONPATH modal run benchmarks/modal_ultibench.py --ultisim vanilla            # full set
     env -u PYTHONPATH modal run benchmarks/modal_ultibench.py --ultisim vanilla --subset 2 # smoke
-    options: --cases a,b  --isaac-cases a,b  --out PATH
-             --no-isaac        accuracy-only on the SLIM image (Rust + MuJoCo + numpy, CPU only, no GPU batches)
-             --no-isaac --gpu  full image on the A10G without Isaac (keeps the mujoco-warp GPU batch)
+    options: --cases a,b  --isaac-cases a,b  --out PATH  --no-isaac  --no-gpu
+
+Two containers with the same explicit CPU reservation (CPUS): ultisim and MuJoCo run CPU-only on the slim image
+(Rust, MuJoCo 4.0.1, numpy); Isaac and the mujoco-warp batch run on ONE A10G (full image), alone on that
+container. --no-gpu skips the GPU container entirely (accuracy and CPU speed only).
 
 --ultisim takes the same LABEL[=JSON] specs as benchmarks/ultibench.py, comma-free JSON joined with ';' for
 several variants. Build the pack first (benchmarks/ultibench.py --make-pack). The local ultisim sources are built
@@ -104,50 +106,44 @@ def mujoco_warp_batch(n_envs: int = 1024, n_steps: int = 200) -> dict:
             "env_steps_per_sec": n_envs * n_steps / wall}
 
 
-def run_bench(bench_args: list[str], isaac: bool, isaac_args: list[str], gpu: bool) -> dict:
-    t_all = time.perf_counter()
-    print("[modal] building ultisim_bench", flush=True)
+CPUS = 32  # the same explicit CPU reservation for the CPU container and the Isaac container
+
+
+@app.function(image=slim_image, cpu=CPUS, memory=32768, timeout=6 * 3600)
+def run_cpu(bench_args: list[str]) -> dict:
+    """ultisim and MuJoCo: accuracy, latency, matched speed, CPU batches. CPU-only container."""
     t0 = time.perf_counter()
     subprocess.check_call(["cargo", "build", "--release", "--bin", "ultisim_bench"], cwd=W)
     build_s = time.perf_counter() - t0
-    gpu_batch = mujoco_warp_batch() if gpu else None  # first, so an import problem fails before the long run
     out = Path("/tmp/ultibench.json")
     subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/ultibench.py", *bench_args, "--out", str(out),
-                           "--jobs", "8"], cwd=W)
+                           "--jobs", str(CPUS)], cwd=W)
     report = json.loads(out.read_text())
     report["startup"]["ultisim_cargo_build_s"] = build_s
-    if isaac:
-        # Exclusive: nothing else runs while the Isaac worker fits, scores and times.
-        iso = Path("/tmp/isaac.json")
-        subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/isaac_worker.py",
-                               f"{W}/benchmarks/ultibench_pack.json.gz", str(iso), *isaac_args], cwd=W)
-        ir = json.loads(iso.read_text())
-        report["startup"]["isaac_kit_boot_s"] = ir["kit_boot_s"]
-        report["batched"]["isaac_physx_gpu"] = ir["batched_gpu"]
-        for name, sims in ir["cases"].items():
-            if name in report["cases"]:
-                report["cases"][name]["sims"].update(sims)
-    if gpu_batch is not None:
-        report["batched"]["mujoco_warp_gpu"] = gpu_batch
-    report["container_wall_s"] = time.perf_counter() - t_all
+    report["container_wall_s"] = time.perf_counter() - t0
     return report
 
 
+@app.function(image=full_image, gpu="A10G", cpu=CPUS, memory=32768, timeout=6 * 3600)
+def run_gpu(isaac_args: list[str], isaac: bool) -> dict:
+    """The single A10G container: the mujoco-warp batch, then the Isaac worker alone (exclusive)."""
+    sys.path.insert(0, f"{W}/benchmarks")
+    import ultibench as ub
 
-@app.function(image=full_image, gpu="A10G", cpu=8.0, memory=32768, timeout=6 * 3600)
-def run_full(bench_args: list[str], isaac: bool, isaac_args: list[str]) -> dict:
-    return run_bench(bench_args, isaac, isaac_args, gpu=True)
-
-
-@app.function(image=slim_image, cpu=8.0, memory=16384, timeout=6 * 3600)
-def run_slim(bench_args: list[str]) -> dict:
-    return run_bench(bench_args, False, [], gpu=False)
+    t0 = time.perf_counter()
+    out: dict = {"hardware": ub.hardware(), "mujoco_warp_gpu": mujoco_warp_batch()}
+    if isaac:
+        iso = Path("/tmp/isaac.json")
+        subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/isaac_worker.py",
+                               f"{W}/benchmarks/ultibench_pack.json.gz", str(iso), *isaac_args], cwd=W)
+        out["isaac"] = json.loads(iso.read_text())
+    out["container_wall_s"] = time.perf_counter() - t0
+    return out
 
 
 @app.local_entrypoint()
-def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: bool = False, gpu: bool = False,
-         isaac_cases: str = "",
-         out: str = str(ROOT / "benchmarks" / "ultibench_results_modal.json")) -> None:
+def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: bool = False, no_gpu: bool = False,
+         isaac_cases: str = "", out: str = str(ROOT / "benchmarks" / "ultibench_results_modal.json")) -> None:
     import ultibench as ub
 
     assert (ROOT / "benchmarks" / "ultibench_pack.json.gz").exists(), "build the pack first: ultibench.py --make-pack"
@@ -161,12 +157,20 @@ def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: b
     if isaac_cases:
         isaac_args += ["--cases", isaac_cases]
     t0 = time.time()
-    if no_isaac and not gpu:
-        report = run_slim.remote(bench_args)
-        report["modal"] = {"image": "slim", "gpu": None, "cpu": 8.0, "memory_mib": 16384}
-    else:
-        report = run_full.remote(bench_args, not no_isaac, isaac_args)
-        report["modal"] = {"image": "full", "gpu": "A10G", "cpu": 8.0, "memory_mib": 32768}
+    gpu_call = None if no_gpu else run_gpu.spawn(isaac_args, not no_isaac)  # one A10G, alone on its container
+    report = run_cpu.remote(bench_args)
+    report["modal"] = {"cpu_container": {"image": "slim", "compute": "CPU-only", "cpu": CPUS}}
+    if gpu_call is not None:
+        g = gpu_call.get()
+        report["modal"]["gpu_container"] = {"image": "full", "compute": "A10G", "cpu": CPUS, "hardware": g["hardware"]}
+        report["batched"]["mujoco_warp_gpu"] = g["mujoco_warp_gpu"]
+        if "isaac" in g:
+            ir = g["isaac"]
+            report["startup"]["isaac_kit_boot_s"] = ir["kit_boot_s"]
+            report["batched"]["isaac_physx_gpu"] = ir["batched_gpu"]
+            for name, sims in ir["cases"].items():
+                if name in report["cases"]:
+                    report["cases"][name]["sims"].update(sims)
     report["modal"]["local_wall_s"] = time.time() - t0
     p = Path(out)
     p.write_text(json.dumps(report, indent=1) + "\n")
