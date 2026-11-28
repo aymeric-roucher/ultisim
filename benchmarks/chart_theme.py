@@ -21,7 +21,7 @@ ASSETS.mkdir(exist_ok=True)
 BG = "#FFFFFF"
 INK = "#1A1A1A"        # titles, spines, ticks, tick labels
 MUTED = "#383838"      # subtitles and notes (11:1 contrast on white)
-GRID = "#E4E2DD"
+GRID = "#ECEAE6"
 
 ULTISIM = "#C8553D"    # terracotta
 MUJOCO = "#2F4B7C"     # deep blue
@@ -32,7 +32,7 @@ LOSS_WASH = "#FBEFEC"
 CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     # key: (label, colour, marker)
     # Okabe-Ito based, avoiding the Ultisim terracotta and MuJoCo navy used for simulators
-    "mit_push": ("Real MIT push", "#7A7A7A", "o"),
+    "mit_push": ("Real MIT push", "#4D4D4D", "o"),
     "copper_rings": ("Real Franka ring insert", "#E69F00", "s"),
     "ur12e_gripper": ("Real UR12e gripper", "#7A4FA0", "^"),
     "leaning_bolt": ("Leaning bolt 60 s creep", "#009E73", "D"),
@@ -65,6 +65,7 @@ def style_axes(ax: plt.Axes, grid_axis: Literal["both", "x", "y"] = "both") -> N
     for side in ("left", "bottom"):
         ax.spines[side].set_color(INK)
         ax.spines[side].set_linewidth(SPINE_WIDTH)
+        ax.spines[side].set_position(("outward", 8))  # markers on the axis limits stay clear of the spine
     ax.tick_params(which="major", colors=INK, labelcolor=INK, labelsize=TICK_SIZE, length=7, width=SPINE_WIDTH)
     ax.tick_params(which="minor", colors=INK, length=4, width=1.0)
     ax.grid(True, axis=grid_axis, which="major", color=GRID, linewidth=1.0, zorder=0)
@@ -126,7 +127,7 @@ def ratio_label(r: float) -> str:
     if r >= 0.01:
         return f"{fmt_number(r)}x"
     k = math.floor(math.log10(r))
-    return f"${fmt_number(round_sig(r / 10.0 ** k))}\\times10^{{{k}}}$x\n(about {round_sig(1 / r):,.10g}x faster)"
+    return f"{fmt_number(r)}x\n(about {round_sig(1 / r):,.10g}x faster)"
 
 
 def footnote(fig: plt.Figure, text: str, x: float = 0.02) -> None:
@@ -174,6 +175,8 @@ def clean_axis(
     set_lim(lo, hi)
     if scale == "log":
         target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit, powers=powers)))
+        if powers:  # superscripts render small: enlarge so they read at slide size
+            ax.tick_params(axis=axis, which="major", labelsize=TICK_SIZE + 3)
 
 
 def add_title(fig: plt.Figure, title: str, subtitle: str, x: float = 0.02) -> float:

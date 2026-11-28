@@ -169,13 +169,11 @@ def plot_scatter(
         style_axes(ax)
         for pts, color, marker, z in ((mj, MUJOCO, "s", 3), (ul, ULTISIM, "o", 4)):
             ax.scatter([p["wall_ms"] for p in pts], [p[key] for p in pts], c=color, marker=marker,
-                       alpha=0.65, s=70, edgecolors="white", linewidths=0.6, zorder=z + 8, clip_on=False)
+                       alpha=0.8, s=70, edgecolors="white", linewidths=0.6, zorder=z + 8, clip_on=False)
             ax.scatter([np.mean([p["wall_ms"] for p in pts])], [np.mean([p[key] for p in pts])], c=color,
                        marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=14, clip_on=False)
         clean_axis(ax, "x", [p["wall_ms"] for p in ul + mj], scale="log", unit=" ms")
         clean_axis(ax, "y", [0.0] + [p[key] for p in ul + mj], max_intervals=6)
-        ax.text(0.97, 0.97, "Better: down and left \u2199", transform=ax.transAxes, ha="right", va="top",
-                fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
         if all(p[key] == 0.0 for p in ul):
             ax.annotate(f"all {len(ul)} Ultisim points at 0", (float(np.median([p["wall_ms"] for p in ul])), 0.0),
                         xytext=(0, 22), textcoords="offset points", ha="center", fontsize=ANNOT_SIZE - 1,
@@ -194,7 +192,7 @@ def plot_scatter(
     top = add_title(
         fig,
         "Ultisim has lower error than MuJoCo 4.0.1 in all three regimes and is faster in two",
-        "Lower and further left is better. Earlier 3-regime subset from benchmarks/make_scatter.py (40 push trials, "
+        "Earlier 3-regime subset from benchmarks/make_scatter.py (40 push trials, "
         "6 tilts, 5 forces), not the 379-test suite. Each point is one episode; diamonds are means. Apple M4.",
         x=0.015,
     )
@@ -210,9 +208,11 @@ def plot_scatter(
         loc="upper left", bbox_to_anchor=(0.015, top), ncol=3, frameon=False, fontsize=ANNOT_SIZE,
         borderaxespad=0, handletextpad=0.3, columnspacing=1.6,
     )
+    fig.text(0.97, top - 0.012, "\u2199 Better in every panel: down and left", ha="right", va="top", fontsize=ANNOT_SIZE,
+             color=ISAAC, fontweight="bold")
     footnote(fig, "Real bolt drift is 0 deg; real pad tilt is below 0.5 deg. Isaac Sim (PhysX 5) pending a Linux NVIDIA "
              "GPU run of benchmarks/compare_vs_isaac.py.", x=0.015)
-    fig.subplots_adjust(left=0.06, right=0.96, top=top - 0.15, bottom=0.16)
+    fig.subplots_adjust(left=0.06, right=0.96, top=top - 0.15, bottom=0.19)
     save(fig, "scatter_duration_vs_perf")
 
 
