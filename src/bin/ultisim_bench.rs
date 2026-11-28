@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use ultisim::batch::{AbdBatch, AbdScene, BatchConfig, Layout, SceneKind};
 use ultisim::gripper::DriveParams;
-use ultisim::replay::{replay_episode, replay_episode_world, Frame, GapTable, PartPhysics, PartWindow, WorldReplayParams};
+use ultisim::replay::{drive_only_replay, replay_episode, replay_episode_world, Frame, GapTable, PartPhysics, PartWindow, WorldReplayParams};
 use ultisim::scene;
 use ultisim::world::SolverOptions;
 use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, PrecisionProfile, SimWorld, Vec3};
@@ -234,8 +234,8 @@ fn main() {
                     let r = scene::world_drop_episode(opts);
                     let pts: Vec<String> = r.samples.iter().map(|p| format!("[{:e},{:e},{:e}]", p[0], p[1], p[2])).collect();
                     println!(
-                        "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"samples\": [{}]}}",
-                        r.wall_s, r.steps, r.coarse_steps, pts.join(",")
+                        "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"newton_iters\": {}, \"samples\": [{}]}}",
+                        r.wall_s, r.steps, r.coarse_steps, r.newton_iters, pts.join(",")
                     );
                 }
                 s if s.starts_with("pinch") => {
@@ -245,6 +245,21 @@ fn main() {
                         "{{\"normal_force_n\": {:e}, \"bolt_slip_mm\": {:e}, \"bolt_tilt_deg\": {:e}, \"max_pad_compression_mm\": {:e}, \"min_gap_m\": {:e}, \"min_tet_volume\": {:e}, \"wall_s\": {:e}}}",
                         r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume, r.wall_s
                     );
+                }
+                s if s.starts_with("seat:") => {
+                    // seat:bolt | seat:nut, optional :analytic (analytic rim field instead of the real fixture mesh).
+                    let mut it = s[5..].split(':');
+                    let seat = match it.next() {
+                        Some("bolt") => scene::FixtureSeat::BoltM16Bore,
+                        Some("nut") => scene::FixtureSeat::NutM24Pocket,
+                        other => panic!("seat:<bolt|nut>[:analytic], got {other:?}"),
+                    };
+                    let analytic = match it.next() {
+                        None => false,
+                        Some("analytic") => true,
+                        other => panic!("seat: unknown suffix {other:?}"),
+                    };
+                    print_seat(&scene::world_fixture_seat(seat, analytic, opts));
                 }
                 "push" => {
                     // Same stdin protocol and output columns as `mit_push`, plus newton iterations and steps.
@@ -273,7 +288,7 @@ fn main() {
                     // Same stdin line as the legacy `leaning_body` mode (table z = 0, wall x = 0; body frame at the
                     // centre of mass, j = second moments): px py pz r00..r22 mass jx jy jz mu_s mu_k dt duration_s
                     // settle_steps N x0 y0 z0 ... The World adapts its own steps; dt only sets the settle time.
-                    // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12)
+                    // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12) newton_iters
                     let stdin = io::stdin();
                     for line in stdin.lock().lines() {
                         let v = parse_line(&line.unwrap());
@@ -285,10 +300,47 @@ fn main() {
                         let r = scene::world_leaning_body(Vec3::new(v[0], v[1], v[2]), rot, v[12], [v[13], v[14], v[15]], v[16], v[17], settle_s, v[19], pts, opts);
                         let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                         let fmt = |q: &[f64; 12]| q.iter().map(|x| format!("{x:.10e}")).collect::<Vec<_>>().join(" ");
-                        println!("{wall_ms:.4} {:.8e} {} {}", r.2, fmt(&r.0), fmt(&r.1));
+                        println!("{wall_ms:.4} {:.8e} {} {} {}", r.2, fmt(&r.0), fmt(&r.1), r.3);
                     }
                 }
                 other => panic!("unknown world scene {other:?}"),
+            }
+        }
+        "legacy_seat" => {
+            // M16 bolt into the real fixture bore on the legacy fixed-kappa stepper (vanilla's contact model).
+            let d_hat = opts.take_f64("d_hat", 1.5e-3);
+            let kappa = opts.take_f64("kappa", 2.0e4);
+            let mu = opts.take_f64("mu", 0.45);
+            opts.finish(mode);
+            print_seat(&scene::legacy_fixture_seat_bolt(d_hat, kappa, mu));
+        }
+        "gripper_8dof" => {
+            // Vanilla's 8-DOF gripper (ported, per-frame part stop). Stdin line:
+            // g0 dt v_close v_open pad_compliance lag N cmd0..cmdN-1 stop0..stopN-1. Stdout: wall_ms openings.
+            opts.finish(mode);
+            for line in io::stdin().lock().lines() {
+                let v = parse_line(&line.expect("stdin read failed"));
+                let n = v[6] as usize;
+                assert_eq!(v.len(), 7 + 2 * n, "gripper_8dof: expected {n} commands and {n} stops");
+                let r = SimWorld::run_gripper_8dof(v[0], &v[7..7 + n], &v[7 + n..], v[1], v[2], v[3], v[4], v[5] as usize, prof);
+                let vals: Vec<String> = r.openings.iter().map(|o| format!("{o:.7}")).collect();
+                println!("{:.4} {}", r.wall_ms, vals.join(" "));
+            }
+        }
+        "gripper_drive" => {
+            // Identified drive, opening only, part always between the pads when width > 0. Stdin line:
+            // delay v_close v_open accel stroke squeeze substeps fps opening0 N cmd0..cmdN-1 width0..widthN-1.
+            // Stdout: wall_ms openings.
+            opts.finish(mode);
+            for line in io::stdin().lock().lines() {
+                let v = parse_line(&line.expect("stdin read failed"));
+                let n = v[9] as usize;
+                assert_eq!(v.len(), 10 + 2 * n, "gripper_drive: expected {n} commands and {n} widths");
+                let p = DriveParams { delay_s: v[0], v_close: v[1], v_open: v[2], accel: v[3], stroke_m: v[4], squeeze_m: v[5], force_n: 0.0 };
+                let t0 = Instant::now();
+                let open = drive_only_replay(&v[10..10 + n], &v[10 + n..], v[7], p, v[8], v[6] as usize);
+                let vals: Vec<String> = open.iter().map(|o| format!("{o:.7}")).collect();
+                println!("{:.4} {}", t0.elapsed().as_secs_f64() * 1e3, vals.join(" "));
             }
         }
         "linkage" => {
@@ -595,6 +647,13 @@ fn main() {
         }
         other => panic!("unknown mode: {other}"),
     }
+}
+
+fn print_seat(r: &scene::WorldSeatResult) {
+    println!(
+        "{{\"seat_depth_mm\": {:e}, \"floor_clearance_mm\": {:e}, \"lateral_mm\": {:e}, \"tilt_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"support_ratio\": {:e}, \"speed\": {:e}, \"wall_s\": {:e}, \"steps\": {}, \"newton_iters\": {}}}",
+        r.seat_depth_mm, r.floor_clearance_mm, r.lateral_mm, r.tilt_deg, r.rest_gap_max_m, r.min_gap_m, r.support_ratio, r.speed, r.wall_s, r.steps, r.newton_iters
+    );
 }
 
 /// Tilt of the body's local z axis from world z, degrees.

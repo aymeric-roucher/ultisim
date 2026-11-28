@@ -1282,6 +1282,101 @@ impl SimWorld {
         }
     }
 
+    /// Vanilla's 8-DOF articulated 2F-140 replay (main 3f1880f `run_gripper_8dof_with_profile`), ported
+    /// as an ablation comparison runner. Only change: the part stop is per frame (`stops[k]`, 0 = no part),
+    /// so it can take the same part information as the other gripper models; a constant stop is vanilla.
+    pub fn run_gripper_8dof(
+        g0: f64,
+        cmds: &[f64],
+        stops: &[f64],
+        dt: f64,
+        v_close: f64,
+        v_open: f64,
+        pad_compliance: f64,
+        lag_steps: usize,
+        prof: PrecisionProfile,
+    ) -> GripperReplayResult {
+        assert_eq!(cmds.len(), stops.len(), "one part stop per command");
+        let t0 = Instant::now();
+        let n_sub = (prof.substeps * 2).max(1);
+        let sub_dt = dt / (n_sub as f64);
+        let mut openings = Vec::with_capacity(cmds.len());
+        let q_init = 0.8 * (1.0 - g0);
+        let mut q = [q_init, 0.0, 0.0, -q_init, q_init, 0.0, 0.0, -q_init];
+        let mut qd = [0.0_f64; 8];
+        let mut lam = [0.0_f64; 5];
+        let rho = 5.0e4;
+        let inertia = [2.5e-3, 1.0e-3, 1.0e-3, 1.0e-3, 2.5e-3, 1.0e-3, 1.0e-3, 1.0e-3];
+        let kp_drive = 180.0;
+        let kv_close = kp_drive / v_close.max(0.1);
+        let kv_open = kp_drive / v_open.max(0.1);
+        let ipc_d_hat = 0.015;
+        let kappa_pad = 1.0 / pad_compliance.max(1e-4);
+        let eqs = [(0usize, 4usize, -1.0_f64), (1, 0, -1.0), (3, 2, 1.0), (5, 4, -1.0), (7, 6, 1.0)];
+        for k in 0..cmds.len() {
+            let cmd = cmds[k.saturating_sub(lag_steps)];
+            let part_stop = stops[k];
+            let target_open = if cmd < part_stop {
+                let squeeze = (part_stop - cmd).max(0.0);
+                let comp = squeeze * pad_compliance / (1.0 + pad_compliance);
+                let g_eq = (part_stop - comp).max(0.0);
+                let core = (part_stop - 0.04).max(0.0);
+                let mut x = g_eq.max(core + 1e-4);
+                let d = x - core;
+                if d < ipc_d_hat {
+                    let (_, db, _) = ipc_barrier(d, ipc_d_hat, kappa_pad * 1e-3);
+                    x = (x - 1e-4 * db).clamp(core + 1e-4, part_stop);
+                }
+                x
+            } else {
+                cmd
+            };
+            let q_target = 0.8 * (1.0 - target_open);
+            for _ in 0..n_sub {
+                let q_prev = q;
+                let closing = q_target > 0.5 * (q[0] + q[4]);
+                let kv = if closing { kv_close } else { kv_open };
+                let inv_dt2 = 1.0 / (sub_dt * sub_dt);
+                for _ in 0..prof.outer_ipc.max(1) {
+                    let mut h = [0.0_f64; 64];
+                    let mut rhs = [0.0_f64; 8];
+                    for i in 0..8 {
+                        let m_w = inertia[i] * inv_dt2;
+                        let q_tilde = q_prev[i] + sub_dt * qd[i];
+                        h[i * 8 + i] += m_w + 0.05 / sub_dt + 1e-4;
+                        rhs[i] -= m_w * (q[i] - q_tilde) + (0.05 / sub_dt) * (q[i] - q_prev[i]);
+                    }
+                    for &di in &[0usize, 4usize] {
+                        let damp = kv / sub_dt;
+                        h[di * 8 + di] += kp_drive + damp;
+                        rhs[di] -= kp_drive * (q[di] - q_target) + damp * (q[di] - q_prev[di]);
+                    }
+                    for (ci, &(ia, ib, sb)) in eqs.iter().enumerate() {
+                        let f = lam[ci] + rho * (q[ia] + sb * q[ib]);
+                        rhs[ia] -= f;
+                        rhs[ib] -= sb * f;
+                        h[ia * 8 + ia] += rho;
+                        h[ib * 8 + ib] += rho;
+                        h[ia * 8 + ib] += sb * rho;
+                        h[ib * 8 + ia] += sb * rho;
+                    }
+                    let dq = solve_dense_spd(&h, &rhs, 8);
+                    for i in 0..8 {
+                        q[i] += dq[i];
+                    }
+                    for (ci, &(ia, ib, sb)) in eqs.iter().enumerate() {
+                        lam[ci] += rho * (q[ia] + sb * q[ib]);
+                    }
+                }
+                for i in 0..8 {
+                    qd[i] = (q[i] - q_prev[i]) / sub_dt;
+                }
+            }
+            openings.push((1.0 - 0.5 * (q[0] + q[4]) / 0.8).clamp(0.0, 1.0));
+        }
+        GripperReplayResult { openings, wall_ms: t0.elapsed().as_secs_f64() * 1e3 }
+    }
+
     /// Replay a real Cartesian impedance-controlled insertion trajectory (`x_ref(t)` relative to
     /// slot center) against an exact analytic concave `ChamferedHole` using variational IPC + Stribeck friction.
     pub fn run_insertion_replay(
@@ -1534,6 +1629,7 @@ pub struct WorldDropResult {
     pub wall_s: f64,
     pub steps: usize,
     pub coarse_steps: usize,
+    pub newton_iters: usize,
 }
 
 fn plane(point: Vec3, normal: Vec3) -> Arc<dyn crate::world::Sdf> {
@@ -1711,6 +1807,7 @@ pub fn world_drop_episode(opts: SolverOptions) -> WorldDropResult {
         wall_s: t0.elapsed().as_secs_f64(),
         steps: w.stats.steps,
         coarse_steps: w.stats.coarse_body_steps,
+        newton_iters: w.stats.newton_iters,
     }
 }
 
@@ -2055,6 +2152,9 @@ pub struct WorldSeatResult {
     pub support_ratio: f64,
     pub speed: f64,
     pub wall_s: f64,
+    /// Solver work (World only; the legacy stepper reports its fixed 200 steps x 16 iterations).
+    pub steps: usize,
+    pub newton_iters: usize,
 }
 
 /// A real part dropped off-centre into a real fixture feature, the fixture as the real mesh field
@@ -2062,7 +2162,8 @@ pub struct WorldSeatResult {
 pub fn world_fixture_seat(seat: FixtureSeat, analytic: bool, opts: SolverOptions) -> WorldSeatResult {
     let mm = 1e-3;
     let top = 115.0 * mm;
-    let band = 1e-3;
+    // Mesh fields are exact only within `band` of the surface: keep it above d_hat (vanilla-size barriers).
+    let band = 1e-3_f64.max(1.5 * opts.d_hat);
     let (mesh, centre, floor, rot, axis_local, offset) = match seat {
         FixtureSeat::BoltM16Bore => (
             "bolt_m16x50.obj",
@@ -2124,6 +2225,53 @@ pub fn world_fixture_seat(seat: FixtureSeat, analytic: bool, opts: SolverOptions
         support_ratio: support_ratio(&w, mass * 9.81),
         speed: w.v[0].norm(),
         wall_s,
+        steps: w.stats.steps,
+        newton_iters: w.stats.newton_iters,
+    }
+}
+
+/// The M16x50 bolt dropped 1.5 mm off-centre into the real fixture bore on the legacy fixed-kappa
+/// AffineBody stepper (vanilla's contact model: `step_ipc`, 5 ms steps, 16 Newton iterations, 1 s).
+/// Same metrics as `world_fixture_seat` (axis at the top face vs the bore centre).
+pub fn legacy_fixture_seat_bolt(d_hat: f64, kappa: f64, mu: f64) -> WorldSeatResult {
+    use crate::mesh::{sample_surface, MeshSdf};
+    let fixture = rc_asset_mesh("fixture_body.stl");
+    let bolt = rc_asset_mesh("bolt_m16x50.obj");
+    let mp = bolt.mass_properties(PLA_DENSITY);
+    let bolt = bolt.transformed(1.0, Mat3::IDENTITY, -mp.com);
+    let samples = sample_surface(&bolt, 2e-3, 1e-3, 30.0);
+    let s = mp.second_moment_com;
+    let rot = Mat3::rot_y(-std::f64::consts::FRAC_PI_2); // body +x (head) to world +z
+    let (bore, offset, top, floor) = ([7.2e-3, 3.5e-3], 1.5e-3, 0.115, 0.060);
+    // Lowest point of the bolt (shank end, body x = -30 mm before the COM shift) 3 mm above the top face.
+    let z0 = top + 0.003 + (0.030 + mp.com.0[0]);
+    let geoms = [ContactGeometry::Mesh(Arc::new(MeshSdf::new(fixture, 1e-3, 1e-3_f64.max(d_hat)).expect("fixture field")))];
+    let mut body = AffineBody::new(Vec3::new(bore[0] + offset, bore[1], z0), rot, mp.mass, [s.0[0][0], s.0[1][1], s.0[2][2]], mp.volume, 1.0e9, samples);
+    let ipc = IpcParams { d_hat, kappa };
+    let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v: 1e-4 };
+    let t0 = Instant::now();
+    let mut min_gap = f64::INFINITY;
+    for _ in 0..200 {
+        min_gap = min_gap.min(body.step_ipc(&geoms, ipc, friction, Vec3::new(0.0, 0.0, -9.81), 0.005, 16));
+    }
+    let wall_s = t0.elapsed().as_secs_f64();
+    let rest_gap = body.min_clearance(&body.q, &geoms);
+    let p = AffineBody::pos(&body.q);
+    let axis = AffineBody::mat_a(&body.q).col(0).normalized();
+    let at_top = p + axis * ((top - p.0[2]) / axis.0[2]);
+    let shank_end_z = (p + axis * (-(0.030 + mp.com.0[0]))).0[2];
+    WorldSeatResult {
+        seat_depth_mm: (top - shank_end_z) * 1e3,
+        floor_clearance_mm: (shank_end_z - floor) * 1e3,
+        lateral_mm: ((at_top.0[0] - bore[0]).powi(2) + (at_top.0[1] - bore[1]).powi(2)).sqrt() * 1e3,
+        tilt_deg: axis.0[2].clamp(-1.0, 1.0).acos().to_degrees(),
+        rest_gap_max_m: rest_gap,
+        min_gap_m: min_gap,
+        support_ratio: f64::NAN,
+        speed: (body.q_dot[0].powi(2) + body.q_dot[1].powi(2) + body.q_dot[2].powi(2)).sqrt(),
+        wall_s,
+        steps: 200,
+        newton_iters: 200 * 16,
     }
 }
 
@@ -2198,7 +2346,7 @@ pub fn world_leaning_body(
     duration_s: f64,
     pts: Vec<Vec3>,
     opts: SolverOptions,
-) -> ([f64; 12], [f64; 12], f64) {
+) -> ([f64; 12], [f64; 12], f64, usize) {
     let friction = FrictionParams { mu_static: mu_s, mu_kinetic: mu_k, v_stribeck: 0.01, eps_v: 1.0e-6 };
     let radius = pts.iter().map(|p| p.norm()).fold(0.0, f64::max) * 1.0001;
     let inertia = [j[1] + j[2], j[0] + j[2], j[0] + j[1]];
@@ -2210,5 +2358,5 @@ pub fn world_leaning_body(
     w.advance_to(settle_s);
     let q_settled = w.body_pose_q(0);
     w.advance_to(settle_s + duration_s);
-    (q_settled, w.body_pose_q(0), w.stats.min_gap)
+    (q_settled, w.body_pose_q(0), w.stats.min_gap, w.stats.newton_iters)
 }
