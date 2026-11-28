@@ -13,7 +13,7 @@ state, lagged normal force and slip speed differentiated). Steps:
      with the fast production config on the training and the 191 held-out pushes.
 
 Usage:
-  env -u PYTHONPATH .venv/bin/python benchmarks/push_gradient_fit.py --ultibench PATH_TO_ultibench.py
+  env -u PYTHONPATH .venv/bin/python benchmarks/push_gradient_fit.py
 Writes benchmarks/results_push_gradient_fit.json.
 """
 from __future__ import annotations
@@ -29,7 +29,8 @@ from pathlib import Path
 
 import numpy as np
 
-from solver_ablation import BIN, N_PROC, hardware, load_ultibench, run_push
+from solver_ablation import BIN, N_PROC, hardware, run_push
+from ultibench_v3 import load_mit_push_unsubsampled, wrap_angle
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "benchmarks" / "results_push_gradient_fit.json"
@@ -41,13 +42,13 @@ KAPPA = 5.0e4
 GRID_FIT = (0.45, 0.25)
 
 
-def d_norm(ub, tr: dict) -> float:
+def d_norm(tr: dict) -> float:
     init, gt = tr["obj_init"], tr["obj_final"]
-    d_real = math.hypot(math.hypot(gt[0] - init[0], gt[1] - init[1]), 0.045 * abs(ub.wrap_angle(float(gt[2] - init[2]))))
+    d_real = math.hypot(math.hypot(gt[0] - init[0], gt[1] - init[1]), 0.045 * abs(wrap_angle(float(gt[2] - init[2]))))
     return max(d_real, 0.005)
 
 
-def run_grad(ub, trials: list[dict], mu: tuple[float, float], mode: str = "differentiated") -> np.ndarray:
+def run_grad(trials: list[dict], mu: tuple[float, float], mode: str = "differentiated") -> np.ndarray:
     """Rows: e, de/dmu_table, de/dmu_pusher, x, y, th, newton, steps, wall_ms."""
     lines = []
     for tr in trials:
@@ -55,7 +56,7 @@ def run_grad(ub, trials: list[dict], mu: tuple[float, float], mode: str = "diffe
         gx, gy, gth = tr["obj_final"]
         flat = " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in tr["tip_xy"])
         lines.append(f"{ox:.8f} {oy:.8f} {oth:.8f} {tr['dt']:.8f} {mu[0]:.10f} {mu[1]:.10f} {KAPPA} {gx:.8f} {gy:.8f} {gth:.8f} "
-                     f"{d_norm(ub, tr):.10f} {len(tr['tip_xy'])} {flat}")
+                     f"{d_norm(tr):.10f} {len(tr['tip_xy'])} {flat}")
     chunks = [lines[i::N_PROC] for i in range(N_PROC)]
     env = {**os.environ, "LAG_MODE": mode}
 
@@ -75,12 +76,10 @@ def run_grad(ub, trials: list[dict], mu: tuple[float, float], mode: str = "diffe
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ultibench", type=Path, required=True, help="path to UltiBench (benchmarks/ultibench.py on main)")
     ap.add_argument("--iters", type=int, default=12)
     args = ap.parse_args()
-    ub = load_ultibench(args.ultibench)
     hw_start = hardware(N_PROC)
-    train, test = ub.load_mit_push_unsubsampled()
+    train, test = load_mit_push_unsubsampled()
     assert all("rep=0000" in t["name"] for t in train) and not any("rep=0000" in t["name"] for t in test)
     print(f"MIT Push: {len(train)} train, {len(test)} held-out", flush=True)
 
@@ -90,7 +89,7 @@ def main() -> None:
     probe = [train[0], train[7], train[14]]
     for mode in ("frozen", "differentiated"):
         t0 = time.time()
-        g = run_grad(ub, probe, mu0, mode)
+        g = run_grad(probe, mu0, mode)
         t_adj = time.time() - t0
         for k, name in enumerate(("mu_table", "mu_pusher")):
             d = 1e-3 * mu0[k]
@@ -98,7 +97,7 @@ def main() -> None:
             mm = list(mu0)
             mp[k] += d
             mm[k] -= d
-            fd = (run_grad(ub, probe, tuple(mp), mode)[:, 0] - run_grad(ub, probe, tuple(mm), mode)[:, 0]) / (2 * d)
+            fd = (run_grad(probe, tuple(mp), mode)[:, 0] - run_grad(probe, tuple(mm), mode)[:, 0]) / (2 * d)
             for i, tr in enumerate(probe):
                 rel = abs(g[i, 1 + k] - fd[i]) / max(abs(fd[i]), 1e-12)
                 check.append({"trial": tr["name"], "mode": mode, "param": name, "adjoint": g[i, 1 + k], "fd": fd[i], "rel_err": rel})
@@ -107,7 +106,7 @@ def main() -> None:
 
     # 2. Gradient descent in u = log(mu) on the mean training error.
     def loss_grad(mu: tuple[float, float]) -> tuple[float, np.ndarray, np.ndarray]:
-        r = run_grad(ub, train, mu)
+        r = run_grad(train, mu)
         return float(r[:, 0].mean()), r[:, 1:3].mean(axis=0) * np.array(mu), r
 
     start = (0.2, 0.4)
@@ -140,8 +139,8 @@ def main() -> None:
     # 3. Fast production config on train and held-out, gradient fit against grid fit.
     evals = {}
     for name, mu in (("gradient", mu_fit), ("grid", GRID_FIT)):
-        tr_res = run_push(ub, train, mu, ["base=fast"])
-        te_res = run_push(ub, test, mu, ["base=fast"])
+        tr_res = run_push(train, mu, ["base=fast"])
+        te_res = run_push(test, mu, ["base=fast"])
         evals[name] = {"mu_table_pusher": list(mu),
                        "train_similarity_pct": float(np.mean([p["sim"] for p in tr_res])),
                        "heldout_similarity_pct": float(np.mean([p["sim"] for p in te_res])),
