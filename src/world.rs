@@ -310,6 +310,77 @@ impl SolverOptions {
     }
 }
 
+impl SolverOptions {
+    /// Parse `key=value` overrides on top of a base ("base=fast" or "base=reference", default fast).
+    /// Keys: d_hat, dt_max, dt_min, adaptive_dt (0/1), err_tol, newton_tol_v, max_newton,
+    /// linear (dense|pcg), pcg_tol, pcg_max_iters, precond (jacobi3|body_block),
+    /// friction_passes, multi_fidelity (margin in m, 0 = off). Unknown keys panic.
+    pub fn from_kv<S: AsRef<str>>(args: &[S]) -> Self {
+        let mut o = Self::fast();
+        let kv: Vec<(String, String)> = args
+            .iter()
+            .map(|a| {
+                let a = a.as_ref();
+                let (k, v) = a.split_once('=').unwrap_or_else(|| panic!("option {a:?} is not key=value"));
+                (k.to_string(), v.to_string())
+            })
+            .collect();
+        for (k, v) in &kv {
+            if k == "base" {
+                o = match v.as_str() {
+                    "fast" => Self::fast(),
+                    "reference" => Self::reference(),
+                    other => panic!("unknown base {other:?}"),
+                };
+            }
+        }
+        let f = |v: &str| -> f64 { v.parse::<f64>().unwrap_or_else(|_| panic!("bad number {v:?}")) };
+        for (k, v) in &kv {
+            let (pcg_tol, pcg_max, pre) = match o.linear {
+                LinearSolver::Pcg { rel_tol, max_iters, precond } => (rel_tol, max_iters, precond),
+                LinearSolver::Dense => (1e-4, 200, Precond::BodyBlock),
+            };
+            match k.as_str() {
+                "base" => {}
+                "d_hat" => o.d_hat = f(v),
+                "dt_max" => o.dt_max = f(v),
+                "dt_min" => o.dt_min = f(v),
+                "adaptive_dt" => o.adaptive_dt = f(v) != 0.0,
+                "err_tol" => o.err_tol = f(v),
+                "newton_tol_v" => o.newton_tol_v = f(v),
+                "max_newton" => o.max_newton = f(v) as usize,
+                "friction_passes" => o.friction_passes = f(v) as usize,
+                "multi_fidelity" => o.multi_fidelity = if f(v) > 0.0 { Some(f(v)) } else { None },
+                "linear" => {
+                    o.linear = match v.as_str() {
+                        "dense" => LinearSolver::Dense,
+                        "pcg" => LinearSolver::Pcg { rel_tol: pcg_tol, max_iters: pcg_max, precond: pre },
+                        other => panic!("unknown linear solver {other:?}"),
+                    }
+                }
+                "pcg_tol" | "pcg_max_iters" | "precond" => {
+                    let LinearSolver::Pcg { rel_tol, max_iters, precond } = &mut o.linear else {
+                        panic!("{k} requires linear=pcg (pass linear=pcg first)");
+                    };
+                    match k.as_str() {
+                        "pcg_tol" => *rel_tol = f(v),
+                        "pcg_max_iters" => *max_iters = f(v) as usize,
+                        _ => {
+                            *precond = match v.as_str() {
+                                "jacobi3" => Precond::Jacobi3,
+                                "body_block" => Precond::BodyBlock,
+                                other => panic!("unknown preconditioner {other:?}"),
+                            }
+                        }
+                    }
+                }
+                other => panic!("unknown solver option {other:?}"),
+            }
+        }
+        o
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Stats {
     pub steps: usize,
@@ -609,8 +680,14 @@ impl World {
         self.fine = vec![true; self.bodies.len()];
     }
 
+    /// Gap below which kappa is doubled: keeps resting gaps in [0.01 d_hat, d_hat] so the
+    /// conservative line search keeps room for tangential motion along curved surfaces.
+    fn d_close(&self) -> f64 {
+        1e-2 * self.opts.d_hat
+    }
+
     fn kappa_max(&self) -> f64 {
-        1.0e4 * self.kappa_min
+        1.0e6 * self.kappa_min
     }
 
     fn n_blocks(&self) -> usize {
@@ -977,8 +1054,10 @@ impl World {
 
     /// Conservative advancement along x + t p for t in [0, 1]: largest t keeping every pair at
     /// distance >= 0.1 * its starting distance, using a Lipschitz bound on the relative motion.
-    fn ccd_alpha(&self, x: &[Vec3], p: &[Vec3], kp: &[Pose]) -> f64 {
+    /// Also returns whether the limiting pair was outside the barrier zone (a newly approaching contact).
+    fn ccd_alpha(&self, x: &[Vec3], p: &[Vec3], kp: &[Pose]) -> (f64, bool) {
         let mut alpha = 1.0_f64;
+        let mut limiter_inactive = false;
         let mut xt = x.to_vec();
         for &(pi, s) in self.pairs.iter() {
             let pt = self.points[pi];
@@ -1019,14 +1098,17 @@ impl World {
                     break;
                 }
             }
-            alpha = alpha.min(t);
+            if t < alpha {
+                alpha = t;
+                limiter_inactive = d0 >= self.opts.d_hat;
+            }
         }
-        alpha
+        (alpha, limiter_inactive)
     }
 
     /// Newton solve of the incremental potential at fixed kinematic poses and friction terms.
     fn newton(&mut self, ctx: &StepCtx, x: &mut Vec<Vec3>, ccd_limited: &mut bool) -> Result<(), StepError> {
-        let d_close = 1e-3 * self.opts.d_hat;
+        let d_close = self.d_close();
         let mut prev_min_d = f64::INFINITY;
         for it in 0..self.opts.max_newton {
             if !self.kappa_balanced {
@@ -1044,15 +1126,16 @@ impl World {
             self.stats.newton_iters += 1;
             let dir_deriv: f64 = g.iter().zip(&p).map(|(a, b)| a.dot(*b)).sum();
             let res_v = self.scaled_inf_norm(&p, &ctx.free) / ctx.h;
-            if std::env::var("ULTI_DEBUG").is_ok() { eprintln!("t {} h {} it {it} res_v {res_v:e} e0 {e0:e} dd {dir_deriv:e}", self.time, ctx.h); }
             if res_v < self.opts.newton_tol_v {
                 return Ok(());
             }
             if dir_deriv >= 0.0 {
                 return Err(StepError::NonDescent { dir_deriv });
             }
-            let a_ccd = self.ccd_alpha(x, &p, &ctx.kin_pose);
-            if it == 0 && a_ccd < 0.5 {
+            let (a_ccd, new_contact) = self.ccd_alpha(x, &p, &ctx.kin_pose);
+            // A contact not yet in the barrier zone cut the first Newton step below half: the
+            // approach (impact) is too fast for h, so the next step is shortened.
+            if it == 0 && a_ccd < 0.5 && new_contact {
                 *ccd_limited = true;
             }
             let mut alpha = a_ccd;
@@ -1097,17 +1180,44 @@ impl World {
         })
     }
 
-    fn friction_terms(&self, x_normal: &[Vec3], kp_normal: &[Pose], x_start: &[Vec3], kp_start: &[Pose]) -> Vec<FricTerm> {
+    /// Lagged friction terms: normal force, normal and Stribeck coefficient are evaluated at
+    /// (x_normal, kp_normal); the slip speed for the Stribeck curve is the relative tangential
+    /// displacement between (x_vel_ref, kp_vel_ref) and (x_normal, kp_normal) over h. Lagging mu
+    /// keeps the friction gradient consistent with its energy inside the Newton solve.
+    #[allow(clippy::too_many_arguments)]
+    fn friction_terms(
+        &self,
+        x_normal: &[Vec3],
+        kp_normal: &[Pose],
+        x_start: &[Vec3],
+        kp_start: &[Pose],
+        x_vel_ref: &[Vec3],
+        kp_vel_ref: &[Pose],
+        h: f64,
+    ) -> Vec<FricTerm> {
         let mut out = Vec::new();
         for (idx, &(pi, s)) in self.pairs.iter().enumerate() {
             let params = self.shape_friction(s);
             if params.mu_static == 0.0 && params.mu_kinetic == 0.0 {
                 continue;
             }
-            let (d, gw, _) = self.pair_eval(pi, s, x_normal, kp_normal);
+            let (d, gw, local) = self.pair_eval(pi, s, x_normal, kp_normal);
             if d <= 0.0 || d >= self.opts.d_hat {
                 continue;
             }
+            let n = gw.normalized();
+            let rel_now = self.point_world(self.points[pi], x_normal, kp_normal)
+                - self.shape_point_world(s, local, x_normal, kp_normal);
+            let rel_ref = self.point_world(self.points[pi], x_vel_ref, kp_vel_ref)
+                - self.shape_point_world(s, local, x_vel_ref, kp_vel_ref);
+            let du = rel_now - rel_ref;
+            let slip_speed = (du - n * du.dot(n)).norm() / h;
+            let mu = params.mu_at_speed(slip_speed);
+            let params = FrictionParams {
+                mu_static: mu,
+                mu_kinetic: mu,
+                ..params
+            };
             let (_, db, _) = ipc_barrier(d, self.opts.d_hat, self.kappa);
             let lambda = -db * gw.norm();
             if lambda <= 0.0 {
@@ -1123,7 +1233,7 @@ impl World {
             out.push(FricTerm {
                 pair: idx,
                 lambda,
-                n: gw.normalized(),
+                n,
                 anchor,
                 params,
             });
@@ -1208,6 +1318,7 @@ impl World {
 
     /// Attempt one step of size h. On success the world is advanced and the local error
     /// estimate (m) and whether continuous collision limited the step are returned.
+    /// Returns (local error estimate in m, continuous collision limited the step).
     fn try_step(&mut self, h: f64) -> Result<(f64, bool), StepError> {
         let nk = self.kinematics.len();
         let kp0: Vec<Pose> = (0..nk).map(|k| self.kin_pose(k, self.time)).collect();
@@ -1260,7 +1371,8 @@ impl World {
         let mut ccd_limited = false;
         let mut fric_used: Vec<FricTerm> = Vec::new();
         if any_free {
-            let fric = self.friction_terms(&self.x, &kp0, &self.x, &kp0);
+            let x_back: Vec<Vec3> = (0..nb).map(|i| self.x[i] - self.v[i] * h).collect();
+            let fric = self.friction_terms(&self.x, &kp0, &self.x, &kp0, &x_back, &kp0, h);
             let mut ctx = StepCtx {
                 h,
                 x_tilde,
@@ -1287,7 +1399,7 @@ impl World {
                 return Err(StepError::KinematicBlocked { reached: s });
             }
             for _pass in 1..self.opts.friction_passes {
-                ctx.fric = self.friction_terms(&x, &kp1, &self.x, &kp0);
+                ctx.fric = self.friction_terms(&x, &kp1, &self.x, &kp0, &self.x, &kp0, h);
                 self.newton(&ctx, &mut x, &mut ccd_limited)?;
             }
             fric_used = ctx.fric;
@@ -1365,6 +1477,14 @@ impl World {
         }
         self.fine = fine;
         self.stats.steps += 1;
+        let min_d = self
+            .pairs
+            .iter()
+            .map(|&(pi, s)| self.pair_distance(pi, s, &self.x, &kp1))
+            .fold(f64::INFINITY, f64::min);
+        if min_d < self.d_close() {
+            self.kappa = (2.0 * self.kappa).min(self.kappa_max());
+        }
         Ok((err, ccd_limited))
     }
 

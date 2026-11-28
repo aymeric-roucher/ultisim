@@ -285,6 +285,12 @@ pub fn project_sym_psd<const N: usize>(a: &[[f64; N]; N], min_eig: f64) -> [[f64
             d[i][j] = 0.5 * (a[i][j] + a[j][i]);
         }
     }
+    let mut scale = 0.0_f64;
+    for i in 0..N {
+        for j in 0..N {
+            scale = scale.max(d[i][j].abs());
+        }
+    }
     for _ in 0..12 {
         let mut max_off = 0.0_f64;
         for p in 0..N {
@@ -326,7 +332,8 @@ pub fn project_sym_psd<const N: usize>(a: &[[f64; N]; N], min_eig: f64) -> [[f64
                 }
             }
         }
-        if max_off < 1e-12 {
+        // Converged when off-diagonals are at round-off relative to the matrix scale.
+        if max_off <= 1e-14 * scale {
             break;
         }
     }
