@@ -174,41 +174,6 @@ fn main() {
                 );
             }
         }
-        "leaning_sweep" => {
-            opts.finish(mode);
-            // Sweeps 12 leaning angles past tip-over (60 s idle, 1200 steps at 20 Hz)
-            for &lean in &[
-                2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0,
-            ] {
-                let t0 = Instant::now();
-                let res = SimWorld::run_leaning_bolt_with_profile(lean, 60.0, 0.05, prof);
-                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
-                println!(
-                    "{:.1} {:.4} {:.6} {:.4}",
-                    lean,
-                    wall_ms,
-                    res.drift_deg,
-                    res.min_clearance_m * 1e3
-                );
-            }
-        }
-        "pinch_sweep" => {
-            opts.finish(mode);
-            // Sweeps 10 asymmetric fingertip edge pinch loads (5..50 N)
-            for &force in &[5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0] {
-                let t0 = Instant::now();
-                let res = SimWorld::run_parallel_pad_pinch_with_profile(force, prof);
-                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
-                println!(
-                    "{:.1} {:.4} {:.6} {:.4} {:.4}",
-                    force,
-                    wall_ms,
-                    res.pad_tilt_deg,
-                    res.max_pad_compression_mm,
-                    res.lateral_bulge_mm
-                );
-            }
-        }
         "gripper_replay" => {
             opts.finish(mode);
             // Stdin line: g0 dt v_close v_open part_stop pad_compliance lag_steps N cmd0 cmd1 ...
