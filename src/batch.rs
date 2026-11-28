@@ -4,14 +4,16 @@
 //! (q, q_dot, friction anchors) lives either in structure-of-arrays storage (`Layout::Soa`: one
 //! contiguous array per field, static data such as sample points shared once) or as one full
 //! `AffineBody` per environment (`Layout::Aos`, the unoptimised reference). Steps are spread over
-//! `threads` OS threads in contiguous chunks. Every switch is a pure scheduling / memory-layout
+//! `threads` threads in contiguous chunks, either on a persistent `Pool` (`pool: true`, workers kept alive
+//! between steps) or on scoped threads spawned per dispatch (`pool: false`). Every switch is a pure scheduling / memory-layout
 //! choice, so results must be bitwise identical to stepping each environment alone (tested below);
 //! `max_newton` is the one switch that trades accuracy for speed.
 //!
 //! The monolithic world of the solver track can plug in later by providing the same three
 //! operations on its own state type: step one environment, snapshot, restore.
 
-use std::sync::Mutex;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
 use crate::abd::AffineBody;
@@ -32,6 +34,8 @@ pub struct BatchConfig {
     /// 0: one contiguous chunk per thread (static). c > 0: chunks of c environments pulled from a
     /// shared queue (dynamic, balances the M4's mixed performance / efficiency cores).
     pub chunk: usize,
+    /// Keep the worker threads alive between dispatches (true) or spawn them per dispatch (false).
+    pub pool: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -79,6 +83,7 @@ pub struct AbdBatch {
     pub clearance: Vec<f64>,
     n_slots: usize,
     storage: Storage,
+    pool: Option<Pool>,
 }
 
 /// splitmix64 mapped to [-1, 1).
@@ -250,7 +255,8 @@ impl AbdBatch {
             },
             Layout::Aos => Storage::Aos(seeds.iter().map(|&s| scene.body(s)).collect()),
         };
-        Self { scene, cfg, seeds, clearance: vec![f64::INFINITY; n], n_slots, storage }
+        let pool = cfg.pool.then(|| Pool::new(cfg.threads));
+        Self { scene, cfg, seeds, clearance: vec![f64::INFINITY; n], n_slots, storage, pool }
     }
 
     pub fn len(&self) -> usize {
@@ -292,7 +298,7 @@ impl AbdBatch {
                         }
                     }
                 };
-                dispatch(jobs, threads, run);
+                dispatch_jobs(self.pool.as_ref(), jobs, threads, run);
             }
             Storage::Soa { q, q_dot, anchors } => {
                 let (mut qr, mut qdr, mut ar): (&mut [[f64; 12]], &mut [[f64; 12]], &mut [Option<Vec3>]) =
@@ -325,7 +331,7 @@ impl AbdBatch {
                         an[i * n_slots..(i + 1) * n_slots].copy_from_slice(&b.anchors);
                     }
                 };
-                dispatch(jobs, threads, run);
+                dispatch_jobs(self.pool.as_ref(), jobs, threads, run);
             }
         }
     }
@@ -407,30 +413,146 @@ impl AbdBatch {
     }
 }
 
-/// Run `jobs` on `threads` scoped workers that pull from one shared queue.
-fn dispatch<J: Send, F: Fn(J) + Sync>(jobs: Vec<J>, threads: usize, run: F) {
+/// Run `jobs` on `threads` workers that pull from one shared queue: the pool's persistent workers
+/// plus the caller when `pool` is given, otherwise scoped threads spawned for this call.
+pub fn dispatch_jobs<J: Send, F: Fn(J) + Sync>(pool: Option<&Pool>, jobs: Vec<J>, threads: usize, run: F) {
     let workers = threads.min(jobs.len());
     if workers <= 1 {
         jobs.into_iter().for_each(&run);
         return;
     }
     let queue = Mutex::new(jobs);
+    let drain = || loop {
+        let job = queue.lock().expect("batch queue poisoned").pop();
+        match job {
+            Some(j) => run(j),
+            None => break,
+        }
+    };
+    if let Some(p) = pool {
+        p.run(&drain);
+        return;
+    }
     thread::scope(|s| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                s.spawn(|| loop {
-                    let job = queue.lock().expect("batch queue poisoned").pop();
-                    match job {
-                        Some(j) => run(j),
-                        None => break,
-                    }
-                })
-            })
-            .collect();
+        let handles: Vec<_> = (0..workers).map(|_| s.spawn(drain)).collect();
         for h in handles {
             h.join().expect("batch worker panicked");
         }
     });
+}
+
+/// A borrowed job with its lifetime erased; `Pool::run` does not return before every worker is done
+/// with it, so the borrow outlives every use.
+#[derive(Clone, Copy)]
+struct Job(*const (dyn Fn() + Sync + 'static));
+// SAFETY: the pointee is Sync and is only called while `Pool::run` keeps it alive.
+unsafe impl Send for Job {}
+
+const POOL_THREAD: &str = "ultisim-pool";
+
+struct PoolState {
+    epoch: u64,
+    job: Option<Job>,
+    running: usize,
+    panicked: bool,
+    quit: bool,
+}
+
+struct PoolShared {
+    state: Mutex<PoolState>,
+    start: Condvar,
+    done: Condvar,
+}
+
+/// Persistent worker threads: `run(f)` calls `f` once on each of `threads - 1` workers and on the
+/// caller, and returns when all calls have returned.
+pub struct Pool {
+    shared: Arc<PoolShared>,
+    workers: Vec<thread::JoinHandle<()>>,
+}
+
+impl Pool {
+    pub fn new(threads: usize) -> Self {
+        assert!(threads >= 1, "threads must be >= 1");
+        let shared = Arc::new(PoolShared {
+            state: Mutex::new(PoolState { epoch: 0, job: None, running: 0, panicked: false, quit: false }),
+            start: Condvar::new(),
+            done: Condvar::new(),
+        });
+        let workers = (1..threads)
+            .map(|_| {
+                let sh = Arc::clone(&shared);
+                thread::Builder::new().name(POOL_THREAD.into()).spawn(move || {
+                    let mut seen = 0;
+                    loop {
+                        let job = {
+                            let mut st = sh.state.lock().expect("pool state poisoned");
+                            while st.epoch == seen && !st.quit {
+                                st = sh.start.wait(st).expect("pool state poisoned");
+                            }
+                            if st.quit {
+                                return;
+                            }
+                            seen = st.epoch;
+                            st.job.expect("pool woke without a job")
+                        };
+                        // SAFETY: `run` keeps the job alive until `running` reaches 0 below.
+                        let ok = panic::catch_unwind(AssertUnwindSafe(|| unsafe { (*job.0)() })).is_ok();
+                        let mut st = sh.state.lock().expect("pool state poisoned");
+                        st.panicked |= !ok;
+                        st.running -= 1;
+                        if st.running == 0 {
+                            sh.done.notify_one();
+                        }
+                    }
+                })
+                .expect("could not spawn pool worker")
+            })
+            .collect();
+        Self { shared, workers }
+    }
+
+    pub fn threads(&self) -> usize {
+        self.workers.len() + 1
+    }
+
+    pub fn run(&self, f: &(dyn Fn() + Sync)) {
+        if self.workers.is_empty() {
+            f();
+            return;
+        }
+        // SAFETY: lifetime erasure only; this function waits for every worker before returning.
+        let job = Job(unsafe { std::mem::transmute::<*const (dyn Fn() + Sync + '_), *const (dyn Fn() + Sync + 'static)>(f) });
+        {
+            let mut st = self.shared.state.lock().expect("pool state poisoned");
+            st.job = Some(job);
+            st.running = self.workers.len();
+            st.epoch += 1;
+        }
+        self.shared.start.notify_all();
+        let mine = panic::catch_unwind(AssertUnwindSafe(f));
+        let mut st = self.shared.state.lock().expect("pool state poisoned");
+        while st.running > 0 {
+            st = self.shared.done.wait(st).expect("pool state poisoned");
+        }
+        st.job = None;
+        let worker_panicked = std::mem::replace(&mut st.panicked, false);
+        drop(st);
+        if let Err(e) = mine {
+            panic::resume_unwind(e);
+        }
+        assert!(!worker_panicked, "batch worker panicked");
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.shared.state.lock().expect("pool state poisoned").quit = true;
+        self.shared.start.notify_all();
+        for h in self.workers.drain(..) {
+            h.join().expect("pool worker panicked outside a job");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -461,21 +583,21 @@ mod tests {
         ];
         for kind in kinds {
             for layout in [Layout::Soa, Layout::Aos] {
-                for (threads, chunk) in [(1, 0), (3, 0), (3, 2)] {
-                    let cfg = BatchConfig { threads, layout, max_newton: 10, chunk };
+                for (threads, chunk, pool) in [(1, 0, false), (3, 0, false), (3, 2, false), (3, 2, true)] {
+                    let cfg = BatchConfig { threads, layout, max_newton: 10, chunk, pool };
                     let mut batch = AbdBatch::new(AbdScene::new(kind), 7, cfg, 11);
                     for _ in 0..20 {
                         batch.step();
                     }
                     let want = reference(&batch.scene, &batch.seeds, 20, 10);
                     for i in 0..batch.len() {
-                        assert_eq!(batch.q(i), want[i], "{kind:?} {layout:?} threads={threads} chunk={chunk} env {i}");
+                        assert_eq!(batch.q(i), want[i], "{kind:?} {layout:?} threads={threads} chunk={chunk} pool={pool} env {i}");
                     }
                 }
             }
         }
 
-        let cfg = BatchConfig { threads: 2, layout: Layout::Soa, max_newton: 16, chunk: 0 };
+        let cfg = BatchConfig { threads: 2, layout: Layout::Soa, max_newton: 16, chunk: 0, pool: true };
         let mut batch = AbdBatch::new(AbdScene::new(SceneKind::ChamferHole { jitter_m: 0.0 }), 3, cfg, 0);
         batch.step_n(80);
         let p = batch.q(2);
@@ -490,7 +612,7 @@ mod tests {
     #[test]
     fn snapshot_restore_copy_reset_are_exact() {
         for layout in [Layout::Soa, Layout::Aos] {
-            let cfg = BatchConfig { threads: 2, layout, max_newton: 10, chunk: 1 };
+            let cfg = BatchConfig { threads: 2, layout, max_newton: 10, chunk: 1, pool: true };
             let kind = SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 };
             let mut batch = AbdBatch::new(AbdScene::new(kind), 4, cfg, 5);
             batch.step_n(10);
@@ -507,5 +629,45 @@ mod tests {
             assert_eq!(batch.q(0), batch.scene.initial_q(99));
             assert_eq!(batch.snapshot(0).q_dot, [0.0; 12]);
         }
+    }
+
+    /// The pool keeps its threads: 30 dispatches run on the same `threads` OS threads (caller included),
+    /// every dispatch uses all of them, and a worker panic reaches the caller. Spawning per dispatch
+    /// creates new threads every time.
+    #[test]
+    fn pool_reuses_its_threads_and_raises_worker_panics() {
+        use std::collections::HashSet;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let threads = 3;
+        let pool = Pool::new(threads);
+        for (p, want_reuse) in [(Some(&pool), true), (None, false)] {
+            let ids = Mutex::new(HashSet::new());
+            for _ in 0..30 {
+                let calls = AtomicUsize::new(0);
+                let jobs: Vec<usize> = (0..threads).collect();
+                dispatch_jobs(p, jobs, threads, |_| {
+                    ids.lock().unwrap().insert(thread::current().id());
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    // hold the job long enough that every worker takes one
+                    thread::sleep(std::time::Duration::from_millis(2));
+                });
+                assert_eq!(calls.into_inner(), threads);
+            }
+            let n = ids.into_inner().unwrap().len();
+            assert_eq!(n <= threads, want_reuse, "pool={}: {n} distinct threads over 30 dispatches", p.is_some());
+        }
+        let hit = panic::catch_unwind(AssertUnwindSafe(|| {
+            pool.run(&|| {
+                if thread::current().name() == Some(POOL_THREAD) {
+                    panic!("worker failure");
+                }
+            })
+        }));
+        assert!(hit.is_err(), "worker panic was swallowed");
+        let ran = AtomicUsize::new(0);
+        pool.run(&|| {
+            ran.fetch_add(1, Ordering::SeqCst);
+        });
+        assert_eq!(ran.into_inner(), threads, "pool unusable after a worker panic");
     }
 }
