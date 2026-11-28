@@ -67,6 +67,28 @@ cargo build --release --bin ultisim_bench
 - **Reality Check real UR12e telemetry** (https://huggingface.co/datasets/w3joe/reality-check-dataset): real UR12e + Robotiq 2F-140 episodes.
 - **Unavailable / offline sources checked:** Lab-CORO TactileDataset WD MyCloud NAS (https://github.com/Lab-CORO/TactileDataset) currently reports `"cloudConnected": false`; NVIDIA BioTac Google Site and IBM Box link are dead.
 
+## Throughput for data generation (`src/batch.rs`, `render/`, `benchmarks/results_throughput.json`)
+
+Measured on the Apple M4 (4 performance + 6 efficiency cores), shared with other jobs during the run, so expect
+load noise of roughly 10-20%. Reproduce with `benchmarks/run_throughput.py` (it lists the build commands).
+
+- **Batched physics** (`AbdBatch`): N independent AffineBody + contact environments, SoA or AoS state, std threads
+  with dynamic 8-environment chunks, exact snapshot / restore / fork / reset. Leaning bolt, 4096 environments:
+  0.90 M environment steps/s (each step is 50 ms of simulated time). MuJoCo `rollout` on the same scene with 256
+  environments and 10 threads: 74 k control steps/s, so about 10x slower, with 2.55 deg creep where ultisim has
+  0.023 deg. Batching, layout and threading leave results bitwise identical; the reference config reproduces
+  `run_leaning_bolt_test` and UltiBench regime 4 exactly.
+- **Batched cameras** (`render/`, a separate crate so the core keeps zero dependencies; needs Rust >= 1.85):
+  rc_engine scene baked from MuJoCo (310 k triangles), wgpu on Metal, RGB + metric depth, all (environment, camera)
+  tiles of a 4096x4096 atlas in one pass with indexed meshes. At 224x224 with 3 cameras and readback: 1.6-1.7 k
+  images/s. MuJoCo's `Renderer` on the same scene and cameras gives 51 images/s the way rc_engine sets it up
+  (shadows on, plus depth) and 69 images/s with shadows off plus depth. Ultisim's depth matches MuJoCo's within
+  0.002 mm (median). The colour has no shadows or specular light, so ultisim is 17 grey levels (MAE) from
+  MuJoCo and 57 from the real frames, where MuJoCo is 51 from the real frames.
+- **Startup**, measured from process start to the first 3-camera frame in host memory: ultisim-render takes
+  0.13 s and peaks at 228 MB. MuJoCo through rc_engine takes 1.6 s and peaks at 2.0 GB. The one-off scene bake
+  takes about 2.5 s.
+
 ## Roadmap toward full Tier 2 and Tier 3
 
 - **Tier 2:** Full articulated UR12e Featherstone kinematics coupled monolithically to ABD/FEM, GPU compute (`wgpu` / CUDA) Matrix-Free Multigrid Newton, quadratic (`P2`) / mixed (`u-p`) locking-free FEM, Python bindings (`PyO3`), and zero-copy ray-traced rendering.
