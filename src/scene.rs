@@ -1496,8 +1496,120 @@ pub fn world_planar_push(
     opts: SolverOptions,
 ) -> (PlanarPushResult, crate::world::Stats) {
     let t0 = Instant::now();
+    let table_fric = FrictionParams {
+        mu_static: mu_table,
+        mu_kinetic: mu_table * 0.92,
+        v_stribeck: 0.015,
+        eps_v: 2.0e-4,
+    };
+    let mut w = push_world(obj_init_xy, obj_init_theta, tip_traj_xy[0], half_extents, mass, pusher_radius, table_fric, mu_pusher, opts);
+    let mut res = push_run(&mut w, tip_traj_xy, dt);
+    res.steps_per_sec = tip_traj_xy.len().saturating_sub(1) as f64 / t0.elapsed().as_secs_f64().max(1e-9);
+    (res, w.stats.clone())
+}
+
+/// One spread sample of a push: table friction (static, sliding, Stribeck speed), pusher friction,
+/// and an initial placement offset [dx, dy, dtheta] of the block.
+#[derive(Clone, Copy, Debug)]
+pub struct PushSample {
+    pub table: FrictionParams,
+    pub mu_pusher: f64,
+    pub offset: [f64; 3],
+}
+
+/// The push of `world_planar_push` for many samples: the world is built once and every sample runs
+/// on a fork of that snapshot (World::fork_run, parallel), with its friction and placement applied.
+#[allow(clippy::too_many_arguments)]
+pub fn world_planar_push_spread(
+    obj_init_xy: [f64; 2],
+    obj_init_theta: f64,
+    tip_traj_xy: &[[f64; 2]],
+    dt: f64,
+    half_extents: [f64; 2],
+    mass: f64,
+    pusher_radius: f64,
+    samples: &[PushSample],
+    opts: SolverOptions,
+) -> Vec<PlanarPushResult> {
+    assert!(!samples.is_empty(), "push spread needs at least one sample");
+    let s0 = samples[0];
+    let w = push_world(obj_init_xy, obj_init_theta, tip_traj_xy[0], half_extents, mass, pusher_radius, s0.table, s0.mu_pusher, opts);
+    w.fork_run(samples, |fw, s| {
+        let t0 = Instant::now();
+        fw.statics[0].friction = s.table;
+        fw.bodies[0].friction = pusher_friction(s.mu_pusher);
+        fw.kinematics[0].friction = pusher_friction(s.mu_pusher);
+        let rot = Mat3::rot_z(obj_init_theta + s.offset[2]);
+        let xy = [obj_init_xy[0] + s.offset[0], obj_init_xy[1] + s.offset[1]];
+        let pos = push_clear_pose(xy, rot, tip_traj_xy[0], half_extents, pusher_radius, fw.opts.d_hat);
+        fw.x[0] = pos;
+        for c in 0..3 {
+            fw.x[1 + c] = rot.col(c);
+        }
+        let mut res = push_run(fw, tip_traj_xy, dt);
+        res.steps_per_sec = tip_traj_xy.len().saturating_sub(1) as f64 / t0.elapsed().as_secs_f64().max(1e-9);
+        res
+    })
+}
+
+const PUSH_HZ: f64 = 0.0065;
+
+fn pusher_friction(mu_pusher: f64) -> FrictionParams {
+    FrictionParams {
+        mu_static: mu_pusher,
+        mu_kinetic: mu_pusher * 0.90,
+        v_stribeck: 0.02,
+        eps_v: 5.0e-4,
+    }
+}
+
+fn pusher_ring(pusher_radius: f64) -> Vec<Vec3> {
+    (0..24)
+        .map(|k| {
+            let a = k as f64 * std::f64::consts::TAU / 24.0;
+            Vec3::new(pusher_radius * a.cos(), pusher_radius * a.sin(), 0.0)
+        })
+        .collect()
+}
+
+/// The recorded tip can start overlapping the block by measurement noise: move the block's
+/// initial pose out along the contact normal so every rim sample starts at 0.5 d_hat or more.
+fn push_clear_pose(xy: [f64; 2], rot0: Mat3, tip0_xy: [f64; 2], half_extents: [f64; 2], pusher_radius: f64, d_hat: f64) -> Vec3 {
+    let mut pos0 = Vec3::new(xy[0], xy[1], PUSH_HZ + 0.5 * d_hat);
+    let tip0 = Vec3::new(tip0_xy[0], tip0_xy[1], PUSH_HZ);
+    let box_sdf = BoxShape { half: Vec3::new(half_extents[0], half_extents[1], PUSH_HZ) };
+    let ring = pusher_ring(pusher_radius);
+    for _ in 0..4 {
+        let (d, n_world) = ring
+            .iter()
+            .map(|&l| {
+                let (d, nl) = box_sdf.sdf(rot0.transpose().mul_vec(tip0 + l - pos0));
+                (d, rot0.mul_vec(nl))
+            })
+            .fold((f64::INFINITY, Vec3::ZERO), |a, b| if b.0 < a.0 { b } else { a });
+        if d >= 0.5 * d_hat {
+            break;
+        }
+        let shift = Vec3::new(n_world.0[0], n_world.0[1], 0.0).normalized() * (0.5 * d_hat - d);
+        pos0 = pos0 - shift;
+    }
+    pos0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_world(
+    obj_init_xy: [f64; 2],
+    obj_init_theta: f64,
+    tip0_xy: [f64; 2],
+    half_extents: [f64; 2],
+    mass: f64,
+    pusher_radius: f64,
+    table_fric: FrictionParams,
+    mu_pusher: f64,
+    opts: SolverOptions,
+) -> World {
     let [hx, hy] = half_extents;
-    let hz = 0.0065;
+    let hz = PUSH_HZ;
     let mut samples = Vec::with_capacity(16);
     for ix in 0..4 {
         for iy in 0..4 {
@@ -1506,18 +1618,7 @@ pub fn world_planar_push(
             samples.push(Vec3::new(lx, ly, -hz));
         }
     }
-    let table_fric = FrictionParams {
-        mu_static: mu_table,
-        mu_kinetic: mu_table * 0.92,
-        v_stribeck: 0.015,
-        eps_v: 2.0e-4,
-    };
-    let push_fric = FrictionParams {
-        mu_static: mu_pusher,
-        mu_kinetic: mu_pusher * 0.90,
-        v_stribeck: 0.02,
-        eps_v: 5.0e-4,
-    };
+    let push_fric = pusher_friction(mu_pusher);
     let ixx = mass * (4.0 * hy * hy + 4.0 * hz * hz) / 12.0;
     let iyy = mass * (4.0 * hx * hx + 4.0 * hz * hz) / 12.0;
     let izz = mass * (4.0 * hx * hx + 4.0 * hy * hy) / 12.0;
@@ -1532,53 +1633,32 @@ pub fn world_planar_push(
         push_fric,
         radius,
     );
-    let ring: Vec<Vec3> = (0..24)
-        .map(|k| {
-            let a = k as f64 * std::f64::consts::TAU / 24.0;
-            Vec3::new(pusher_radius * a.cos(), pusher_radius * a.sin(), 0.0)
-        })
-        .collect();
-    // The recorded tip can start overlapping the block by measurement noise: move the block's
-    // initial pose out along the contact normal so every rim sample starts at 0.5 d_hat or more.
     let rot0 = Mat3::rot_z(obj_init_theta);
-    let mut pos0 = Vec3::new(obj_init_xy[0], obj_init_xy[1], hz + 0.5 * opts.d_hat);
-    let tip0 = Vec3::new(tip_traj_xy[0][0], tip_traj_xy[0][1], hz);
-    let box_sdf = BoxShape { half: Vec3::new(hx, hy, hz) };
-    for _ in 0..4 {
-        let (d, n_world) = ring
-            .iter()
-            .map(|&l| {
-                let (d, nl) = box_sdf.sdf(rot0.transpose().mul_vec(tip0 + l - pos0));
-                (d, rot0.mul_vec(nl))
-            })
-            .fold((f64::INFINITY, Vec3::ZERO), |a, b| if b.0 < a.0 { b } else { a });
-        if d >= 0.5 * opts.d_hat {
-            break;
-        }
-        let shift = Vec3::new(n_world.0[0], n_world.0[1], 0.0).normalized() * (0.5 * opts.d_hat - d);
-        pos0 = pos0 - shift;
-    }
+    let pos0 = push_clear_pose(obj_init_xy, rot0, tip0_xy, half_extents, pusher_radius, opts.d_hat);
     let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
     w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), table_fric);
     w.add_body(block, Pose::new(rot0, pos0), Vec3::ZERO, Vec3::ZERO);
-    let tip_pose = |p: [f64; 2]| Pose::new(Mat3::IDENTITY, Vec3::new(p[0], p[1], hz));
-    let k = w.add_kinematic(ring, None, push_fric, pusher_radius, tip_pose(tip_traj_xy[0]));
-    let n_steps = tip_traj_xy.len().saturating_sub(1);
-    for s in 0..n_steps {
+    w.add_kinematic(pusher_ring(pusher_radius), None, push_fric, pusher_radius, push_tip_pose(tip0_xy));
+    w
+}
+
+fn push_tip_pose(p: [f64; 2]) -> Pose {
+    Pose::new(Mat3::IDENTITY, Vec3::new(p[0], p[1], PUSH_HZ))
+}
+
+/// Drive the pusher (kinematic 0) along the recorded tips and read the block's final planar pose.
+fn push_run(w: &mut World, tip_traj_xy: &[[f64; 2]], dt: f64) -> PlanarPushResult {
+    for s in 0..tip_traj_xy.len().saturating_sub(1) {
         let t_next = (s + 1) as f64 * dt;
-        w.set_kinematic_target(k, tip_pose(tip_traj_xy[s + 1]), t_next);
+        w.set_kinematic_target(0, push_tip_pose(tip_traj_xy[s + 1]), t_next);
         w.advance_to(t_next);
     }
     let p = w.body_pos(0);
     let a = w.body_mat(0);
-    let wall = t0.elapsed().as_secs_f64().max(1e-9);
-    (
-        PlanarPushResult {
-            final_xy: [p.0[0], p.0[1]],
-            final_theta: a.0[1][0].atan2(a.0[0][0]),
-            min_gap_m: w.stats.min_gap,
-            steps_per_sec: n_steps as f64 / wall,
-        },
-        w.stats.clone(),
-    )
+    PlanarPushResult {
+        final_xy: [p.0[0], p.0[1]],
+        final_theta: a.0[1][0].atan2(a.0[0][0]),
+        min_gap_m: w.stats.min_gap,
+        steps_per_sec: 0.0,
+    }
 }
