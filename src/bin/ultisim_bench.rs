@@ -101,8 +101,10 @@ fn main() {
             }
         }
         "leaning_sweep" => {
-            // Sweeps 6 leaning angles past tip-over (60 s idle, 1200 steps at 20 Hz)
-            for &lean in &[3.0, 5.0, 8.0, 12.0, 16.0, 20.0] {
+            // Sweeps 12 leaning angles past tip-over (60 s idle, 1200 steps at 20 Hz)
+            for &lean in &[
+                2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0,
+            ] {
                 let t0 = Instant::now();
                 let res = SimWorld::run_leaning_bolt_test(lean, 60.0, 0.05);
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
@@ -116,8 +118,8 @@ fn main() {
             }
         }
         "pinch_sweep" => {
-            // Sweeps 5 asymmetric fingertip edge pinch loads (10..50 N)
-            for &force in &[10.0, 20.0, 30.0, 40.0, 50.0] {
+            // Sweeps 10 asymmetric fingertip edge pinch loads (5..50 N)
+            for &force in &[5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0] {
                 let t0 = Instant::now();
                 let res = SimWorld::run_parallel_pad_pinch_test(force);
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
@@ -129,6 +131,35 @@ fn main() {
                     res.max_pad_compression_mm,
                     res.lateral_bulge_mm
                 );
+            }
+        }
+        "gripper_replay" => {
+            // Stdin line: g0 dt v_close v_open part_stop pad_compliance lag_steps N cmd0 cmd1 ...
+            // Stdout line: wall_ms g_pred0 g_pred1 ...
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.unwrap();
+                let nums: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap())
+                    .collect();
+                if nums.len() < 9 {
+                    continue;
+                }
+                let g0 = nums[0];
+                let dt = nums[1];
+                let v_close = nums[2];
+                let v_open = nums[3];
+                let part_stop = nums[4];
+                let pad_comp = nums[5];
+                let lag = nums[6].round() as usize;
+                let n = nums[7] as usize;
+                let cmds = &nums[8..8 + n];
+                let res = SimWorld::run_gripper_replay(
+                    g0, cmds, dt, v_close, v_open, part_stop, pad_comp, lag,
+                );
+                let vals: Vec<String> = res.openings.iter().map(|v| format!("{v:.6}")).collect();
+                println!("{:.4} {}", res.wall_ms, vals.join(" "));
             }
         }
         other => panic!("unknown mode: {other}"),

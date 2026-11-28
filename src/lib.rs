@@ -10,5 +10,6 @@ pub use fem::{FemMesh, Material};
 pub use ipc::{ContactGeometry, FrictionParams, IpcParams};
 pub use math::{Mat3, Vec3};
 pub use scene::{
-    AdjointResult, BenchResult, LeaningBoltResult, PinchResult, PlanarPushResult, SimWorld,
+    AdjointResult, BenchResult, GripperReplayResult, LeaningBoltResult, PinchResult,
+    PlanarPushResult, SimWorld,
 };
