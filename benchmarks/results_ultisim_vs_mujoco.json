@@ -1,0 +1,87 @@
+{
+  "mit_push_real_40_trials": {
+    "ultisim": {
+      "n_trials": 40,
+      "pos_rmse_mm": 1.3944622494477865,
+      "pos_mean_mm": 1.266462907376864,
+      "yaw_rmse_deg": 1.9475990158365817,
+      "yaw_mean_deg": 1.4885579710387886,
+      "min_gap_mm": 0.111891717,
+      "steps_per_sec": 30787.621999999996,
+      "wall_incl_ipc_steps_per_sec": 16245.258536878275,
+      "fitted_mu": [
+        0.2,
+        0.25
+      ]
+    },
+    "mujoco_4_0_1": {
+      "n_trials": 40,
+      "pos_rmse_mm": 1.9324324041959544,
+      "pos_mean_mm": 1.6867372146599222,
+      "yaw_rmse_deg": 2.1438376854905417,
+      "yaw_mean_deg": 1.6178672155402094,
+      "min_gap_mm": -0.3142800846392299,
+      "steps_per_sec": 4419.522967590759,
+      "fitted_mu": [
+        0.3,
+        0.08
+      ]
+    }
+  },
+  "leaning_bolt_60s": {
+    "ultisim_8deg": {
+      "drift_deg": 0.022891,
+      "min_clearance_mm": 0.7359
+    },
+    "mujoco_8deg": {
+      "init_deg": 35.445805155145806,
+      "final_deg": 37.98677413330776,
+      "drift_deg": 2.540968978161956,
+      "min_clearance_mm": -0.10937448417552148,
+      "steps_per_sec": 2071.0486172263236
+    },
+    "ultisim_20deg": {
+      "drift_deg": 0.0,
+      "min_clearance_mm": 0.2948
+    },
+    "mujoco_20deg": {
+      "init_deg": 47.579761670328416,
+      "final_deg": 56.75108597022965,
+      "drift_deg": 9.171324299901237,
+      "min_clearance_mm": -0.1146196606192796,
+      "steps_per_sec": 3037.3255647554765
+    },
+    "ultisim_steps_per_sec": 15934.6
+  },
+  "parallel_pad_pinch_50N": {
+    "ultisim": {
+      "pad_tilt_deg": 0.0,
+      "compression_mm": 0.5618,
+      "bulge_mm": 0.5284,
+      "bolt_slip_mm": 0.0,
+      "min_gap_mm": 0.25
+    },
+    "mujoco_4_0_1": {
+      "pad_tilt_deg": 1.7980959303332007,
+      "deformable_pad": false
+    }
+  },
+  "concave_insertion": {
+    "ultisim_chamfer_hole": {
+      "min_gap_mm": 1.3006,
+      "radial_err_mm": 0.0733,
+      "depth_mm": 7.4363
+    },
+    "ultisim_hex_pocket": {
+      "min_gap_mm": 1.1826,
+      "radial_err_mm": 1.0754,
+      "depth_mm": 23.5301
+    }
+  },
+  "coupled_throughput": {
+    "ultisim_single_core_steps_per_sec": 262075.3,
+    "ultisim_multi_core_steps_per_sec": 914949.1,
+    "threads": 8,
+    "mujoco_rc_engine_measured_single_core_steps_per_sec": 682.0
+  }
+}
