@@ -1158,7 +1158,7 @@ def grip_make_split() -> Split:
         e = grip_episode(f.name)
         if np.ptp(e["cmds"]) >= 0.2 and np.ptp(e["meas"]) >= 0.2:
             names.append(f.name)
-    return {"train": names[:15], "test": names[15:], "holdout": []}
+    return {"train": names[:25], "test": names[25:], "holdout": []}  # UltiBench v0.2 split (main f796890)
 
 
 def grip_scores(eps: list[dict], preds: list[np.ndarray], wall_s: float) -> dict:
