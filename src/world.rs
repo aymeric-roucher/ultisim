@@ -23,11 +23,24 @@ use crate::solver::{pcg_block, solve_dense_lu, solve_dense_spd_strict, BlockCsr,
 /// both in the shape's own local frame. Mesh distance fields from the geometry track implement this.
 pub trait Sdf: Send + Sync + std::fmt::Debug {
     fn sdf(&self, p: Vec3) -> (f64, Vec3);
+
+    /// Smooth pieces (distance, normal) whose minimum is `sdf`. The barrier is summed over the pieces, so
+    /// a shape with a concave corner must give each side of the corner as its own piece: the minimum of
+    /// two distances has a kink on the corner's bisector, where a barrier on it rises on both sides and
+    /// Newton's line search cannot move. Default: the field is one piece.
+    fn pieces(&self, p: Vec3, f: &mut dyn FnMut(f64, Vec3)) {
+        let (d, n) = self.sdf(p);
+        f(d, n)
+    }
 }
 
 impl Sdf for ContactGeometry {
     fn sdf(&self, p: Vec3) -> (f64, Vec3) {
         self.signed_distance_and_normal(p)
+    }
+
+    fn pieces(&self, p: Vec3, f: &mut dyn FnMut(f64, Vec3)) {
+        self.smooth_pieces(p, f)
     }
 }
 
@@ -225,6 +238,21 @@ pub struct Spring {
     pub kin: usize,
     pub stiffness: Vec3,
     pub damping: f64,
+}
+
+/// External load on an affine body (a force- or admittance-controlled tool): a wrench in the world frame
+/// at the body origin, held over each step, and a viscous damper to the world on the origin velocity and
+/// on the angular velocity. Step potential: -f . p - (0.5 [tau]x A_n) : A + 0.5 (c_lin / h) |p - p_n|^2
+/// + 0.5 (c_ang / (2 h)) |A - A_n|_F^2. The torque's generalized force on A is lagged at the step start
+/// A_n (its Frobenius pairing with dA = [dtheta]x A gives tau . dtheta), and |[w]x A|_F^2 = 2 |w|^2.
+/// Set `force` and `torque` in `World::drives` between `advance_to` calls to follow a command.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drive {
+    pub body: usize,
+    pub force: Vec3,
+    pub torque: Vec3,
+    pub lin_damping: f64,
+    pub ang_damping: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -529,6 +557,8 @@ struct TapeStep {
     kp0: Vec<Pose>,
     kp1: Vec<Pose>,
     fric: Vec<FricTerm>,
+    /// The drives as they were during this step (their wrench is set between steps).
+    drives: Vec<Drive>,
     x_new: Vec<Vec3>,
 }
 
@@ -540,6 +570,9 @@ pub struct LagTape(Arc<Vec<Vec<FricTerm>>>);
 struct StepCtx {
     h: f64,
     x_tilde: Vec<Vec3>,
+    /// Step-start positions x_n: the dampers and the lagged torque of springs and drives refer to them.
+    x_prev: Vec<Vec3>,
+    drives: Vec<Drive>,
     free: Vec<bool>,
     kin_pose: Vec<Pose>,
     fric: Vec<FricTerm>,
@@ -581,6 +614,7 @@ pub struct World {
     pub fems: Vec<FemBody>,
     pub statics: Vec<StaticShape>,
     pub springs: Vec<Spring>,
+    pub drives: Vec<Drive>,
     /// Flat DOF blocks: 4 per body, then FEM nodes.
     pub x: Vec<Vec3>,
     pub v: Vec<Vec3>,
@@ -609,6 +643,7 @@ impl World {
             fems: Vec::new(),
             statics: Vec::new(),
             springs: Vec::new(),
+            drives: Vec::new(),
             x: Vec::new(),
             v: Vec::new(),
             time: 0.0,
@@ -702,6 +737,14 @@ impl World {
         assert!(spring.body < self.bodies.len() && spring.kin < self.kinematics.len(), "spring endpoints must exist");
         self.springs.push(spring);
         self.springs.len() - 1
+    }
+
+    /// Drives act only in the fine solve: multi-fidelity free flight would ignore them.
+    pub fn add_drive(&mut self, drive: Drive) -> usize {
+        assert!(self.opts.multi_fidelity.is_none(), "drives need multi_fidelity = None");
+        assert!(drive.body < self.bodies.len(), "drive body must exist");
+        self.drives.push(drive);
+        self.drives.len() - 1
     }
 
     pub fn set_kinematic_target(&mut self, k: usize, target: Pose, t_target: f64) {
@@ -900,20 +943,35 @@ impl World {
         }
     }
 
-    /// Signed distance of a pair and its world-space gradient with respect to the point position.
-    fn pair_eval(&self, pi: usize, s: ShapeSrc, x: &[Vec3], kp: &[Pose]) -> (f64, Vec3, Vec3) {
-        let xw = self.point_world(self.points[pi], x, kp);
-        let local = self.to_shape_local(s, xw, x, kp);
-        let (d, nl) = self.shape_sdf(s).sdf(local);
-        let g = match s {
+    /// World-space gradient of a shape's distance with respect to the point position, from the local normal.
+    fn shape_grad(&self, s: ShapeSrc, nl: Vec3, x: &[Vec3], kp: &[Pose]) -> Vec3 {
+        match s {
             ShapeSrc::Static(_) => nl,
             ShapeSrc::Kin(k) => kp[k].r.mul_vec(nl),
             ShapeSrc::Body(b) => {
                 let a = Mat3::from_cols(x[4 * b + 1], x[4 * b + 2], x[4 * b + 3]);
                 a.inv().transpose().mul_vec(nl)
             }
-        };
-        (d, g, local)
+        }
+    }
+
+    /// Signed distance of a pair and its world-space gradient with respect to the point position.
+    fn pair_eval(&self, pi: usize, s: ShapeSrc, x: &[Vec3], kp: &[Pose]) -> (f64, Vec3, Vec3) {
+        let xw = self.point_world(self.points[pi], x, kp);
+        let local = self.to_shape_local(s, xw, x, kp);
+        let (d, nl) = self.shape_sdf(s).sdf(local);
+        (d, self.shape_grad(s, nl, x, kp), local)
+    }
+
+    /// The smooth pieces of a pair's shape closer than d_hat to the point at shape-local `local`:
+    /// (distance, world-space gradient). Each carries its own barrier.
+    fn active_pieces(&self, s: ShapeSrc, local: Vec3, x: &[Vec3], kp: &[Pose], f: &mut dyn FnMut(f64, Vec3)) {
+        let d_hat = self.opts.d_hat;
+        self.shape_sdf(s).pieces(local, &mut |d, nl| {
+            if d < d_hat {
+                f(d, self.shape_grad(s, nl, x, kp));
+            }
+        });
     }
 
     fn pair_distance(&self, pi: usize, s: ShapeSrc, x: &[Vec3], kp: &[Pose]) -> f64 {
@@ -937,15 +995,17 @@ impl World {
         let kp: Vec<Pose> = (0..self.kinematics.len()).map(|k| self.kin_pose(k, self.time)).collect();
         let mut out = Vec::new();
         for &(pi, s) in self.pairs.iter() {
-            let (d, g, _) = self.pair_eval(pi, s, &self.x, &kp);
+            let (d, _, local) = self.pair_eval(pi, s, &self.x, &kp);
             if d < self.opts.d_hat {
-                let (_, db, _) = ipc_barrier(d, self.opts.d_hat, self.kappa);
-                out.push(ContactInfo {
-                    point: self.points[pi],
-                    shape: s,
-                    gap: d,
-                    force: -db * g.norm(),
-                    normal: g.normalized(),
+                self.active_pieces(s, local, &self.x, &kp, &mut |d, g| {
+                    let (_, db, _) = ipc_barrier(d, self.opts.d_hat, self.kappa);
+                    out.push(ContactInfo {
+                        point: self.points[pi],
+                        shape: s,
+                        gap: d,
+                        force: -db * g.norm(),
+                        normal: g.normalized(),
+                    });
                 });
             }
         }
@@ -1018,7 +1078,7 @@ impl World {
             }
             let d = x[i] - ctx.kin_pose[sp.kin].t;
             let c = sp.damping / ctx.h;
-            let dv = x[i] - self.x[i];
+            let dv = x[i] - ctx.x_prev[i];
             let mut gs = dv * c;
             let mut hs = Mat3::IDENTITY * c;
             for a in 0..3 {
@@ -1030,6 +1090,26 @@ impl World {
             g[i] += gs;
             if need_hess {
                 trip.push((i, i, hs));
+            }
+        }
+
+        // External wrenches and viscous dampers to the world
+        for dr in &ctx.drives {
+            let i = 4 * dr.body;
+            if !free[i] {
+                continue;
+            }
+            let c = [dr.lin_damping / ctx.h, 0.5 * dr.ang_damping / ctx.h];
+            for k in 0..4 {
+                // Generalized force: f on p, column k - 1 of 0.5 [tau]x A_n on a_k.
+                let q = if k == 0 { dr.force } else { dr.torque.cross(ctx.x_prev[i + k]) * 0.5 };
+                let ck = c[k.min(1)];
+                let dx = x[i + k] - ctx.x_prev[i + k];
+                e += 0.5 * ck * dx.norm_sq() - q.dot(x[i + k]);
+                g[i + k] += dx * ck - q;
+                if need_hess {
+                    trip.push((i + k, i + k, Mat3::IDENTITY * ck));
+                }
             }
         }
 
@@ -1079,19 +1159,21 @@ impl World {
         // Barrier contact
         let d_hat = self.opts.d_hat;
         for &(pi, s) in self.pairs.iter() {
-            let (d, gw, local) = self.pair_eval(pi, s, x, &ctx.kin_pose);
+            let (d, _, local) = self.pair_eval(pi, s, x, &ctx.kin_pose);
             if d >= d_hat {
                 continue;
             }
             if d <= 0.0 {
                 return (f64::INFINITY, g, trip);
             }
-            let (eb, db, d2b) = ipc_barrier(d, d_hat, self.kappa);
-            e += eb;
             let mut j = Jac::new();
             self.point_jac(self.points[pi], &mut j);
             self.shape_jac(s, local, &mut j);
-            add_scalar_term(&mut g, &mut trip, &j, free, gw, db, d2b.max(0.0), need_hess);
+            self.active_pieces(s, local, x, &ctx.kin_pose, &mut |d, gw| {
+                let (eb, db, d2b) = ipc_barrier(d, d_hat, self.kappa);
+                e += eb;
+                add_scalar_term(&mut g, &mut trip, &j, free, gw, db, d2b.max(0.0), need_hess);
+            });
         }
 
         // Lagged friction
@@ -1640,6 +1722,8 @@ impl World {
             let mut ctx = StepCtx {
                 h,
                 x_tilde,
+                x_prev: self.x.clone(),
+                drives: self.drives.clone(),
                 free: free.clone(),
                 kin_pose: kp0.clone(),
                 fric,
@@ -1721,6 +1805,7 @@ impl World {
                 kp0: kp0.clone(),
                 kp1: kp1.clone(),
                 fric: fric_used.clone(),
+                drives: self.drives.clone(),
                 x_new: x.clone(),
             });
         }
@@ -1945,6 +2030,8 @@ impl World {
         let ctx = StepCtx {
             h,
             x_tilde,
+            x_prev: x_n.to_vec(),
+            drives: st.drives.clone(),
             free: vec![true; nb],
             kin_pose: st.kp1.clone(),
             fric: self.lag_terms(&st.fric, anchors, x_n, v_n, &st.kp0, h, mode),

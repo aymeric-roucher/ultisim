@@ -461,6 +461,34 @@ fn test_world_adjoint_matches_finite_differences_through_contact() {
                 w
             }),
         ),
+        (
+            // A wrench-driven, damped block on a damped spring to a moving reference: the drive's and the
+            // spring's dampers and the lagged torque depend on the step-start state.
+            "driven block on a spring",
+            vec![Param::Friction(ShapeSrc::Static(0)), Param::Kappa, Param::Mass(0)],
+            Box::new(|ps, replay, tape| {
+                use ultisim::world::{Drive, Pose, Spring};
+                let mut w = sliding_block_world(diff_opts());
+                let start = Pose::new(M3::IDENTITY, w.x[0]);
+                let k = w.add_kinematic(Vec::new(), None, w.statics[0].friction, 0.0, start);
+                w.add_spring(Spring { body: 0, kin: k, stiffness: V3::new(4.0, 4.0, 0.0), damping: 0.3 });
+                w.add_drive(Drive { body: 0, force: V3::new(0.15, 0.1, 0.0), torque: V3::new(0.0, 0.0, 2.0e-4), lin_damping: 0.5, ang_damping: 1.0e-5 });
+                for &(p, v) in ps {
+                    w.set_param(p, v);
+                }
+                if tape {
+                    w.record_tape();
+                }
+                if let Some((t, m)) = replay {
+                    w.replay_lag(t, m);
+                }
+                w.set_kinematic_target(k, Pose::new(M3::IDENTITY, start.t + V3::new(0.03, -0.01, 0.0)), 0.1);
+                w.advance_to(0.05);
+                w.drives[0].force = V3::new(-0.1, 0.2, 0.0);
+                w.advance_to(0.1);
+                w
+            }),
+        ),
     ];
     for (name, params, build) in &scenes {
         let base = build(&[], None, true);
@@ -712,6 +740,15 @@ fn test_planar_push_reports_resting_contact_standoff() {
             "median contact gap {} must be positive and >= min gap {}",
             res.median_contact_gap_m, res.min_gap_m
         );
+        // The World reports the same quantity: the pusher's resting standoff, inside its own d_hat.
+        let opts = SolverOptions::fast();
+        let (wres, _) = world_planar_push([0.0, 0.0], 0.0, &tips, dt, [0.045, 0.045], 0.837, 0.00475, 0.3, 0.2, opts);
+        assert!(wres.final_xy[0] > 0.01, "World: box must be pushed, x = {}", wres.final_xy[0]);
+        assert!(
+            wres.median_contact_gap_m >= wres.min_gap_m && wres.min_gap_m > 0.0 && wres.median_contact_gap_m < opts.d_hat,
+            "World median contact gap {} must lie in [min gap {}, d_hat {})",
+            wres.median_contact_gap_m, wres.min_gap_m, opts.d_hat
+        );
     }
 }
 
@@ -744,5 +781,148 @@ fn test_affine_body_external_wrench_with_damping_reaches_terminal_velocity() {
         for k in 0..3 {
             assert!((omega[k] - tau[k] / c_ang).abs() < 2e-2 * (tau[k] / c_ang).abs().max(1e-3), "omega[{k}] = {}, want {}", omega[k], tau[k] / c_ang);
         }
+    }
+}
+
+#[test]
+fn test_world_drive_matches_legacy_wrench_step_and_terminal_velocity() {
+    // The World's Drive (external wrench + viscous damper on a body) against the legacy AffineBody step with
+    // ext_force / ext_torque / damping, in free space at the same fixed step: same trajectory, and the
+    // admittance steady state v = F / c_lin, omega = tau / c_ang.
+    use std::sync::Arc;
+    use ultisim::world::{Body, Drive, Pose};
+    use ultisim::{AffineBody, IpcParams};
+    let fr = FrictionParams { mu_static: 0.5, mu_kinetic: 0.5, v_stribeck: 0.01, eps_v: 1e-4 };
+    for &(f, tau, c_lin, c_ang) in &[([2.0, -1.0, 0.5], [0.0, 0.0, 0.3], 900.0, 13.0), ([0.0, 3.0, 0.0], [0.2, 0.0, 0.0], 500.0, 5.0)] {
+        let dt = 0.01;
+        let mut legacy = AffineBody::new(V3::ZERO, M3::IDENTITY, 0.03, [1e-4; 3], 1e-5, 1e9, vec![V3::ZERO]);
+        legacy.ext_force = V3(f);
+        legacy.ext_torque = V3(tau);
+        legacy.lin_damping = c_lin;
+        legacy.ang_damping = c_ang;
+        let opts = SolverOptions::from_kv(&["base=reference", "dt_max=0.01", "newton_tol_v=1e-10", "max_newton=200"]);
+        let mut w = World::new(V3::ZERO, opts);
+        let body = Body { mass: 0.03, second_moments: [1e-4; 3], volume: 1e-5, kappa_ortho: 1e9, samples: Arc::new(vec![V3::ZERO]), shape: None, friction: fr, radius: 1e-3 };
+        let b = w.add_body(body, Pose::IDENTITY, V3::ZERO, V3::ZERO);
+        w.add_drive(Drive { body: b, force: V3(f), torque: V3(tau), lin_damping: c_lin, ang_damping: c_ang });
+        let mut a_prev = w.body_mat(b);
+        for k in 1..=21 {
+            a_prev = w.body_mat(b);
+            legacy.step_ipc(&[], IpcParams { d_hat: 1e-4, kappa: 1e4 }, fr, V3::ZERO, dt, 50);
+            w.advance_to(dt * k as f64);
+            let q = w.body_pose_q(b);
+            for i in 0..12 {
+                assert!((q[i] - legacy.q[i]).abs() < 1e-7, "step {k} q[{i}]: World {} vs legacy {}", q[i], legacy.q[i]);
+            }
+        }
+        for k in 0..3 {
+            assert!((w.v[0].0[k] - f[k] / c_lin).abs() < 1e-3 * (f[k] / c_lin).abs().max(1e-6), "v[{k}] = {}, want {}", w.v[0].0[k], f[k] / c_lin);
+        }
+        let a1 = w.body_mat(b);
+        let wx = (a1 - a_prev).mul_mat(a1.transpose()) * (1.0 / dt);
+        let omega = [wx.0[2][1], wx.0[0][2], wx.0[1][0]];
+        for k in 0..3 {
+            assert!((omega[k] - tau[k] / c_ang).abs() < 2e-2 * (tau[k] / c_ang).abs().max(1e-3), "omega[{k}] = {}, want {}", omega[k], tau[k] / c_ang);
+        }
+    }
+}
+
+#[test]
+fn test_world_ring_and_peg_benchmark_scenes_balance_contact_forces() {
+    use ultisim::scene::{world_insertion_replay, world_peg_rollout};
+    use ultisim::world::Pose;
+    use ultisim::ContactGeometry;
+    let mut opts = SolverOptions::fast();
+    opts.multi_fidelity = None;
+    // Copper ring case: the reference comes down the chamfer off the axis and stops 3 mm below the hole
+    // floor. The ring centre ends inside the bore on the floor, and the reported contact force balances
+    // the impedance spring.
+    let (kp_xy, kp_z, kd, hole_r, top_z, depth) = (900.0, 1600.0, 60.0, 0.0012, 0.0045, 0.020);
+    for &(off, mu) in &[(0.0008, 0.1), (0.0015, 0.25)] {
+        let x_ref: Vec<[f64; 3]> = (0..150).map(|k| [off, 0.0, (0.008 - 0.0005 * k as f64).max(top_z - depth - 0.003)]).collect();
+        let r = world_insertion_replay([off, 0.0, 0.008], &x_ref, 0.02, kp_xy, kp_z, kd, hole_r, hole_r + 0.0012, top_z, mu, opts);
+        let (p, fz) = (r.positions[149], r.contact_fz[149]);
+        assert!(r.min_gap_m > 0.0 && r.positions.len() == 150, "min gap {}", r.min_gap_m);
+        assert!(p[0].hypot(p[1]) < hole_r, "offset {off}: ring centre ended {} m off the axis, bore radius {hole_r}", p[0].hypot(p[1]));
+        let floor = top_z - depth;
+        assert!(p[2] > floor && p[2] < floor + opts.d_hat, "offset {off}: ring at z = {}, floor {floor}", p[2]);
+        let spring = kp_z * (p[2] - x_ref[149][2]);
+        assert!((fz - spring).abs() < 1e-2 * spring, "offset {off}: contact fz {fz} N vs spring force {spring} N");
+    }
+    // Hex peg case: a 12 mm wide hexagonal prism pressed into the socket by a constant commanded wrench.
+    // Once it rests on the floor the reported contact force is minus the commanded force.
+    let pocket = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.03, depth: 0.02, inradius: 0.00688, yaw: 0.0 };
+    let rc = 0.006 / std::f64::consts::FRAC_PI_6.cos();
+    let mut pts = Vec::new();
+    for k in 0..6 {
+        let a = k as f64 * std::f64::consts::FRAC_PI_3 + std::f64::consts::FRAC_PI_6;
+        for z in [-0.01, 0.01] {
+            pts.push(V3::new(rc * a.cos(), rc * a.sin(), z));
+        }
+    }
+    // The last three wrenches push a peg corner into a socket corner (at 30 deg), on and off its bisector: the
+    // corner samples come within d_hat of two walls at once (two pieces of the field), and of the floor when
+    // the peg seats. Under the last one the peg is still sliding down the corner at the end (not seated):
+    // with the two walls as one field that slide stalled Newton on the corner bisector.
+    let dir = |deg: f64| (2.0 * deg.to_radians().cos(), 2.0 * deg.to_radians().sin());
+    let cases = [(0.0, 0.0, -5.0, true), (1.5, 0.0, -8.0, true), (dir(30.0).0, dir(30.0).1, -4.0, true), (dir(24.0).0, dir(24.0).1, -4.0, true), (dir(33.0).0, dir(33.0).1, -1.0, false)];
+    for &(fx, fy, fz, seats) in &cases {
+        let wrench = vec![(V3::new(fx, fy, fz), V3::ZERO); 30];
+        let start = Pose::new(M3::IDENTITY, V3::new(0.0003, 0.0, 0.0215));
+        let r = world_peg_rollout(pocket.clone(), 0.01, start, V3::ZERO, V3::ZERO, 0.4, [2e-5; 3], 600.0, 6.0, 0.3, 0.1, &wrench, pts.clone(), opts);
+        assert!(r.min_gap_m > 0.0, "min gap {}", r.min_gap_m);
+        assert_eq!(r.q_final[2] - 0.02 < opts.d_hat, seats, "wrench ({fx}, {fy}, {fz}): peg bottom {} m above the floor", r.q_final[2] - 0.02);
+        let fc = r.contact_forces[29];
+        for (k, want) in [-fx, -fy, -fz].into_iter().enumerate().take(if seats { 3 } else { 2 }) {
+            assert!((fc.0[k] - want).abs() < 1e-2 * fz.abs().max(2.0), "wrench ({fx}, {fy}, {fz}): contact force {:?}, want {want} on axis {k}", fc.0);
+        }
+    }
+}
+
+#[test]
+fn test_pocket_pieces_have_the_field_as_minimum_and_their_normals_as_gradients() {
+    // The World puts one barrier on every piece of a pocket field (ContactGeometry::smooth_pieces). In free
+    // space the smallest piece distance is the field itself, and every piece closer than 1 mm is smooth:
+    // its normal is the finite-difference gradient of its own distance, also across the bisectors of the
+    // floor-wall and wall-wall corners where the field's normal jumps.
+    use ultisim::ContactGeometry;
+    let mm = 1e-3;
+    let hole = ContactGeometry::ChamferedHole { center_xy: [0.0, 0.0], top_z: 0.04, depth: 0.035, hole_radius: 14.0 * mm, chamfer_depth: 8.0 * mm, chamfer_radius: 22.0 * mm };
+    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.04, depth: 0.025, inradius: 16.0 * mm, yaw: 0.2 };
+    let pieces = |g: &ContactGeometry, p: V3| {
+        let mut out = Vec::new();
+        g.smooth_pieces(p, &mut |d, n| out.push((d, n)));
+        out
+    };
+    for g in [hole, hex] {
+        let (mut checked, mut multi) = (0, 0);
+        for i in 0..40 {
+            for j in 0..40 {
+                for k in 0..30 {
+                    let p = V3::new(-26.0 * mm + 1.3371 * mm * i as f64, -25.0 * mm + 1.2793 * mm * j as f64, 0.0052 + 1.2173 * mm * k as f64);
+                    let (d, _) = g.signed_distance_and_normal(p);
+                    if d <= 0.0 {
+                        continue;
+                    }
+                    let ps = pieces(&g, p);
+                    let min = ps.iter().map(|q| q.0).fold(f64::INFINITY, f64::min);
+                    assert!((min - d).abs() < 1e-12, "{g:?} at {p:?}: smallest piece {min} vs field {d}");
+                    let near: Vec<usize> = (0..ps.len()).filter(|&q| ps[q].0 < 1.0 * mm).collect();
+                    multi += (near.len() > 1) as usize;
+                    for q in near {
+                        let h = 1e-7;
+                        for a in 0..3 {
+                            let mut e = V3::ZERO;
+                            e.0[a] = h;
+                            let fd = (pieces(&g, p + e)[q].0 - pieces(&g, p - e)[q].0) / (2.0 * h);
+                            // Central differences err by about h / d where the piece curves (around its convex edges).
+                            assert!((fd - ps[q].1 .0[a]).abs() < 1e-6 + 2.0 * h / ps[q].0, "{g:?} at {p:?}: piece {q} normal {:?} vs gradient {fd} on axis {a}", ps[q].1 .0);
+                        }
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 500 && multi > 10, "{g:?}: {checked} piece gradients checked, {multi} points near two pieces");
     }
 }

@@ -731,9 +731,8 @@ mod tests {
             ("leaning", Box::new(move |seed| leaning_bolt_world(8.0 + 3.0 * unit(seed, 0), opts))),
             ("hole", Box::new(move |seed| hole_insertion_world(false, [0.0015 * unit(seed, 0), 0.0015 * unit(seed, 1)], opts))),
         ];
-        // Hole seeds 2, 4, 7, 11, 13 fail in the World itself (LineSearchFailed at dt_min, serial too).
         for (name, make) in &scenes {
-            let seeds: Vec<u64> = if *name == "hole" { vec![0, 1, 3, 5, 6] } else { (0..5).collect() };
+            let seeds: Vec<u64> = (0..5).collect();
             let times = [0.05, 0.10, 0.15, 0.20];
             let want: Vec<WorldState> = seeds
                 .iter()
@@ -763,6 +762,42 @@ mod tests {
                 batch.states[2] = snap;
                 batch.advance_to(0.3);
                 assert!(batch.states[2] == after, "{name}: restored env did not replay its future");
+            }
+        }
+    }
+    /// Starts jittered by up to 1.5 mm per axis never fail a World step. With the pocket as ONE distance
+    /// field, 25 of 200 chamfered-hole starts and 3 of 200 hex-pocket starts ended in LineSearchFailed or
+    /// NewtonNotConverged at dt_min: a bottom sample sat on the bisector of the concave floor-wall corner,
+    /// where min(floor distance, wall distance) has a kink and the barrier energy rises on both sides.
+    #[test]
+    fn world_jittered_starts_never_fail() {
+        use crate::scene::{fixture_seat_world, hole_insertion_world, FixtureSeat};
+        use crate::world::SolverOptions;
+        let opts = SolverOptions::fast();
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+        // ULTISIM_JITTER_MESH_STARTS=200 runs the real-mesh case on 200 starts (about 30 s of CPU each).
+        let mesh_starts: u64 = std::env::var("ULTISIM_JITTER_MESH_STARTS").map_or(8, |v| v.parse().expect("ULTISIM_JITTER_MESH_STARTS: a count"));
+        let cases: [(&str, u64, f64, World); 4] = [
+            ("bolt in chamfered hole", 200, 1.0, hole_insertion_world(false, [0.0, 0.0], opts)),
+            ("part in hex pocket", 200, 1.0, hole_insertion_world(true, [0.0, 0.0], opts)),
+            ("M16 bolt in the analytic bore", 200, 0.6, fixture_seat_world(FixtureSeat::BoltM16Bore, true, [0.0, 0.0], opts).world),
+            ("M16 bolt in the real fixture mesh", mesh_starts, 0.6, fixture_seat_world(FixtureSeat::BoltM16Bore, false, [0.0, 0.0], opts).world),
+        ];
+        for (name, n, t_end, template) in cases {
+            let states: Vec<WorldState> = (0..n)
+                .map(|seed| {
+                    let mut s = template.snapshot();
+                    s.x[0] = s.x[0] + Vec3::new(0.0015 * unit(seed, 0), 0.0015 * unit(seed, 1), 0.0);
+                    s
+                })
+                .collect();
+            let mut batch = WorldBatch::new(template, states, threads, 1, true);
+            let steps = (t_end / 0.05_f64).round() as usize;
+            for k in 1..=steps {
+                batch.advance_to(0.05 * k as f64);
+            }
+            for (seed, s) in batch.states.iter().enumerate() {
+                assert!(s.stats.min_gap > 0.0 && s.x.iter().all(|v| v.0.iter().all(|c| c.is_finite())), "{name} seed {seed}");
             }
         }
     }

@@ -161,7 +161,85 @@ pub enum ContactGeometry {
     },
 }
 
+/// Distance from a point in free space to the wall and chamfer segments alone of the pocket profile of
+/// `pocket_profile_distance` (the wall continued below the point), and its gradient (d/ds, d/dz).
+fn wall_chamfer_distance(s: f64, z: f64, wall: f64, top: f64, z_chamfer: f64, top_z: f64) -> (f64, [f64; 2]) {
+    let segs = [([wall, z.min(z_chamfer) - 1.0], [wall, z_chamfer]), ([wall, z_chamfer], [top, top_z])];
+    let mut best = (f64::INFINITY, [0.0, 0.0]);
+    for (p0, p1) in segs {
+        let (ex, ez) = (p1[0] - p0[0], p1[1] - p0[1]);
+        let t = (((s - p0[0]) * ex + (z - p0[1]) * ez) / (ex * ex + ez * ez)).clamp(0.0, 1.0);
+        let c = [p0[0] + t * ex, p0[1] + t * ez];
+        let d = (s - c[0]).hypot(z - c[1]);
+        if d < best.0 {
+            best = (d, c);
+        }
+    }
+    let (d, c) = best;
+    (d, [(s - c[0]) / d, (z - c[1]) / d])
+}
+
+/// The hex face (of 6, the first at `yaw`) a point projects farthest onto: (projection, face direction).
+fn hex_worst_face(dx: f64, dy: f64, yaw: f64) -> (f64, (f64, f64)) {
+    // Evaluate all 6 exact hex planes
+    let mut worst_proj = f64::NEG_INFINITY;
+    let mut worst_dir = (1.0_f64, 0.0_f64);
+    for k in 0..6 {
+        let ang = yaw + (k as f64) * std::f64::consts::FRAC_PI_3;
+        let (sa, ca) = ang.sin_cos();
+        let proj = dx * ca + dy * sa;
+        if proj > worst_proj {
+            worst_proj = proj;
+            worst_dir = (ca, sa);
+        }
+    }
+    (worst_proj, worst_dir)
+}
+
 impl ContactGeometry {
+    /// The field as pieces whose minimum it is, with no concave corner inside a piece: the floor plane, and
+    /// the wall with its chamfer and top face (the wall continued below the floor); for the hex pocket one
+    /// wall-and-chamfer profile per face, the top face only with the face the point projects farthest onto.
+    /// `signed_distance_and_normal` alone switches from one piece to the other on the bisector of a concave
+    /// corner (floor-wall, wall-wall), a kink that a barrier on it inherits; a barrier per piece has none.
+    /// Only for points in free space. Other shapes are one piece.
+    pub fn smooth_pieces(&self, p: Vec3, f: &mut dyn FnMut(f64, Vec3)) {
+        let z = p.0[2];
+        let up = Vec3::new(0.0, 0.0, 1.0);
+        match *self {
+            ContactGeometry::ChamferedHole { center_xy, top_z, depth, hole_radius, chamfer_depth, chamfer_radius } => {
+                let (dx, dy) = (p.0[0] - center_xy[0], p.0[1] - center_xy[1]);
+                let r = (dx * dx + dy * dy).sqrt();
+                let (ux, uy) = if r > 1e-12 { (dx / r, dy / r) } else { (1.0, 0.0) };
+                let z_floor = top_z - depth;
+                f(z - z_floor, up);
+                let (d, g) = pocket_profile_distance(r, z, hole_radius, chamfer_radius, z.min(z_floor) - 1.0, top_z - chamfer_depth, top_z);
+                f(d, Vec3::new(g[0] * ux, g[0] * uy, g[1]));
+            }
+            ContactGeometry::HexPocket { center_xy, top_z, depth, inradius, yaw } => {
+                let (dx, dy) = (p.0[0] - center_xy[0], p.0[1] - center_xy[1]);
+                let (z_floor, z_chamfer, rim) = (top_z - depth, top_z - 0.004, inradius + 0.004);
+                f(z - z_floor, up);
+                let (_, worst_dir) = hex_worst_face(dx, dy, yaw);
+                for k in 0..6 {
+                    let ang = yaw + (k as f64) * std::f64::consts::FRAC_PI_3;
+                    let (sa, ca) = ang.sin_cos();
+                    let proj = dx * ca + dy * sa;
+                    let (d, g) = if (ca, sa) == worst_dir {
+                        pocket_profile_distance(proj, z, inradius, rim, z.min(z_floor) - 1.0, z_chamfer, top_z)
+                    } else {
+                        wall_chamfer_distance(proj, z, inradius, rim, z_chamfer, top_z)
+                    };
+                    f(d, Vec3::new(g[0] * ca, g[0] * sa, g[1]));
+                }
+            }
+            _ => {
+                let (d, n) = self.signed_distance_and_normal(p);
+                f(d, n)
+            }
+        }
+    }
+
     /// Exact signed distance `d` (positive in free space, negative inside solid) and unit outward normal.
     pub fn signed_distance_and_normal(&self, p: Vec3) -> (f64, Vec3) {
         match *self {
@@ -199,18 +277,7 @@ impl ContactGeometry {
                 let chamfer_extra = 0.004;
                 let z_chamfer = top_z - chamfer_depth;
 
-                // Evaluate all 6 exact hex planes
-                let mut worst_proj = f64::NEG_INFINITY;
-                let mut worst_dir = (1.0_f64, 0.0_f64);
-                for k in 0..6 {
-                    let ang = yaw + (k as f64) * std::f64::consts::FRAC_PI_3;
-                    let (sa, ca) = ang.sin_cos();
-                    let proj = dx * ca + dy * sa;
-                    if proj > worst_proj {
-                        worst_proj = proj;
-                        worst_dir = (ca, sa);
-                    }
-                }
+                let (worst_proj, worst_dir) = hex_worst_face(dx, dy, yaw);
 
                 // Exact in the (largest face projection, z) profile: Euclidean inside the hexagon, the max-of-planes
                 // metric outside its corners.
