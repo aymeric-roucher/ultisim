@@ -84,6 +84,13 @@ def run_bin(args: list[str], stdin: str = "") -> tuple[bool, str]:
     return True, p.stdout
 
 
+def per_line(args: list[str], lines: list[str]) -> list[tuple[bool, str]]:
+    """One process per line, JOBS at a time, so a solver failure costs only its own trial (failure rate)."""
+    with ThreadPoolExecutor(JOBS) as ex:
+        outs = list(ex.map(lambda ln: run_bin(args, ln + "\n"), lines))
+    return [(ok, o.strip()) for ok, o in outs]
+
+
 def par_lines(args: list[str], lines: list[str]) -> list[str] | str:
     """Lines over JOBS processes (round robin), outputs in input order; a failure string if any process failed."""
     chunks = [lines[i::JOBS] for i in range(JOBS)]
@@ -111,16 +118,20 @@ def push_world(names: list[str], world: dict, mu: tuple[float, float]) -> dict:
         tips = " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in tr["tip_xy"])
         lines.append(f"{ox:.8f} {oy:.8f} {oth:.8f} {tr['dt']:.8f} {mu[0]:.6f} {mu[1]:.6f} {len(tr['tip_xy'])} {tips}")
     t0 = time.perf_counter()
-    out = par_lines(["world", "push", *kv(world)], lines)
-    if isinstance(out, str):
-        return {"failed": out}
+    outs = per_line(["world", "push", *kv(world)], lines)
     wall = time.perf_counter() - t0
-    rows = [[float(v) for v in ln.split()] for ln in out]
+    fails = [o for ok, o in outs if not ok]
+    keep = [i for i, (ok, _) in enumerate(outs) if ok]
+    if not keep:
+        return {"failed": fails[0], "n_failed": len(fails), "failure_rate": 1.0, "n": len(trials)}
+    trials = [trials[i] for i in keep]
+    rows = [[float(v) for v in outs[i][1].split()] for i in keep]
     res = UC.push_errors(trials, [(r[0], r[1], r[2]) for r in rows])
+    res.update(n_failed=len(fails), failure_rate=len(fails) / len(outs), first_failure=fails[0] if fails else "")
     res.update(min_gap_mm=min(r[3] for r in rows) * 1e3,
                median_contact_gap_mm=float(np.nanmedian([r[8] for r in rows])) * 1e3,
                per_trial_ms=float(np.mean([r[5] for r in rows])), newton_iters=int(sum(r[6] for r in rows)),
-               steps=int(sum(r[7] for r in rows)), n=len(rows), wall_s=wall)
+               steps=int(sum(r[7] for r in rows)), n=len(outs), wall_s=wall)
     return res
 
 
@@ -246,34 +257,63 @@ def rc_module():
     return R
 
 
+def world_replays(ids: list[int], prm: dict, pad_e: float, world: dict) -> tuple[dict, dict, dict]:
+    """Coupled World replay, one process per episode: (runs of the episodes that finished, failures, stats)."""
+    R = rc_module()
+    eps = R.load_episodes()
+    with ThreadPoolExecutor(JOBS) as ex:
+        outs = list(ex.map(lambda i: run_bin(["real_replay_world", *kv(world)], R.world_line(i, prm, pad_e) + "\n"), ids))
+    runs, fails, stats = {}, {}, {}
+    for i, (ok, txt) in zip(ids, outs):
+        if not ok:
+            fails[i] = txt
+            continue
+        v = np.array(txt.split(), float)
+        n = len(eps[i].opening)
+        stats[i] = {"wall_ms": float(v[0]), "world_steps": int(v[3])}
+        runs[i] = (v[4:n + 4], [bool((v[n + 4:2 * n + 4] > 0.5)[ev.release_cmd]) for ev in eps[i].events])
+    return runs, fails, stats
+
+
+def world_score(ids: list[int], runs: dict, fails: dict, stats: dict) -> dict:
+    R = rc_module()
+    ok = [i for i in ids if i in runs]
+    sc = R.score(ok, runs) if ok else {"failed": next(iter(fails.values()))}
+    sc.update(n_failed=len(fails), failure_rate=len(fails) / len(ids), failed_episodes={str(k): v for k, v in fails.items()},
+              per_episode_ms=float(np.mean([stats[i]["wall_ms"] for i in ok])) if ok else float("nan"),
+              world_steps=int(sum(stats[i]["world_steps"] for i in ok)))
+    return sc
+
+
+WORLD_PAD_E_GRID = (1.0e6, 3.0e6, 10.0e6)  # = real_reality_check.WORLD_PAD_E_GRID
+
+
 def fit_ur12e(quick: bool) -> dict:
+    """Drive on train (fit_ultisim), then the pad modulus on train stop-width error over the episodes the full World
+    config finishes (failures counted, not scored)."""
     R = rc_module()
     split = R.make_split()
     train = split["train"][:4] if quick else split["train"]
     prm = R.fit_ultisim(train)
-    R.WORLD_OPTS[:] = []
-    pad_e, scores = R.fit_world(train, prm, JOBS)
-    return {"drive": prm, "pad_e": pad_e, "fit_train_stop_mae_mm": {f"{k:.1e}": s for k, s in scores.items()}}
+    scores = {}
+    for pad_e in WORLD_PAD_E_GRID:
+        runs, fails, stats = world_replays(train, prm, pad_e, FULL["world"])
+        scores[pad_e] = world_score(train, runs, fails, stats)
+        print(f"pad_e {pad_e:.1e}: {scores[pad_e].get('stop_width_mae_mm')} mm, {len(fails)} failed", flush=True)
+    pad_e = min(scores, key=lambda k: scores[k].get("stop_width_mae_mm", float("inf")))
+    return {"drive": prm, "pad_e": pad_e, "fit_train": {f"{k:.1e}": v for k, v in scores.items()}}
 
 
 def ur12e_world(world: dict, fits: dict, parts: tuple[str, ...], quick: bool) -> dict:
     R = rc_module()
     split = R.make_split()
-    R.WORLD_OPTS[:] = kv(world)
     out = {}
     for part in parts:
         ids = split[part][:3] if quick else split[part]
         t0 = time.perf_counter()
-        try:
-            runs = R.run_ultisim_world(ids, fits["ur12e"]["drive"], fits["ur12e"]["pad_e"], JOBS)
-        except subprocess.CalledProcessError as e:  # a solver failure under this option is the result
-            out[part] = {"failed": " | ".join(ln for ln in e.stderr.splitlines() if "panicked" in ln or "failed" in ln) or e.stderr[-400:]}
-            continue
-        sc = R.score(ids, runs)
-        sc["wall_s"] = time.perf_counter() - t0
-        sc["per_episode_ms"] = float(np.mean([R.WALL_MS[("ultisim_world", i)] for i in ids]))
-        sc["world_steps"] = int(sum(R.WORLD_STATS[i]["world_steps"] for i in ids))
-        out[part] = sc
+        runs, fails, stats = world_replays(ids, fits["ur12e"]["drive"], fits["ur12e"]["pad_e"], world)
+        out[part] = world_score(ids, runs, fails, stats)
+        out[part]["wall_s"] = time.perf_counter() - t0
     return out
 
 
@@ -484,7 +524,6 @@ def speed_suite(fits: dict, quick: bool) -> dict:
             JOBS = batch_jobs
             r, wall = timed(lambda: push_world(bat_push, v["world"], mu))
             row["push_batched_trials_per_s"] = len(bat_push) / wall if "failed" not in r else r["failed"]
-            R.WORLD_OPTS[:] = kv(v["world"])
             r, wall = timed(lambda: ur12e_world(v["world"], fits, ("test",), quick)["test"])
             row["ur12e_batched_episodes_per_s"] = len(rc_test) / wall if "failed" not in r else r["failed"]
         else:
@@ -580,9 +619,27 @@ def part_pair(r: dict | None, key: str) -> str:
     return txt
 
 
+def failures(r: dict) -> str:
+    """Solver failures over every evaluated trial of the variant: pushes and UR12e episodes (test + holdout), lean
+    angles (all parts), the drop and the seat. Format: failed/total, per case."""
+    parts = []
+    for case in ("mit_push", "ur12e_replay"):
+        if case in r:
+            f = sum(r[case][p].get("n_failed", 0) for p in ("test", "holdout") if p in r[case])
+            n = sum(r[case][p].get("n", r[case][p].get("n_episodes", 0) + r[case][p].get("n_failed", 0)) for p in ("test", "holdout") if p in r[case])
+            parts.append(f"{case} {f}/{n}")
+    if "leaning_bolt" in r:
+        lb = r["leaning_bolt"]
+        parts.append(f"lean {sum(len(lb[p]['failed']) for p in lb)}/{sum(len(lb[p]['per_angle']) for p in lb)}")
+    for case in ("free_flight", "seat_bolt"):
+        if case in r:
+            parts.append(f"{case} {int('failed' in r[case])}/1")
+    return ", ".join(parts)
+
+
 def row_cells(name: str, r: dict, speed: dict) -> dict[str, str]:
     sp = speed.get(name, {})
-    cells = {}
+    cells = {"solver failures": failures(r)} if any(c in r for c in ("mit_push", "leaning_bolt")) else {}
     if "mit_push" in r:
         cells["MIT Push pos RMSE mm"] = part_pair(r["mit_push"], "pos_rmse_mm")
     if "ur12e_replay" in r:
@@ -658,6 +715,10 @@ def main() -> None:
     fits = json.loads(Path(args.fits).read_text()) if args.fits else {}
     hw = hardware(args.machine, 1)
     hw.update(world_processes_per_case=JOBS, python=platform.python_version())
+    if Path("/proc/cpuinfo").exists():  # Modal reports "unknown" through platform; read the vendor fields directly
+        info = Path("/proc/cpuinfo").read_text().splitlines()
+        hw["cpu"] = next((ln.split(":", 1)[1].strip() for ln in info if ln.split(":")[0].strip() in ("model name", "vendor_id")), hw["cpu"])
+        hw["cpu_quota"] = Path("/sys/fs/cgroup/cpu.max").read_text().strip() if Path("/sys/fs/cgroup/cpu.max").exists() else "n/a"
     res = run_unit(args.unit, fits, args.quick)
     hw["load_average_end"] = list(os.getloadavg())
     out = Path(args.out or ROOT / "tmp" / "ablation" / f"{args.unit}{'_quick' if args.quick else ''}.json")
