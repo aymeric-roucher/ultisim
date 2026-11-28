@@ -2,7 +2,7 @@
 
 Variational Rust robotics physics simulator designed to beat MuJoCo on contact accuracy, full-mesh material deformation, static friction stability, closed-loop kinematic linkages, and exact differentiability while running faster than MuJoCo on commodity hardware.
 
-## UltiBench v0.2: Speed vs Accuracy Pareto Frontier and Paired Advantage (379 Held-Out Real-World Tests)
+## UltiBench v0.2: Speed vs Accuracy Pareto Frontier and Paired Advantage (347 Real Recordings + 22 `[analytic]` Physics Checks)
 
 ### 1. Aggregate Pareto frontier (`fast -> balanced -> accurate -> ultra`)
 
