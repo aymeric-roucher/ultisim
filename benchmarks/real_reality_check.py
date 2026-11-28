@@ -60,8 +60,12 @@ def write_fixtures(n_fk: int = 40, seed: int = 0) -> None:
         + "\n".join(lines) + "\n")
 
     # Linkage: zero gravity, drive to a set of commands, settle, read the driver angle and pad poses
-    # in the gripper base frame. MuJoCo's loop closure is soft (solref 0.005), so expect sub-mm residuals.
+    # in the gripper base frame. MuJoCo's loop closure is soft (solref 0.005): the stock spring-link
+    # preload (stiffness 0.05, springref -25.62, about 1.3 N m) stretches it by up to ~1 mm, so the
+    # preload is zeroed here to compare geometry, not compliance.
     m.opt.gravity[:] = 0.0
+    for side in ("right", "left"):
+        m.jnt_stiffness[m.joint(f"gripper/{side}_spring_link_joint").id] = 0.0
     act = m.actuator(E.GRIPPER_ACTUATOR).id
     jd = m.joint(E.GRIPPER_JOINT).id
     pads = [m.geom(p).id for p in PADS]

@@ -1,6 +1,7 @@
 pub mod abd;
 pub mod arm;
 pub mod fem;
+pub mod gripper;
 pub mod ipc;
 pub mod math;
 pub mod scene;
