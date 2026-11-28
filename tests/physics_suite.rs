@@ -359,3 +359,20 @@ fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
     assert!(fast.coarse_steps > 0 && fast.wall_s < fine.wall_s);
     assert!(fast.wall_s < reference.wall_s);
 }
+
+// ----- Integration: real meshes in the World -----
+
+#[test]
+fn test_world_real_mesh_stack_contacts_both_ways() {
+    use ultisim::scene::world_mesh_stack;
+    let r = world_mesh_stack(SolverOptions::fast());
+    println!(
+        "WORLD MESH STACK: nut on washer {} contacts, washer on nut {}, gap diff {:.2e} m, normal diff {:.2e}, nut rest {:.4} mm, washer rest {:.4} mm, speed {:.2e} m/s, min gap {:.3e} m, wall {:.1} s",
+        r.nut_on_washer, r.washer_on_nut, r.max_gap_diff, r.max_normal_diff, r.nut_rest_m * 1e3, r.washer_rest_m * 1e3, r.max_speed, r.min_gap_m, r.wall_s
+    );
+    assert!(r.min_gap_m > 0.0, "no interpenetration");
+    assert!(r.nut_on_washer > 0 && r.washer_on_nut > 0, "body-vs-body contact must act in both directions");
+    assert!(r.max_gap_diff < 1e-12 && r.max_normal_diff < 1e-9, "World contact must equal body_mesh_contacts");
+    assert!(r.nut_rest_m.abs() < 1e-4 && r.washer_rest_m.abs() < 1e-4, "parts must rest flat on each other");
+    assert!(r.max_speed < 1e-3, "stack must come to rest");
+}

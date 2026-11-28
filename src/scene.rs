@@ -1582,3 +1582,113 @@ pub fn world_planar_push(
         w.stats.clone(),
     )
 }
+
+// ----- Real meshes in the World (vendored Reality Check assets in assets/rc) -----
+
+/// Load a vendored Reality Check mesh: STL in millimetres (fixture frame), OBJ in metres with zero-volume
+/// fins removed.
+pub fn rc_asset_mesh(name: &str) -> crate::mesh::TriMesh {
+    use crate::mesh::TriMesh;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rc").join(name);
+    if name.ends_with(".stl") {
+        TriMesh::load_stl(&path).unwrap_or_else(|e| panic!("{name}: {e}")).transformed(1e-3, Mat3::IDENTITY, Vec3::ZERO)
+    } else {
+        let mut m = TriMesh::load_obj(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        m.remove_cancelling_pairs();
+        m
+    }
+}
+
+/// The real fixture as a static World shape (exact mesh field within `band` of the surface).
+pub fn rc_fixture_shape(band: f64) -> Arc<crate::mesh::MeshSdf> {
+    Arc::new(crate::mesh::MeshSdf::new(rc_asset_mesh("fixture_body.stl"), 1e-3, band).expect("fixture mesh field"))
+}
+
+/// A rigid part from a closed mesh: centred on its centre of mass, adaptive surface samples (faces at
+/// `spacing`, feature edges at `edge_spacing`) and its own mesh field as the shape other points touch.
+pub struct MeshPart {
+    pub body: Body,
+    /// Centre of mass in the mesh's own frame.
+    pub com: Vec3,
+    /// Bounds of the centred mesh.
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub sdf: Arc<crate::mesh::MeshSdf>,
+}
+
+pub fn mesh_part(mesh: &crate::mesh::TriMesh, density: f64, spacing: f64, edge_spacing: f64, band: f64, friction: FrictionParams) -> MeshPart {
+    use crate::mesh::{sample_surface, MeshSdf};
+    let mp = mesh.mass_properties(density);
+    let centred = mesh.transformed(1.0, Mat3::IDENTITY, -mp.com);
+    let (lo, hi) = centred.bounds();
+    let samples = sample_surface(&centred, spacing, edge_spacing, 30.0);
+    let radius = lo.norm().max(hi.norm()) * 1.0001;
+    let sdf = Arc::new(MeshSdf::new(centred, (0.25 * spacing).max(2.5e-4), band).expect("part mesh field"));
+    let i = mp.inertia_com;
+    let body = Body::from_inertia(mp.mass, [i.0[0][0], i.0[1][1], i.0[2][2]], mp.volume, 1.0e9, samples, Some(sdf.clone() as Arc<dyn Sdf>), friction, radius);
+    MeshPart { body, com: mp.com, lo, hi, sdf }
+}
+
+/// Printed PLA on PLA (rc_engine prints every part in grey PLA).
+pub const PLA_FRICTION: FrictionParams = FrictionParams { mu_static: 0.45, mu_kinetic: 0.35, v_stribeck: 0.01, eps_v: 1.0e-5 };
+pub const PLA_DENSITY: f64 = 680.0;
+
+#[derive(Clone, Debug)]
+pub struct WorldMeshStackResult {
+    /// Contacts of nut samples on the washer field and of washer samples on the nut field at rest.
+    pub nut_on_washer: usize,
+    pub washer_on_nut: usize,
+    /// Largest |gap| and normal difference between World contacts and `mesh::body_mesh_contacts`.
+    pub max_gap_diff: f64,
+    pub max_normal_diff: f64,
+    /// Nut bottom above the washer top, washer bottom above the fixture top (m).
+    pub nut_rest_m: f64,
+    pub washer_rest_m: f64,
+    pub max_speed: f64,
+    pub min_gap_m: f64,
+    pub wall_s: f64,
+}
+
+/// Real M16 washer dropped on the real fixture's top face, real M16 nut dropped on the washer: three
+/// mesh fields, body-vs-body contact through each body's samples against the other's field.
+pub fn world_mesh_stack(opts: SolverOptions) -> WorldMeshStackResult {
+    let band = 1e-3;
+    let washer = mesh_part(&rc_asset_mesh("washer_m16.obj"), PLA_DENSITY, 1.5e-3, 0.5e-3, band, PLA_FRICTION);
+    let nut = mesh_part(&rc_asset_mesh("nut_m16.obj"), PLA_DENSITY, 1.5e-3, 0.5e-3, band, PLA_FRICTION);
+    let (w_lo, w_hi, n_lo) = (washer.lo.0[2], washer.hi.0[2], nut.lo.0[2]);
+    let (w_sdf, n_sdf) = (washer.sdf.clone(), nut.sdf.clone());
+    let top = 0.115;
+    let xy = [0.040, -0.045]; // flat block top, clear of every bore and pocket
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(rc_fixture_shape(band), PLA_FRICTION);
+    let wz = top + 2e-4 - w_lo;
+    w.add_body(washer.body, Pose::new(Mat3::IDENTITY, Vec3::new(xy[0], xy[1], wz)), Vec3::ZERO, Vec3::ZERO);
+    let nz = wz + w_hi + 1e-3 - n_lo;
+    w.add_body(nut.body, Pose::new(Mat3::rot_z(0.3), Vec3::new(xy[0] + 5e-4, xy[1], nz)), Vec3::ZERO, Vec3::ZERO);
+    let t0 = Instant::now();
+    w.advance_to(0.25);
+    let wall_s = t0.elapsed().as_secs_f64();
+    let qs = [w.body_pose_q(0), w.body_pose_q(1)];
+    let sdfs = [w_sdf, n_sdf];
+    let (mut nut_on_washer, mut washer_on_nut, mut max_gap_diff, mut max_normal_diff) = (0, 0, 0.0_f64, 0.0_f64);
+    for c in w.contacts() {
+        if let (crate::world::PointSrc::Body { b, local }, crate::world::ShapeSrc::Body(b2)) = (c.point, c.shape) {
+            if b == 1 { nut_on_washer += 1 } else { washer_on_nut += 1 }
+            let r = crate::mesh::body_mesh_contacts(&[local], &qs[b], &sdfs[b2], &qs[b2], f64::INFINITY);
+            max_gap_diff = max_gap_diff.max((r[0].d - c.gap).abs());
+            max_normal_diff = max_normal_diff.max((r[0].normal - c.normal).norm());
+        }
+    }
+    let speed = |b: usize| w.v[4 * b].norm();
+    WorldMeshStackResult {
+        nut_on_washer,
+        washer_on_nut,
+        max_gap_diff,
+        max_normal_diff,
+        nut_rest_m: (w.body_pos(1).0[2] + n_lo) - (w.body_pos(0).0[2] + w_hi),
+        washer_rest_m: w.body_pos(0).0[2] + w_lo - top,
+        max_speed: speed(0).max(speed(1)),
+        min_gap_m: w.stats.min_gap,
+        wall_s,
+    }
+}
