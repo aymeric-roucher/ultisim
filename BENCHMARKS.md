@@ -48,5 +48,3 @@ chamfered bore in MuJoCo (48 convex sectors) and ultisim; every contact case rep
 - **Real Soft Tactile & Elastomer Indentation Datasets**
   - Lab-CORO TactileDataset (15,400 real + 15,400 Abaqus + 15,400 Isaac Gym on Robotiq 2F-85): https://github.com/Lab-CORO/TactileDataset *(currently awaiting their WD MyCloud NAS to come back online)*.
   - Real elastomer indentation benchmark (Frontiers in Robotics and AI, 2025): https://www.frontiersin.org/journals/robotics-and-ai/articles/10.3389/frobt.2025.1639524/full.
-- **NVIDIA Isaac Sim / PhysX 5 Linux GPU Evaluation**
-  - Script: `benchmarks/compare_vs_isaac.py` (run on a Linux host with an NVIDIA RTX GPU to populate the 3rd simulator column directly into `ultibench_results.json`).
