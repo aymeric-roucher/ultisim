@@ -545,6 +545,8 @@ fn main() {
         "throughput_batch" => throughput_batch(),
         "ultibench_leaning_batch" => ultibench_leaning_batch(),
         "pool_ablation" => pool_ablation(),
+        "world_batch" => world_batch(),
+        "leaning_batch" => leaning_batch(args[2].parse().unwrap(), args[3].parse().unwrap()),
         other => panic!("unknown mode: {other}"),
     }
 }
@@ -634,7 +636,7 @@ fn ground_truth_metric(kind: SceneKind, r: &Run) -> f64 {
 }
 
 fn throughput_batch() {
-    let max_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let max_threads = bench_threads();
     let scenes: [(&str, SceneKind, usize, usize); 2] = [
         ("chamfer_hole", SceneKind::ChamferHole { jitter_m: 0.0015 }, 16, 80),
         ("leaning_bolt", SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 }, 10, 1200),
@@ -721,7 +723,7 @@ fn throughput_batch() {
 /// steps at 10); the reference config must reproduce it bit for bit.
 fn ultibench_leaning_batch() {
     let tilts = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0];
-    let max_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let max_threads = bench_threads();
     let configs = [
         ("reference", BatchConfig { threads: 1, layout: Layout::Aos, max_newton: 10, chunk: 0, pool: false }),
         ("full_fast", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 10, chunk: 1, pool: true }),
@@ -792,7 +794,7 @@ fn cpu_seconds() -> f64 {
 /// runs, plus process CPU time (user + system), which counts thread creation and wake-up work whatever the
 /// background load. Then the bare dispatch cost: empty jobs, one per thread.
 fn pool_ablation() {
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let threads = bench_threads();
     let kind = SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 };
     let steps = 200;
     let reps = 7;
@@ -857,5 +859,104 @@ fn pool_ablation() {
     println!(
         "{{\"scene\": \"leaning bolt, 200 steps of 50 ms\", \"threads\": {threads}, \"timing\": \"minimum of {reps} interleaved runs (wall time and process CPU time of step calls), bitwise equal results\", \"rows\": [{}], \"bare_dispatch_{threads}_empty_jobs\": {{{}}}}}",
         rows.join(", "), bare.join(", ")
+    );
+}
+
+/// World environments through `WorldBatch` (persistent pool, one env per job), 1 s of simulated time in
+/// 50 ms control steps, against advancing the same Worlds one after the other on one thread. Minimum
+/// wall time of 3 runs; work counts (World steps, Newton iterations) are summed over environments.
+fn world_batch() {
+    use ultisim::batch::WorldBatch;
+    use ultisim::scene::{hole_insertion_world, leaning_bolt_world};
+    use ultisim::world::World;
+    let threads = bench_threads();
+    let opts = SolverOptions::fast();
+    let frac = |e: usize| ((e * 7919) % 1000) as f64 / 999.0 * 2.0 - 1.0;
+    let scenes: [(&str, Box<dyn Fn(usize) -> World>); 2] = [
+        ("leaning_bolt", Box::new(move |e| leaning_bolt_world(8.0 + 3.0 * frac(e), opts))),
+        ("bolt_in_hole", Box::new(move |_| hole_insertion_world(false, [0.0, 0.0], opts))),
+    ];
+    let steps = 20;
+    let mut out = Vec::new();
+    for (name, make) in &scenes {
+        let mut rows = Vec::new();
+        for &n in &[1usize, 4, 16, 64, 256, 1024] {
+            let states: Vec<_> = (0..n).map(|e| make(e).snapshot()).collect();
+            let mut best = f64::INFINITY;
+            let mut last = None;
+            for _ in 0..3 {
+                let mut batch = WorldBatch::new(make(0), states.clone(), threads, 1, true);
+                let t0 = Instant::now();
+                for k in 1..=steps {
+                    batch.advance_to(k as f64 * 0.05);
+                }
+                best = best.min(t0.elapsed().as_secs_f64());
+                last = Some(batch);
+            }
+            let batch = last.unwrap();
+            let serial = if n <= 64 {
+                let mut s_best = f64::INFINITY;
+                let mut equal = true;
+                for _ in 0..3 {
+                    let t0 = Instant::now();
+                    let fin: Vec<_> = (0..n).map(|e| {
+                        let mut w = make(e);
+                        for k in 1..=steps {
+                            w.advance_to(k as f64 * 0.05);
+                        }
+                        w.snapshot()
+                    }).collect();
+                    s_best = s_best.min(t0.elapsed().as_secs_f64());
+                    equal &= fin == batch.states;
+                }
+                format!("\"serial_one_thread_env_steps_per_s\": {:.1}, \"batch_speedup_vs_serial\": {:.2}, \"bitwise_equal_to_serial\": {equal}", (n * steps) as f64 / s_best, s_best / best)
+            } else {
+                "\"serial_one_thread_env_steps_per_s\": null".into()
+            };
+            let world_steps: usize = batch.states.iter().map(|s| s.stats.steps).sum();
+            let newton: usize = batch.states.iter().map(|s| s.stats.newton_iters).sum();
+            rows.push(format!(
+                "{{\"n_envs\": {n}, \"wall_s\": {best:.4}, \"env_control_steps_per_s\": {:.1}, \"world_steps\": {world_steps}, \"newton_iters\": {newton}, \"world_steps_per_s\": {:.1}, \"bytes_per_env\": {}, \"total_state_bytes\": {}, {serial}}}",
+                (n * steps) as f64 / best, world_steps as f64 / best, batch.bytes_per_env(), batch.bytes_per_env() * n
+            ));
+        }
+        out.push(format!("\"{name}\": [{}]", rows.join(", ")));
+    }
+    println!(
+        "{{\"what\": \"WorldBatch, SolverOptions::fast, 1 s simulated in 50 ms control steps (adaptive inner steps), {threads} threads on the persistent pool\", \"timing\": \"minimum of 3 runs\", {}}}",
+        out.join(", ")
+    );
+}
+
+/// Worker threads: `ULTISIM_THREADS` when set (so every simulator gets the same explicit CPU count),
+/// else every core the OS reports.
+fn bench_threads() -> usize {
+    match std::env::var("ULTISIM_THREADS") {
+        Ok(v) => v.parse().expect("ULTISIM_THREADS must be a positive integer"),
+        Err(_) => std::thread::available_parallelism().expect("available_parallelism").get(),
+    }
+}
+
+/// Leaning bolt (8 deg +- 3 deg past tip-over), `n` environments for `steps` 50 ms steps on
+/// `bench_threads()` threads (pool, SoA, dynamic 8-env chunks; one thread: the serial path). Prints
+/// construction time, stepping wall time after the first 5 steps (as the other simulators), and the creep (mean |tilt change| from step 5 to the end).
+fn leaning_batch(n: usize, steps: usize) {
+    let threads = bench_threads();
+    let kind = SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 };
+    let cfg = BatchConfig { threads, layout: Layout::Soa, max_newton: 10, chunk: 8, pool: threads > 1 };
+    let t0 = Instant::now();
+    let mut batch = AbdBatch::new(AbdScene::new(kind), n, cfg, 1000);
+    let init_s = t0.elapsed().as_secs_f64();
+    batch.step_n(5);
+    let tilt5: Vec<f64> = (0..n).map(|i| tilt_deg(&batch.q(i))).collect();
+    let t1 = Instant::now();
+    for _ in 5..steps {
+        batch.step();
+    }
+    let wall = t1.elapsed().as_secs_f64();
+    let creep = (0..n).map(|i| (tilt_deg(&batch.q(i)) - tilt5[i]).abs()).sum::<f64>() / n as f64;
+    println!(
+        "{{\"simulator\": \"ultisim\", \"n_envs\": {n}, \"threads\": {threads}, \"control_steps\": {steps}, \"init_s\": {init_s:.6}, \"wall_s_after_step_5\": {wall:.6}, \"env_steps_per_s\": {:.1}, \"mean_abs_tilt_change_deg\": {creep:.6}}}",
+        (n * (steps - 5)) as f64 / wall
     );
 }
