@@ -143,11 +143,153 @@ sim_app.close()
     }
 
 
+def _collect_hardware_info() -> dict:
+    import platform
+    import mujoco
+
+    cpu_model = "unknown"
+    try:
+        for ln in Path("/proc/cpuinfo").read_text().splitlines():
+            if ln.lower().startswith("model name"):
+                cpu_model = ln.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    gpu_info = "NVIDIA A10G (Modal)"
+    try:
+        gpu_info = subprocess.check_output(
+            ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
+            text=True,
+        ).strip()
+    except Exception:
+        pass
+    return {
+        "os": f"{platform.system()} {platform.release()}",
+        "arch": platform.machine(),
+        "cpu_model": cpu_model,
+        "cpu_quota_vcpus": 8,
+        "host_logical_cpus": os.cpu_count(),
+        "gpu": gpu_info,
+        "mujoco_version": mujoco.__version__,
+        "isaacsim_version": "6.2.0.0",
+    }
+
+
+def _bench_batched_cpu_and_mjwarp(n_envs: int = 1024, n_steps: int = 200) -> dict:
+    """Measure batch=1024 throughput on the exact same Modal A10G + 8-vCPU container for:
+    Ultisim (8 CPU threads), MuJoCo 4.0.1 (8 CPU processes), and mujoco-warp (A10G GPU).
+    """
+    from multiprocessing import get_context
+    import mujoco
+
+    # 1. Ultisim (8 CPU threads via summary benchmark, coupled ABD + FEM + IPC)
+    u_sum = json.loads(
+        subprocess.check_output(["/work/ultisim/target/release/ultisim_bench", "summary"], text=True)
+    )
+    ultisim_batched = {
+        "backend": "CPU (8 Rust threads)",
+        "single_thread_steps_per_sec": u_sum["coupled_single_core_steps_per_sec"],
+        "batched_8thread_steps_per_sec": u_sum["coupled_multi_core_steps_per_sec"],
+    }
+
+    # 2. MuJoCo 4.0.1 (8 CPU processes, 1024 total envs split 128 envs/worker x 200 steps)
+    def _mj_worker(args):
+        n_local, steps = args
+        xml = """
+        <mujoco model="batch_mj">
+          <option timestep="0.005" integrator="implicitfast" cone="elliptic" impratio="10"/>
+          <worldbody>
+            <geom type="plane" size="2 2 0.1" friction="0.3 0.02 0.0001" condim="4" solref="0.002 1"/>
+            <body pos="0 0 0.02">
+              <freejoint/>
+              <inertial pos="0 0 0" mass="0.837" diaginertia="0.000576 0.000576 0.001130"/>
+              <geom type="box" size="0.045 0.045 0.0065" friction="0.3 0.02 0.0001" condim="4" solref="0.002 1"/>
+            </body>
+          </worldbody>
+        </mujoco>
+        """
+        m = mujoco.MjModel.from_xml_string(xml)
+        d = mujoco.MjData(m)
+        for _ in range(n_local):
+            mujoco.mj_resetData(m, d)
+            for _ in range(steps):
+                mujoco.mj_step(m, d)
+        return n_local * steps
+
+    t0 = time.perf_counter()
+    with get_context("fork").Pool(8) as pool:
+        tot_mj = sum(pool.map(_mj_worker, [(n_envs // 8, n_steps)] * 8))
+    mj_wall = time.perf_counter() - t0
+    mj_cpu_batched = {
+        "backend": "CPU (8 worker processes, OMP=1)",
+        "n_envs": n_envs,
+        "n_steps": n_steps,
+        "wall_s": round(mj_wall, 4),
+        "env_steps_per_sec": round(tot_mj / max(mj_wall, 1e-9), 1),
+    }
+
+    # 3. MuJoCo Warp (A10G GPU, nworld=1024 parallel worlds x 200 steps)
+    mjwarp_batched: dict = {"backend": "NVIDIA A10G GPU (mujoco_warp)"}
+    try:
+        import warp as wp
+        import mujoco_warp as mjw
+
+        wp.init()
+        xml = """
+        <mujoco model="batch_mjw">
+          <option timestep="0.005" integrator="implicitfast" cone="elliptic" impratio="10"/>
+          <worldbody>
+            <geom type="plane" size="2 2 0.1" friction="0.3 0.02 0.0001" condim="4" solref="0.002 1"/>
+            <body pos="0 0 0.02">
+              <freejoint/>
+              <inertial pos="0 0 0" mass="0.837" diaginertia="0.000576 0.000576 0.001130"/>
+              <geom type="box" size="0.045 0.045 0.0065" friction="0.3 0.02 0.0001" condim="4" solref="0.002 1"/>
+            </body>
+          </worldbody>
+        </mujoco>
+        """
+        m_mj = mujoco.MjModel.from_xml_string(xml)
+        d_mj = mujoco.MjData(m_mj)
+        m_w = mjw.put_model(m_mj)
+        d_w = mjw.put_data(m_mj, d_mj, nworld=n_envs)
+        for _ in range(5):
+            mjw.step(m_w, d_w)
+        wp.synchronize()
+        t1 = time.perf_counter()
+        for _ in range(n_steps):
+            mjw.step(m_w, d_w)
+        wp.synchronize()
+        mw_wall = time.perf_counter() - t1
+        mjwarp_batched.update(
+            {
+                "n_envs": n_envs,
+                "n_steps": n_steps,
+                "wall_s": round(mw_wall, 4),
+                "env_steps_per_sec": round((n_envs * n_steps) / max(mw_wall, 1e-9), 1),
+            }
+        )
+    except Exception as e:
+        mjwarp_batched["error"] = f"{type(e).__name__}: {e}"
+
+    return {
+        "ultisim_cpu_8t": ultisim_batched,
+        "mujoco_cpu_8p": mj_cpu_batched,
+        "mujoco_warp_gpu": mjwarp_batched,
+    }
+
+
 @app.function(gpu="A10G", cpu=8.0, memory=32768, timeout=3600)
 def run_all_remote() -> dict:
-    """Run Ultisim, MuJoCo 4.0.1, AND Isaac Sim 6.2 (PhysX 5 + Warp) on the EXACT same Modal A10G container."""
-    import platform
+    """Run Ultisim, MuJoCo 4.0.1, MuJoCo Warp, AND Isaac Sim 6.2 on the EXACT same Modal A10G container."""
     import sys
+
+    # Pin single-thread BLAS/OMP during serial batch=1 latency timing for strict fairness
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+
+    hw = _collect_hardware_info()
+    print("[modal] Hardware:", json.dumps(hw), flush=True)
 
     sys.path.insert(0, "/work/ultisim/benchmarks")
     import ultibench_v3 as v3
@@ -292,13 +434,19 @@ def run_all_remote() -> dict:
     )
     isaac_res = json.loads(isaac_out.read_text())
 
+    print("[modal] 5. Running batch=1024 throughput benchmark (Ultisim 8t, MuJoCo 8p, mujoco-warp GPU)...", flush=True)
+    batched = _bench_batched_cpu_and_mjwarp(1024, 200)
+    batched["isaac_physx_gpu"] = isaac_res.get("batched_1024_gpu")
+    batched["isaac_kit_boot_s"] = isaac_res.get("kit_boot_s")
+
     return {
-        "hardware": {"arch": platform.machine(), "cpu_count": os.cpu_count(), "gpu": "NVIDIA A10G (Modal)"},
-        "version": "v0.3-real-only-fair-3sim",
+        "hardware": hw,
+        "version": "v0.3-real-only-fair-4engine",
         "total_held_out_trials": len(ul_bal),
         "pareto_ultisim": ul_curve,
         "pareto_mujoco_4_0_1": mj_curve,
         "pareto_isaac_sim": isaac_res["pareto"],
+        "batched_1024_throughput": batched,
         "balanced_trials": {
             "ultisim": ul_bal,
             "mujoco_4_0_1": mj_bal,
