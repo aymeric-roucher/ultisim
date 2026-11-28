@@ -571,16 +571,16 @@ def plot_headline(summary: dict) -> None:
     mj_ms = summary["headline"]["mujoco_median_wall_ms"]
     n_tot = summary["total_held_out_trials"]
 
-    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(15, 6.8), gridspec_kw={"width_ratios": [1, 1.25], "wspace": 0.42})
+    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(14, 7), gridspec_kw={"width_ratios": [1, 1.25], "wspace": 0.42})
     style_axes(ax_sc)
     style_axes(ax_bar, grid_axis="x")
 
     # Left: one aggregate point per simulator, labelled directly
     ax_sc.scatter([mj_ms], [mj_sim], c=MUJOCO, marker="s", s=280, edgecolors="white", linewidths=1.5, zorder=5)
     ax_sc.scatter([ul_ms], [ul_sim], c=ULTISIM, marker="o", s=300, edgecolors="white", linewidths=1.5, zorder=5)
-    ax_sc.annotate(f"Ultisim\n{ul_sim:.1f}%, {ul_ms:.1f} ms", (ul_ms, ul_sim), xytext=(16, 0),
+    ax_sc.annotate(f"Ultisim\n{ul_sim:.1f}%, {ul_ms:.2f} ms", (ul_ms, ul_sim), xytext=(16, 0),
                    textcoords="offset points", va="center", fontsize=ANNOT_SIZE, fontweight="bold", color=ULTISIM)
-    ax_sc.annotate(f"MuJoCo 4.0.1\n{mj_sim:.1f}%, {mj_ms:.1f} ms", (mj_ms, mj_sim), xytext=(-16, 0),
+    ax_sc.annotate(f"MuJoCo 4.0.1\n{mj_sim:.1f}%, {mj_ms:.2f} ms", (mj_ms, mj_sim), xytext=(-16, 0),
                    textcoords="offset points", va="center", ha="right", fontsize=ANNOT_SIZE, fontweight="bold",
                    color=MUJOCO)
     clean_axis(ax_sc, "x", [ul_ms, mj_ms], scale="log", unit=" ms")
@@ -619,10 +619,11 @@ def plot_headline(summary: dict) -> None:
         f"At balanced settings Ultisim matches reality {ul_sim - mj_sim:.0f} points better than MuJoCo 4.0.1 "
         f"with a {mj_ms / ul_ms:.1f}x shorter median trial time",
         f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores ({ul_sim:.1f}% vs {mj_sim:.1f}%; "
-        f"{n_tot} held-out tests, Apple M4). Timings from the benchmarks/ultibench.py run.",
+        f"{n_tot} held-out tests, Apple M4).",
     )
-    footnote(fig, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.")
-    fig.subplots_adjust(left=0.07, right=0.94, top=top - 0.08, bottom=0.15)
+    footnote(fig, "Left panel y axis starts at 55%. Timing run: headline. Absolute times differ from the profile sweep."
+             "\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
+    fig.subplots_adjust(left=0.07, right=0.93, top=top - 0.08, bottom=0.18)
     save(fig, "ultibench_headline_scatter")
 
 

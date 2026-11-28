@@ -32,7 +32,7 @@ LOSS_WASH = "#FBEFEC"
 CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     # key: (label, colour, marker)
     # Okabe-Ito based, avoiding the Ultisim terracotta and MuJoCo navy used for simulators
-    "mit_push": ("Real MIT push", "#3A9AD9", "o"),
+    "mit_push": ("Real MIT push", "#7A7A7A", "o"),
     "copper_rings": ("Real Franka ring insert", "#E69F00", "s"),
     "ur12e_gripper": ("Real UR12e gripper", "#7A4FA0", "^"),
     "leaning_bolt": ("Leaning bolt 60 s creep", "#009E73", "D"),
@@ -111,7 +111,7 @@ def fmt_number(v: float) -> str:
 
 def tick_label(v: float, unit: str, decimals: int | None = None, powers: bool = False) -> str:
     """Tick text. `decimals` fixes linear precision; `powers` writes every power of ten except 1 and 10 as 10^k."""
-    if powers and v > 0 and round(math.log10(v)) not in (0, 1):
+    if powers and v > 0:
         return f"$10^{{{round(math.log10(v))}}}${unit}"
     if unit == " ms" and v >= 1000:
         return f"{fmt_number(v / 1000)} s"
@@ -126,7 +126,7 @@ def ratio_label(r: float) -> str:
     if r >= 0.01:
         return f"{fmt_number(r)}x"
     k = math.floor(math.log10(r))
-    return f"${fmt_number(round_sig(r / 10.0 ** k))}\\times10^{{{k}}}$x"
+    return f"${fmt_number(round_sig(r / 10.0 ** k))}\\times10^{{{k}}}$x\n(about {round_sig(1 / r):,.10g}x faster)"
 
 
 def footnote(fig: plt.Figure, text: str, x: float = 0.02) -> None:
