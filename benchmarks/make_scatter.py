@@ -169,9 +169,9 @@ def plot_scatter(
         style_axes(ax)
         for pts, color, marker, z in ((mj, MUJOCO, "s", 3), (ul, ULTISIM, "o", 4)):
             ax.scatter([p["wall_ms"] for p in pts], [p[key] for p in pts], c=color, marker=marker,
-                       alpha=0.65, s=70, edgecolors="white", linewidths=0.6, zorder=z + 8, clip_on=False)
+                       alpha=0.8, s=70, edgecolors="white", linewidths=0.6, zorder=z + 8, clip_on=False)
             ax.scatter([np.mean([p["wall_ms"] for p in pts])], [np.mean([p[key] for p in pts])], c=color,
-                       marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=14, clip_on=False)
+                       marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=9, clip_on=False)
         clean_axis(ax, "x", [p["wall_ms"] for p in ul + mj], scale="log", unit=" ms")
         clean_axis(ax, "y", [0.0] + [p[key] for p in ul + mj], max_intervals=6)
         if all(p[key] == 0.0 for p in ul):
