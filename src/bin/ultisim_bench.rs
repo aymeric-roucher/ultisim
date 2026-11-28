@@ -164,6 +164,25 @@ fn main() {
                 println!("{:.4} {}", res.wall_ms, vals.join(" "));
             }
         }
+        "linkage" => {
+            // 2F-140 pad poses as a function of the drive state. Stdin: one pad gap (m) per line.
+            // Stdout: driver_angle mid_xyz right_pad_xyz left_pad_xyz right_pad_normal_xyz loop_residual
+            // (gripper base frame; gaps beyond the linkage's open gap clamp to fully open).
+            let table = GapTable::new();
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let gap: f64 = line.expect("stdin read failed").trim().parse().expect("gap must be a number");
+                let st = table.state(gap);
+                let mut cols = vec![st.driver];
+                cols.extend(st.pad_midpoint().0);
+                cols.extend(st.pads[0].pos.0);
+                cols.extend(st.pads[1].pos.0);
+                cols.extend(st.pads[0].rot.col(2).0);
+                cols.push(st.residual);
+                let txt: Vec<String> = cols.iter().map(|c| format!("{c:.9e}")).collect();
+                println!("{}", txt.join(" "));
+            }
+        }
         "real_replay" => {
             // Reality Check real-episode replay (benchmarks/real_reality_check.py). One episode per line:
             // delay v_close v_open accel stroke squeeze force_n mass mu substeps opening0 want_tips N

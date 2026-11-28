@@ -111,10 +111,11 @@ pub struct LinkageState {
 }
 
 impl LinkageState {
-    /// Distance between the two pad faces along the right pad normal.
+    /// Signed distance between the two pad faces along the right pad normal (which points away from
+    /// the left pad); negative once the linkage would push the pads through each other.
     pub fn gap(&self) -> f64 {
         let n = self.pads[0].rot.col(2);
-        (self.pads[0].pos - self.pads[1].pos).dot(n).abs() - 2.0 * PAD_HALF_THICKNESS
+        (self.pads[0].pos - self.pads[1].pos).dot(n) - 2.0 * PAD_HALF_THICKNESS
     }
 
     pub fn pad_midpoint(&self) -> Vec3 {
@@ -292,6 +293,9 @@ mod tests {
         let gap_open = g.solve(0.0).gap();
         assert!((g.solve(g.driver_for_gap(0.05)).gap() - 0.05).abs() < 1e-9);
         assert!(gap_open > 0.12 && gap_open < 0.135, "open gap {gap_open}");
+        let gaps: Vec<f64> = (0..=80).map(|i| g.solve(-0.01 * i as f64).gap()).collect();
+        assert!(gaps.windows(2).all(|w| w[1] < w[0]), "gap must fall monotonically as the driver closes");
+        assert!(gaps[80] < 0.0, "fully closed linkage must reach pad contact");
     }
 
     /// Drive: no motion inside the delay window is the caller's job; here speed limit, accel ramp,
