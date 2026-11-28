@@ -77,13 +77,14 @@ def render_chart_1_pareto(pareto: dict) -> None:
         f"Ultisim's fastest profile is {mj[best_mj]['median_ms'] / ul['fast']['median_ms']:.0f}x faster than "
         f"MuJoCo's most accurate one and {ul['fast']['macro_sim_pct'] - mj[best_mj]['macro_sim_pct']:.0f} points "
         "closer to reality",
-        f"Same profile (balanced): Ultisim {mj['balanced']['median_ms'] / ul['balanced']['median_ms']:.1f}x faster and "
+        f"Same profile (balanced) in this sweep: Ultisim {mj['balanced']['median_ms'] / ul['balanced']['median_ms']:.1f}x "
+        "faster and "
         f"{ul['balanced']['macro_sim_pct'] - mj['balanced']['macro_sim_pct']:.0f} points closer. Best similarity: "
         f"Ultisim {ul[best_ul]['macro_sim_pct']:.1f}%, MuJoCo {mj[best_mj]['macro_sim_pct']:.1f}%. "
         "379 held-out tests in 5 regimes, Apple M4.",
     )
     footnote(fig, "Timings come from the profile sweep, a separate run from the headline chart: compare ratios, not "
-             "absolute times.\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
+             "absolute times. Y axis starts at 40%.\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
     fig.subplots_adjust(left=0.11, right=0.82, top=top - 0.04, bottom=0.21)
     save(fig, "ultibench_pareto")
 
@@ -121,8 +122,9 @@ def paired_stats(paired: list[dict]) -> dict:
     }
 
 
-def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_values: list[float]) -> None:
-    """Paired scatter; `x_values` sets the shared clean x range so the MuJoCo and Isaac charts match."""
+def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, reference: list[dict]) -> None:
+    """Paired scatter. `reference` (the MuJoCo pairs) sets the shared x range and regime sizes so the charts match."""
+    x_values = [p["duration_ratio"] for p in reference]
     fig, ax = plt.subplots(figsize=(12, 7))
     style_axes(ax)
     clean_axis(ax, "x", x_values, scale="log", unit="x")
@@ -140,13 +142,17 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
     ax.set_ylabel(f"Error reduction vs {opponent}")
 
     if not paired:
+        ax.text(0.5, 0.5, "PENDING", transform=ax.transAxes, ha="center", va="center", fontsize=90,
+                fontweight="bold", color="#E6E6E6", rotation=20, zorder=0.8)
         ax.text(0.36, 0.25, "No paired data yet.\nRun benchmarks/compare_vs_isaac.py\non a Linux NVIDIA GPU host.",
                 transform=ax.transAxes, ha="center", va="center", fontsize=ANNOT_SIZE + 2, color=INK,
                 bbox=dict(boxstyle="round,pad=0.7", fc="white", ec=INK, lw=1.2))
         top = add_title(fig, f"Ultisim vs {opponent}: paired per-trial comparison pending",
                         "Same axes, metric and 379 held-out tests as the MuJoCo 4.0.1 chart, once run.")
         ax.legend(handles=[plt.Line2D([0], [0], marker=mk, ls="", markerfacecolor=c, markeredgecolor=INK,
-                                      markersize=12, label=lab) for lab, c, mk in CATEGORY_STYLE.values()],
+                                      markersize=12,
+                                      label=f"{lab} (n={sum(p['category'] == cat for p in reference)})")
+                           for cat, (lab, c, mk) in CATEGORY_STYLE.items()],
                   loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE - 1,
                   title="Regime", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
@@ -161,7 +167,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
         sy = [p["err_red_pct"] for p in sub]
         inside = [p["err_red_raw"] >= -100.0 for p in sub]
         ax.scatter([x for x, k in zip(sx, inside) if k], [y for y, k in zip(sy, inside) if k], c=color, marker=marker,
-                   alpha=0.65, s=32, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
+                   alpha=0.5, s=26, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
         ax.scatter([x for x, k in zip(sx, inside) if not k], [-100.0] * inside.count(False), facecolors="none",
                    edgecolors=color, marker=marker, s=30, linewidths=1.1, zorder=10, clip_on=False)
         mx, my = float(np.median(sx)), float(np.median(sy))
@@ -175,7 +181,8 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
         fig,
         f"Ultisim runs faster than {opponent} on {st['faster_pct']:.0f}% of {st['n_trials']} paired held-out "
         f"tests and cuts or ties its error on {st['better_or_tied_pct']:.0f}%",
-        f"Balanced profile. Median of per-trial duration ratios {ratio_label(st['median_duration_ratio'])}; median error "
+        f"Balanced profile. Median of per-trial duration ratios {ratio_label(st['median_duration_ratio'])} (differs from the "
+        f"ratio of median times in the headline chart); median error "
         f"reduction {st['median_error_reduced_pct']:.1f}%; faster and at least as accurate on "
         f"{st['pareto_win_both_pct']:.0f}%.",
     )
@@ -199,9 +206,8 @@ def main() -> None:
 
     render_chart_1_pareto(pareto)
     paired = paired_trials(ub["trials"]["ultisim"], ub["trials"]["mujoco_4_0_1"])
-    xs = [p["duration_ratio"] for p in paired]
-    render_chart_2_paired(paired, "MuJoCo 4.0.1", "ultibench_vs_mujoco_scatter", xs)
-    render_chart_2_paired([], "Isaac Sim (PhysX 5)", "ultibench_vs_isaac_scatter", xs)
+    render_chart_2_paired(paired, "MuJoCo 4.0.1", "ultibench_vs_mujoco_scatter", paired)
+    render_chart_2_paired([], "Isaac Sim (PhysX 5)", "ultibench_vs_isaac_scatter", paired)
     plot_headline(ub["summary"])
     plot_scatter(sc["mit_push"]["ultisim"], sc["mit_push"]["mujoco_4_0_1"],
                  sc["leaning_bolt"]["ultisim"], sc["leaning_bolt"]["mujoco_4_0_1"],

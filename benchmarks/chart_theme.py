@@ -33,7 +33,7 @@ CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     # key: (label, colour, marker)
     # Okabe-Ito based, avoiding the Ultisim terracotta and MuJoCo navy used for simulators
     "mit_push": ("Real MIT push", "#4D4D4D", "o"),
-    "copper_rings": ("Real Franka ring insert", "#E69F00", "s"),
+    "copper_rings": ("Real Franka ring insert", "#B39200", "s"),
     "ur12e_gripper": ("Real UR12e gripper", "#7A4FA0", "^"),
     "leaning_bolt": ("Leaning bolt 60 s creep", "#009E73", "D"),
     "parallel_pinch": ("2F-140 pinch with FEM pad", "#CC79A7", "P"),
@@ -110,10 +110,8 @@ def fmt_number(v: float) -> str:
     return f"{v:.{decimals}f}".rstrip("0").rstrip(".")
 
 
-def tick_label(v: float, unit: str, decimals: int | None = None, powers: bool = False) -> str:
-    """Tick text. `decimals` fixes linear precision; `powers` writes every power of ten except 1 and 10 as 10^k."""
-    if powers and v > 0:
-        return f"$10^{{{round(math.log10(v))}}}${unit}"
+def tick_label(v: float, unit: str, decimals: int | None = None) -> str:
+    """Tick text. `decimals` fixes linear precision; milliseconds of 1000 or more become seconds."""
     if unit == " ms" and v >= 1000:
         return f"{fmt_number(v / 1000)} s"
     if decimals is not None:
@@ -158,9 +156,7 @@ def clean_axis(
             k0, k1 = math.ceil(math.log10(lo) - 1e-9), math.floor(math.log10(hi) + 1e-9)
             stride = max(1, math.ceil((k1 - k0) / max_intervals))
             ticks = [10.0 ** k for k in range(k0, k1 + 1, stride)]
-            powers = k1 - k0 >= 4
         else:
-            powers = False
             ticks = [m * 10.0 ** k for k in range(math.floor(math.log10(lo)), math.ceil(math.log10(hi)) + 1)
                      for m in (1, 2, 5) if lo * (1 - 1e-9) <= m * 10.0 ** k <= hi * (1 + 1e-9)]
         target.set_major_locator(mticker.FixedLocator(ticks))
@@ -174,9 +170,7 @@ def clean_axis(
         target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit, decimals=decimals)))
     set_lim(lo, hi)
     if scale == "log":
-        target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit, powers=powers)))
-        if powers:  # superscripts render small: enlarge so they read at slide size
-            ax.tick_params(axis=axis, which="major", labelsize=TICK_SIZE + 3)
+        target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit)))
 
 
 def add_title(fig: plt.Figure, title: str, subtitle: str, x: float = 0.02) -> float:

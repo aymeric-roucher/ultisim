@@ -163,7 +163,7 @@ def plot_scatter(
     pinch_ul: list[dict],
     pinch_mj: list[dict],
 ) -> None:
-    fig, axes = plt.subplots(1, 3, figsize=(14, 6.6), gridspec_kw={"wspace": 0.34})
+    fig, axes = plt.subplots(1, 3, figsize=(13, 6.8), gridspec_kw={"wspace": 0.34})
 
     def panel(ax: plt.Axes, ul: list[dict], mj: list[dict], key: str, title: str, ylabel: str) -> None:
         style_axes(ax)
@@ -186,14 +186,14 @@ def plot_scatter(
           "Final position error vs real (mm)")
     panel(axes[1], lean_ul, lean_mj, "drift_deg", f"Leaning bolt 60 s creep ({len(lean_ul)} tilts)",
           "Friction angle drift vs real (deg)")
-    panel(axes[2], pinch_ul, pinch_mj, "tilt_deg", f"2F-140 pinch, 10 to 50 N ({len(pinch_ul)} forces)",
+    panel(axes[2], pinch_ul, pinch_mj, "tilt_deg", f"2F-140 FEM pad pinch ({len(pinch_ul)} forces)",
           "Pad tilt error vs real (deg)")
 
     top = add_title(
         fig,
-        "Ultisim has lower error than MuJoCo 4.0.1 in all three regimes and is faster in two",
+        "Ultisim has lower error than MuJoCo 4.0.1 in all 3 regimes and is faster in 2",
         "Earlier 3-regime subset from benchmarks/make_scatter.py (40 push trials, "
-        "6 tilts, 5 forces), not the 379-test suite. Each point is one episode; diamonds are means. Apple M4.",
+        "6 tilts, 5 pinch forces from 10 to 50 N), not the 379-test suite. Each point is one episode; diamonds are means. Apple M4.",
         x=0.015,
     )
     fig.legend(
@@ -202,13 +202,13 @@ def plot_scatter(
                        label="Ultisim"),
             plt.Line2D([0], [0], marker="s", ls="", markerfacecolor=MUJOCO, markeredgecolor="white", markersize=10,
                        label="MuJoCo 4.0.1"),
-            plt.Line2D([0], [0], marker="D", ls="", markerfacecolor="white", markeredgecolor=INK, markersize=10,
-                       label="Mean"),
+            plt.Line2D([0], [0], marker="D", ls="", markerfacecolor="#9A9A9A", markeredgecolor=INK, markeredgewidth=1.5,
+                       markersize=11, label="Mean (outlined diamond)"),
         ],
         loc="upper left", bbox_to_anchor=(0.015, top), ncol=3, frameon=False, fontsize=ANNOT_SIZE,
         borderaxespad=0, handletextpad=0.3, columnspacing=1.6,
     )
-    fig.text(0.97, top - 0.012, "\u2199 Better in every panel: down and left", ha="right", va="top", fontsize=ANNOT_SIZE,
+    fig.text(0.5, top - 0.012, "\u2199 Better in every panel: down and left", ha="left", va="top", fontsize=ANNOT_SIZE,
              color=ISAAC, fontweight="bold")
     footnote(fig, "Real bolt drift is 0 deg; real pad tilt is below 0.5 deg. Isaac Sim (PhysX 5) pending a Linux NVIDIA "
              "GPU run of benchmarks/compare_vs_isaac.py.", x=0.015)
