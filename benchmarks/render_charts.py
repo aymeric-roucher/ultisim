@@ -83,7 +83,8 @@ def render_chart_1_pareto(pareto: dict) -> None:
         f"Ultisim's fastest profile is still {mj[best_mj]['median_ms'] / ul['fast']['median_ms']:.0f}x faster than "
         f"MuJoCo's most accurate one and {ul['fast']['macro_sim_pct'] - mj[best_mj]['macro_sim_pct']:.0f} points closer. "
         f"Speed-ups are ratios of median trial times in the profile sweep (balanced "
-        f"{mj['balanced']['median_ms'] / ul['balanced']['median_ms']:.1f}x). 379 held-out tests, Apple M4.",
+        f"{mj['balanced']['median_ms'] / ul['balanced']['median_ms']:.1f}x). Similarity is the unweighted regime mean; "
+        "the headline chart gives the smaller trial-weighted gap. 379 held-out tests, Apple M4.",
     )
     bottom = footnote(fig, "Y axis starts at 40%. Timings come from the profile sweep, a separate run from the headline "
              "chart: compare ratios, not absolute times.\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
