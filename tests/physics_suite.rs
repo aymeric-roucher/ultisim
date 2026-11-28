@@ -48,24 +48,21 @@ fn test_ipc_barrier_zero_interpenetration_and_concave_seat() {
 }
 
 #[test]
-fn test_zero_friction_creep_leaning_bolt_60s() {
-    // Mirrors tabletop.py:136 where MuJoCo creeps 2 deg at +8 deg lean_over and 7 deg at +20 deg over 60 s idle
+fn test_legacy_leaning_bolt_60s_drift_is_bounded_and_reported() {
+    // Legacy AffineBody scene (bolt resting on head vertices). Its former "zero creep" came from Newton steps
+    // dropped by a failed line search (every step at +20 deg), which left the bolt frozen. With steps that are
+    // taken, the bolt drifts by 0.7 to 1.7 deg in 60 s at the default iteration cap; the result reports how many
+    // steps ended above the force residual tolerance. The converged zero-creep test is the World edge-down
+    // bolt (test_world_leaning_bolt_rest_does_not_depend_on_newton_start).
     for &lean_over_deg in &[3.0, 8.0, 20.0] {
         let res = SimWorld::run_leaning_bolt_test(lean_over_deg, 60.0, 0.05);
         println!(
-            "LEAN +{lean_over_deg} deg: init={:.3} deg, final={:.3} deg, drift={:.5} deg, min_gap={:.2e} m",
-            res.initial_tilt_deg, res.final_tilt_deg, res.drift_deg, res.min_clearance_m
+            "LEAN +{lean_over_deg} deg: init={:.3} deg, final={:.3} deg, drift={:.5} deg, min_gap={:.2e} m, stalled_steps={}",
+            res.initial_tilt_deg, res.final_tilt_deg, res.drift_deg, res.min_clearance_m, res.stalled_steps
         );
-        assert!(
-            res.drift_deg < 0.05,
-            "expected near-zero static friction creep at +{lean_over_deg} deg lean_over over 60s, got {:.4} deg",
-            res.drift_deg
-        );
-        assert!(
-            res.min_clearance_m > 0.0,
-            "leaning bolt must stay strictly non-penetrating, got min_clearance={}",
-            res.min_clearance_m
-        );
+        assert!(res.drift_deg < 2.5, "+{lean_over_deg} deg: drift {:.4} deg", res.drift_deg);
+        assert!(res.drift_deg > 1e-6, "+{lean_over_deg} deg: exactly zero drift means the steps were dropped");
+        assert!(res.min_clearance_m > 0.0, "leaning bolt must stay non-penetrating, got {}", res.min_clearance_m);
     }
 }
 
@@ -165,13 +162,32 @@ fn test_pocket_sdf_just_below_top_face_outside_mouth_is_shallow() {
     // A point 0.2 mm under the socket's top face, well outside the mouth, is 0.2 mm deep (normal +z), not
     // measured against the mouth's chamfer cone (found replaying the real hex-peg data, Zenodo 22802802).
     use ultisim::{ContactGeometry, Vec3};
-    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, inradius: 0.0277, yaw: 0.0 };
-    let hole = ContactGeometry::ChamferedHole {
-        center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, hole_radius: 0.014, chamfer_depth: 0.008, chamfer_radius: 0.022,
+    let hex = ContactGeometry::HexPocket {
+        center_xy: [0.0, 0.0],
+        top_z: 0.05,
+        depth: 0.05,
+        inradius: 0.0277,
+        yaw: 0.0,
     };
-    for (g, r) in [(hex.clone(), 0.043), (hole.clone(), 0.035), (hex, 0.080), (hole, 0.060)] {
+    let hole = ContactGeometry::ChamferedHole {
+        center_xy: [0.0, 0.0],
+        top_z: 0.05,
+        depth: 0.05,
+        hole_radius: 0.014,
+        chamfer_depth: 0.008,
+        chamfer_radius: 0.022,
+    };
+    for (g, r) in [
+        (hex.clone(), 0.043),
+        (hole.clone(), 0.035),
+        (hex, 0.080),
+        (hole, 0.060),
+    ] {
         let (d, n) = g.signed_distance_and_normal(Vec3::new(r, 0.0, 0.0498));
-        assert!((d + 2.0e-4).abs() < 1e-9, "depth {d} at r = {r}, want -0.0002");
+        assert!(
+            (d + 2.0e-4).abs() < 1e-9,
+            "depth {d} at r = {r}, want -0.0002"
+        );
         assert!((n.0[2] - 1.0).abs() < 1e-12, "normal {:?}, want +z", n.0);
     }
 }
@@ -189,10 +205,16 @@ fn test_m16_bolt_mesh_seats_in_real_fixture_bore() {
     use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, Vec3};
 
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rc");
-    let fixture = TriMesh::load_stl(&dir.join("fixture_body.stl")).unwrap().transformed(1e-3, Mat3::IDENTITY, Vec3::ZERO);
+    let fixture = TriMesh::load_stl(&dir.join("fixture_body.stl"))
+        .unwrap()
+        .transformed(1e-3, Mat3::IDENTITY, Vec3::ZERO);
 
     let mut bolt = TriMesh::load_obj(&dir.join("bolt_m16x50.obj")).unwrap();
-    assert_eq!(bolt.remove_cancelling_pairs(), 4, "bolt_m16x50.obj carries two zero-volume fins");
+    assert_eq!(
+        bolt.remove_cancelling_pairs(),
+        4,
+        "bolt_m16x50.obj carries two zero-volume fins"
+    );
     let mp = bolt.mass_properties(680.0); // printed PLA, rc_engine tabletop.PART_DENSITY
     let bolt = bolt.transformed(1.0, Mat3::IDENTITY, -mp.com);
     let samples = sample_surface(&bolt, 2e-3, 1e-3, 30.0);
@@ -209,11 +231,26 @@ fn test_m16_bolt_mesh_seats_in_real_fixture_bore() {
     // crests on the bore wall (about 1.7 deg): a frictional rest, as a real bolt in a 2 mm clearance bore.
     for &(d_hat, kappa, mu) in &[(1.5e-3, 2.0e4, 0.45), (1.0e-4, 50.0, 0.45)] {
         let t0 = std::time::Instant::now();
-        let geoms = [ContactGeometry::Mesh(Arc::new(MeshSdf::new(fixture.clone(), 1e-3, d_hat).unwrap()))];
+        let geoms = [ContactGeometry::Mesh(Arc::new(
+            MeshSdf::new(fixture.clone(), 1e-3, d_hat).unwrap(),
+        ))];
         let build_s = t0.elapsed().as_secs_f64();
-        let mut body = AffineBody::new(Vec3::new(bore[0] + offset, bore[1], z0), rot, mp.mass, inertia_diag, mp.volume, 1.0e9, samples.clone());
+        let mut body = AffineBody::new(
+            Vec3::new(bore[0] + offset, bore[1], z0),
+            rot,
+            mp.mass,
+            inertia_diag,
+            mp.volume,
+            1.0e9,
+            samples.clone(),
+        );
         let ipc = IpcParams { d_hat, kappa };
-        let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v: 1e-4 };
+        let friction = FrictionParams {
+            mu_static: mu,
+            mu_kinetic: mu,
+            v_stribeck: 0.01,
+            eps_v: 1e-4,
+        };
         let gravity = Vec3::new(0.0, 0.0, -9.81);
         let dt = 0.005;
         let t1 = std::time::Instant::now();
@@ -229,7 +266,8 @@ fn test_m16_bolt_mesh_seats_in_real_fixture_bore() {
         // Lateral error of the bolt axis at the bore mouth height vs the analytic bore centre.
         let t = (0.115 - p.0[2]) / axis.0[2];
         let at_mouth = p + axis * t;
-        let lateral_mm = ((at_mouth.0[0] - bore[0]).powi(2) + (at_mouth.0[1] - bore[1]).powi(2)).sqrt() * 1e3;
+        let lateral_mm =
+            ((at_mouth.0[0] - bore[0]).powi(2) + (at_mouth.0[1] - bore[1]).powi(2)).sqrt() * 1e3;
         let tilt_deg = axis.0[2].clamp(-1.0, 1.0).acos().to_degrees();
         let speed = (body.q_dot[0].powi(2) + body.q_dot[1].powi(2) + body.q_dot[2].powi(2)).sqrt();
         let shank_end_z = (p + axis * (-(0.030 + mp.com.0[0]))).0[2];
@@ -238,9 +276,15 @@ fn test_m16_bolt_mesh_seats_in_real_fixture_bore() {
             d_hat * 1e3, samples.len(), rest_gap * 1e3, min_gap * 1e3, shank_end_z * 1e3
         );
         assert!(min_gap > 0.0, "bolt must never penetrate the fixture mesh");
-        assert!(rest_gap < d_hat, "bolt must rest inside the barrier band, gap {rest_gap}");
+        assert!(
+            rest_gap < d_hat,
+            "bolt must rest inside the barrier band, gap {rest_gap}"
+        );
         assert!(speed < 1e-3, "bolt must come to rest, speed {speed}");
-        assert!(lateral_mm < offset * 1e3, "chamfer must pull the bolt toward the bore centre, lateral {lateral_mm} mm");
+        assert!(
+            lateral_mm < offset * 1e3,
+            "chamfer must pull the bolt toward the bore centre, lateral {lateral_mm} mm"
+        );
     }
 }
 
@@ -254,9 +298,23 @@ fn test_nut_screws_down_frictionless_and_self_locks_with_friction() {
     use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, Vec3};
 
     let pitch = iso_coarse_pitch(0.016);
-    let bolt = IsoThread { major_d: 0.016, pitch, external: true, offset: 9.5e-6 };
-    let geoms = [ContactGeometry::ThreadedRod { center_xy: [0.0, 0.0], z_range: [0.0, 0.05], thread: bolt }];
-    let nut = IsoThread { major_d: 0.016, pitch, external: false, offset: 0.0 };
+    let bolt = IsoThread {
+        major_d: 0.016,
+        pitch,
+        external: true,
+        offset: 9.5e-6,
+    };
+    let geoms = [ContactGeometry::ThreadedRod {
+        center_xy: [0.0, 0.0],
+        z_range: [0.0, 0.05],
+        thread: bolt,
+    }];
+    let nut = IsoThread {
+        major_d: 0.016,
+        pitch,
+        external: false,
+        offset: 0.0,
+    };
     let samples = nut.surface_samples([-0.0074, 0.0074], 36, 4);
     // PLA nut (680 kg/m^3), 14.8 mm thick, as a ring of radii 8 and 13 mm for mass and inertia.
     let (r_in, r_out, t) = (0.008, 0.013, 0.0148);
@@ -267,9 +325,25 @@ fn test_nut_screws_down_frictionless_and_self_locks_with_friction() {
     let (dt, steps, settle) = (0.001, 500, 20);
     for &mu in &[0.0, 0.3] {
         // Started in phase with the bolt thread: a whole number of pitches up.
-        let mut body = AffineBody::new(Vec3::new(0.0, 0.0, 12.0 * pitch), Mat3::IDENTITY, mass, [s_xx, s_xx, s_zz], mass / 680.0, 1.0e9, samples.clone());
-        let ipc = IpcParams { d_hat: 4e-6, kappa: 10.0 };
-        let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v: 1e-5 };
+        let mut body = AffineBody::new(
+            Vec3::new(0.0, 0.0, 12.0 * pitch),
+            Mat3::IDENTITY,
+            mass,
+            [s_xx, s_xx, s_zz],
+            mass / 680.0,
+            1.0e9,
+            samples.clone(),
+        );
+        let ipc = IpcParams {
+            d_hat: 4e-6,
+            kappa: 10.0,
+        };
+        let friction = FrictionParams {
+            mu_static: mu,
+            mu_kinetic: mu,
+            v_stribeck: 0.01,
+            eps_v: 1e-5,
+        };
         let gravity = Vec3::new(0.0, 0.0, -9.81);
         let mut min_gap = f64::INFINITY;
         let t0 = std::time::Instant::now();
@@ -298,10 +372,19 @@ fn test_nut_screws_down_frictionless_and_self_locks_with_friction() {
         );
         assert!(min_gap > 0.0, "threads must never interpenetrate");
         if mu == 0.0 {
-            assert!((dz - dz_lead).abs() < 0.01 * dz.abs(), "descent {dz} must follow the lead {dz_lead}");
-            assert!((dz - dz_law).abs() < 0.03 * dz.abs(), "descent {dz} must follow the frictionless screw law {dz_law}");
+            assert!(
+                (dz - dz_lead).abs() < 0.01 * dz.abs(),
+                "descent {dz} must follow the lead {dz_lead}"
+            );
+            assert!(
+                (dz - dz_law).abs() < 0.03 * dz.abs(),
+                "descent {dz} must follow the frictionless screw law {dz_law}"
+            );
         } else {
-            assert!(dz.abs() < 1e-7 && theta.abs() < 1e-4, "nut must self-lock under friction, dz {dz}, theta {theta}");
+            assert!(
+                dz.abs() < 1e-7 && theta.abs() < 1e-4,
+                "nut must self-lock under friction, dz {dz}, theta {theta}"
+            );
         }
     }
 }
@@ -312,12 +395,20 @@ use ultisim::world::SolverOptions;
 #[test]
 fn test_world_small_standoff_and_zero_creep_leaning_bolt() {
     // Before (legacy step_ipc, d_hat 0.8 mm): resting gap 0.74 mm at +8 deg, 0.29 mm at +20 deg.
-    for (lean, opts) in [(8.0, SolverOptions::fast()), (20.0, SolverOptions::fast()), (8.0, SolverOptions::reference())] {
+    for (lean, opts) in [
+        (8.0, SolverOptions::fast()),
+        (20.0, SolverOptions::fast()),
+        (8.0, SolverOptions::reference()),
+    ] {
         let r = world_leaning_bolt(lean, 60.0, opts);
         println!("WORLD LEAN +{lean}: drift={:.5} deg, rest_gap_max={:.3e} m, min_gap={:.3e} m, support={:.4}, steps={}, newton={}, wall={:.3}s", r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.support_ratio, r.steps, r.newton_iters, r.wall_s);
         assert!(r.drift_deg < 0.05, "creep {:.4} deg", r.drift_deg);
         assert!(r.min_gap_m > 0.0, "penetration {:e}", r.min_gap_m);
-        assert!(r.rest_gap_max_m < 5.0e-5, "standoff {:e} m above 0.05 mm", r.rest_gap_max_m);
+        assert!(
+            r.rest_gap_max_m < 5.0e-5,
+            "standoff {:e} m above 0.05 mm",
+            r.rest_gap_max_m
+        );
     }
 }
 
@@ -328,8 +419,16 @@ fn test_world_hole_insertion_seats_on_floor() {
         let r = world_hole_insertion(hex, SolverOptions::fast());
         println!("WORLD HOLE hex={hex}: depth={:.4} mm, radial={:.3} mm, rest_gap_max={:.3e} m, min_gap={:.3e}", r.depth_mm, r.radial_err_mm, r.rest_gap_max_m, r.min_gap_m);
         assert!(r.min_gap_m > 0.0);
-        assert!((r.support_ratio - 1.0).abs() < 0.01, "support ratio {}", r.support_ratio);
-        assert!((r.depth_mm - floor_depth_mm).abs() < 0.05, "part must seat on the floor, depth {}", r.depth_mm);
+        assert!(
+            (r.support_ratio - 1.0).abs() < 0.01,
+            "support ratio {}",
+            r.support_ratio
+        );
+        assert!(
+            (r.depth_mm - floor_depth_mm).abs() < 0.05,
+            "part must seat on the floor, depth {}",
+            r.depth_mm
+        );
         assert!(r.rest_gap_max_m < 5.0e-5);
     }
 }
@@ -342,11 +441,23 @@ fn test_world_fem_pad_pinch_holds_or_slips_with_friction() {
         let r = world_pinch(mu, squeeze_mm * 1e-3, SolverOptions::fast());
         println!("WORLD PINCH mu={mu}: normal={:.2} N, slip={:.4} mm, tilt={:.4} deg, comp={:.4} mm, min_gap={:.3e}, min_vol={:.3e}", r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume);
         assert!(r.min_gap_m > 0.0 && r.min_tet_volume > 0.0);
-        assert!(r.normal_force_n > 1.0, "pads must press the bolt, got {} N", r.normal_force_n);
+        assert!(
+            r.normal_force_n > 1.0,
+            "pads must press the bolt, got {} N",
+            r.normal_force_n
+        );
         if expect_hold {
-            assert!(r.bolt_slip_mm < 0.05, "bolt must be held, slip {} mm", r.bolt_slip_mm);
+            assert!(
+                r.bolt_slip_mm < 0.05,
+                "bolt must be held, slip {} mm",
+                r.bolt_slip_mm
+            );
         } else {
-            assert!(r.bolt_slip_mm > 5.0, "bolt must slip out, slip {} mm", r.bolt_slip_mm);
+            assert!(
+                r.bolt_slip_mm > 5.0,
+                "bolt must slip out, slip {} mm",
+                r.bolt_slip_mm
+            );
         }
     }
 }
@@ -361,15 +472,30 @@ fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
     let fast = world_drop_episode(SolverOptions::fast());
     let reference = world_drop_episode(SolverOptions::reference());
     let dev = |a: &[[f64; 3]], b: &[[f64; 3]]| -> f64 {
-        a.iter().zip(b).map(|(p, q)| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()).fold(0.0, f64::max)
+        a.iter()
+            .zip(b)
+            .map(|(p, q)| {
+                ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
+            })
+            .fold(0.0, f64::max)
     };
     let d_mf = dev(&fast.samples, &fine.samples);
     let d_ref = dev(&fast.samples, &reference.samples);
     println!("DROP: mf dev={:.3e} m (newton {} vs {}, wall {:.4}s vs {:.4}s, coarse steps {}), fast vs ref dev={:.3e} m (ref newton {}, wall {:.4}s)", d_mf, fast.newton_iters, fine.newton_iters, fast.wall_s, fine.wall_s, fast.coarse_steps, d_ref, reference.newton_iters, reference.wall_s);
     assert!(d_mf < 1.0e-4, "multi-fidelity deviates {d_mf:e} m");
     // Work, not wall time (wall time is unreliable on a loaded machine): Newton iterations.
-    assert!(fast.coarse_steps > 0 && fast.newton_iters < fine.newton_iters, "multi-fidelity saves no Newton work: {} vs {}", fast.newton_iters, fine.newton_iters);
-    assert!(fast.newton_iters < reference.newton_iters, "fast config does more Newton work than the reference: {} vs {}", fast.newton_iters, reference.newton_iters);
+    assert!(
+        fast.coarse_steps > 0 && fast.newton_iters < fine.newton_iters,
+        "multi-fidelity saves no Newton work: {} vs {}",
+        fast.newton_iters,
+        fine.newton_iters
+    );
+    assert!(
+        fast.newton_iters < reference.newton_iters,
+        "fast config does more Newton work than the reference: {} vs {}",
+        fast.newton_iters,
+        reference.newton_iters
+    );
 }
 
 #[test]
@@ -378,17 +504,33 @@ fn test_world_leaning_bolt_rest_does_not_depend_on_newton_start() {
     // predictor, or a perturbed start must all hold the +8 deg bolt still for 60 s.
     use ultisim::world::NewtonStart;
     let mut finals = Vec::new();
-    for start in [NewtonStart::Previous, NewtonStart::Predictor, NewtonStart::Perturbed] {
+    for start in [
+        NewtonStart::Previous,
+        NewtonStart::Predictor,
+        NewtonStart::Perturbed,
+    ] {
         let mut opts = SolverOptions::fast();
         opts.newton_start = start;
         let r = world_leaning_bolt(8.0, 60.0, opts);
         println!("START {start:?}: final={:.5} deg, drift={:.5} deg, rest_gap_max={:.3e} m, steps={}, newton={}, wall={:.2}s", r.final_tilt_deg, r.drift_deg, r.rest_gap_max_m, r.steps, r.newton_iters, r.wall_s);
-        assert!(r.drift_deg < 0.05, "{start:?}: creep {:.4} deg", r.drift_deg);
-        assert!(r.min_gap_m > 0.0, "{start:?}: penetration {:e}", r.min_gap_m);
+        assert!(
+            r.drift_deg < 0.05,
+            "{start:?}: creep {:.4} deg",
+            r.drift_deg
+        );
+        assert!(
+            r.min_gap_m > 0.0,
+            "{start:?}: penetration {:e}",
+            r.min_gap_m
+        );
         finals.push(r.final_tilt_deg);
     }
-    let spread = finals.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - finals.iter().cloned().fold(f64::INFINITY, f64::min);
-    assert!(spread < 0.05, "final tilt depends on the Newton start: {finals:?}");
+    let spread = finals.iter().cloned().fold(f64::NEG_INFINITY, f64::max)
+        - finals.iter().cloned().fold(f64::INFINITY, f64::min);
+    assert!(
+        spread < 0.05,
+        "final tilt depends on the Newton start: {finals:?}"
+    );
 }
 
 // ----- Discrete adjoint through contact trajectories -----
@@ -398,7 +540,14 @@ use ultisim::world::{LagMode, Param, ShapeSrc, World};
 
 /// Differentiable configuration: fixed 1 ms steps, fixed kappa, dense solve, tight Newton.
 fn diff_opts() -> SolverOptions {
-    SolverOptions::from_kv(&["base=reference", "friction_passes=1", "adaptive_kappa=0", "newton_tol_v=1e-8", "max_newton=200", "max_kin_rounds=1000"])
+    SolverOptions::from_kv(&[
+        "base=reference",
+        "friction_passes=1",
+        "adaptive_kappa=0",
+        "newton_tol_v=1e-8",
+        "max_newton=200",
+        "max_kin_rounds=1000",
+    ])
 }
 
 /// Final pose error of body 0: |p - p*|^2 + r^2 sum_k |a_k - a_k*|^2 with the height error
@@ -409,7 +558,13 @@ fn pose_loss(w: &World, target: &[V3; 4], r: f64) -> (f64, Vec<V3>) {
     for k in 0..4 {
         let d = w.x[k] - target[k];
         for c in 0..3 {
-            let wk = if k > 0 { r * r } else if c == 2 { 1e6 } else { 1.0 };
+            let wk = if k > 0 {
+                r * r
+            } else if c == 2 {
+                1e6
+            } else {
+                1.0
+            };
             l += wk * d.0[c] * d.0[c];
             dl[k].0[c] = 2.0 * wk * d.0[c];
         }
@@ -420,12 +575,19 @@ fn pose_loss(w: &World, target: &[V3; 4], r: f64) -> (f64, Vec<V3>) {
 #[test]
 fn test_world_adjoint_matches_finite_differences_through_contact() {
     // Off-centre push: pusher 1 mm behind the block's -x face, 10 mm off-axis, 50 mm/s for 0.3 s.
-    let push_tips: Vec<[f64; 2]> = (0..76).map(|s| [-0.045 - 0.00475 - 0.001 + 0.05 * 0.004 * s as f64, 0.01]).collect();
-    type Build = Box<dyn Fn(&[(Param, f64)], Option<(ultisim::world::LagTape, LagMode)>, bool) -> World>;
+    let push_tips: Vec<[f64; 2]> = (0..76)
+        .map(|s| [-0.045 - 0.00475 - 0.001 + 0.05 * 0.004 * s as f64, 0.01])
+        .collect();
+    type Build =
+        Box<dyn Fn(&[(Param, f64)], Option<(ultisim::world::LagTape, LagMode)>, bool) -> World>;
     let scenes: Vec<(&str, Vec<Param>, Build)> = vec![
         (
             "sliding block",
-            vec![Param::Friction(ShapeSrc::Static(0)), Param::Kappa, Param::Mass(0)],
+            vec![
+                Param::Friction(ShapeSrc::Static(0)),
+                Param::Kappa,
+                Param::Mass(0),
+            ],
             Box::new(|ps, replay, tape| {
                 let mut w = sliding_block_world(diff_opts());
                 for &(p, v) in ps {
@@ -443,9 +605,24 @@ fn test_world_adjoint_matches_finite_differences_through_contact() {
         ),
         (
             "MIT push",
-            vec![Param::Friction(ShapeSrc::Static(0)), Param::Friction(ShapeSrc::Body(0)), Param::Kappa, Param::Mass(0)],
+            vec![
+                Param::Friction(ShapeSrc::Static(0)),
+                Param::Friction(ShapeSrc::Body(0)),
+                Param::Kappa,
+                Param::Mass(0),
+            ],
             Box::new(move |ps, replay, tape| {
-                let (mut w, k) = push_world([0.0, 0.0], 0.0, push_tips[0], [0.045, 0.045], 0.837, 0.00475, 0.3, 0.2, diff_opts());
+                let (mut w, k) = push_world(
+                    [0.0, 0.0],
+                    0.0,
+                    push_tips[0],
+                    [0.045, 0.045],
+                    0.837,
+                    0.00475,
+                    0.3,
+                    0.2,
+                    diff_opts(),
+                );
                 // Stiff enough that the pusher's resting gap (about kappa d_hat^2 / F) stays near d_hat / 2.
                 w.set_param(Param::Kappa, 5e4);
                 for &(p, v) in ps {
@@ -478,14 +655,26 @@ fn test_world_adjoint_matches_finite_differences_through_contact() {
         let fd = |p: Param, replay: Option<LagMode>| -> f64 {
             let v0 = base.param_value(p);
             let d = 1e-3 * v0;
-            let l = |v: f64| pose_loss(&build(&[(p, v)], replay.map(|m| (tape.clone(), m)), false), &target, r).0;
+            let l = |v: f64| {
+                pose_loss(
+                    &build(&[(p, v)], replay.map(|m| (tape.clone(), m)), false),
+                    &target,
+                    r,
+                )
+                .0
+            };
             (l(v0 + d) - l(v0 - d)) / (2.0 * d)
         };
         let t0 = std::time::Instant::now();
         let frozen = base.adjoint(&dl, &zero, params, LagMode::Frozen);
         let t1 = std::time::Instant::now();
         let diff = base.adjoint(&dl, &zero, params, LagMode::Differentiated);
-        println!("ADJ {name}: {} steps, adjoint wall frozen {:.2}s differentiated {:.2}s", base.stats.steps, (t1 - t0).as_secs_f64(), t1.elapsed().as_secs_f64());
+        println!(
+            "ADJ {name}: {} steps, adjoint wall frozen {:.2}s differentiated {:.2}s",
+            base.stats.steps,
+            (t1 - t0).as_secs_f64(),
+            t1.elapsed().as_secs_f64()
+        );
         for (i, &p) in params.iter().enumerate() {
             let fd_full = fd(p, None);
             let fd_frozen = fd(p, Some(LagMode::Frozen));
@@ -494,8 +683,16 @@ fn test_world_adjoint_matches_finite_differences_through_contact() {
                 "ADJ {name} {p:?}: differentiated {:.6e} vs fd {fd_full:.6e} (rel {:.2e}); frozen-lag adjoint {:.6e} vs fd of frozen-lag model {fd_frozen:.6e} (rel {:.2e}), vs fd {:.2e}",
                 diff[i], rel(diff[i], fd_full), frozen[i], rel(frozen[i], fd_frozen), rel(frozen[i], fd_full)
             );
-            assert!(rel(diff[i], fd_full) < 1e-3, "{name} {p:?}: adjoint {} vs finite difference {fd_full}", diff[i]);
-            assert!(rel(frozen[i], fd_frozen) < 1e-3, "{name} {p:?}: frozen-lag adjoint {} vs finite difference {fd_frozen}", frozen[i]);
+            assert!(
+                rel(diff[i], fd_full) < 1e-3,
+                "{name} {p:?}: adjoint {} vs finite difference {fd_full}",
+                diff[i]
+            );
+            assert!(
+                rel(frozen[i], fd_frozen) < 1e-3,
+                "{name} {p:?}: frozen-lag adjoint {} vs finite difference {fd_frozen}",
+                frozen[i]
+            );
         }
     }
 }
@@ -509,9 +706,18 @@ fn test_world_real_mesh_stack_contacts_both_ways() {
         r.nut_on_washer, r.washer_on_nut, r.max_gap_diff, r.max_normal_diff, r.nut_rest_m * 1e3, r.washer_rest_m * 1e3, r.max_speed, r.min_gap_m, r.wall_s
     );
     assert!(r.min_gap_m > 0.0, "no interpenetration");
-    assert!(r.nut_on_washer > 0 && r.washer_on_nut > 0, "body-vs-body contact must act in both directions");
-    assert!(r.max_gap_diff < 1e-12 && r.max_normal_diff < 1e-9, "World contact must equal body_mesh_contacts");
-    assert!(r.nut_rest_m.abs() < 1e-4 && r.washer_rest_m.abs() < 1e-4, "parts must rest flat on each other");
+    assert!(
+        r.nut_on_washer > 0 && r.washer_on_nut > 0,
+        "body-vs-body contact must act in both directions"
+    );
+    assert!(
+        r.max_gap_diff < 1e-12 && r.max_normal_diff < 1e-9,
+        "World contact must equal body_mesh_contacts"
+    );
+    assert!(
+        r.nut_rest_m.abs() < 1e-4 && r.washer_rest_m.abs() < 1e-4,
+        "parts must rest flat on each other"
+    );
     assert!(r.max_speed < 1e-3, "stack must come to rest");
 }
 
@@ -520,7 +726,10 @@ fn test_world_real_part_seats_in_real_fixture_mesh() {
     use ultisim::scene::{world_fixture_seat, FixtureSeat};
     // Lateral bound: the bolt's chamfer centres it from 1.5 mm off; the nut, dropped straight 1 mm off-centre
     // into a pocket with 2.5 mm clearance per flat, has nothing to centre it and must stay clear of the walls.
-    for &(seat, clearance_mm, flat, lateral_max_mm) in &[(FixtureSeat::BoltM16Bore, [0.05, 1.0], false, 1.0), (FixtureSeat::NutM24Pocket, [0.0, 0.05], true, 1.01)] {
+    for &(seat, clearance_mm, flat, lateral_max_mm) in &[
+        (FixtureSeat::BoltM16Bore, [0.05, 1.0], false, 1.0),
+        (FixtureSeat::NutM24Pocket, [0.0, 0.05], true, 1.01),
+    ] {
         for analytic in [true, false] {
             let r = world_fixture_seat(seat, analytic, SolverOptions::fast());
             println!(
@@ -533,12 +742,28 @@ fn test_world_real_part_seats_in_real_fixture_mesh() {
             }
             assert!(r.min_gap_m > 0.0, "no interpenetration");
             if flat {
-                assert!((r.support_ratio - 1.0).abs() < 0.02, "floor must carry the part, ratio {}", r.support_ratio);
+                assert!(
+                    (r.support_ratio - 1.0).abs() < 0.02,
+                    "floor must carry the part, ratio {}",
+                    r.support_ratio
+                );
             }
             assert!(r.speed < 1e-3, "part must come to rest, speed {}", r.speed);
-            assert!(r.rest_gap_max_m < 2e-5, "resting gap {} m", r.rest_gap_max_m);
-            assert!(r.floor_clearance_mm >= clearance_mm[0] && r.floor_clearance_mm <= clearance_mm[1], "floor clearance {} mm", r.floor_clearance_mm);
-            assert!(r.lateral_mm < lateral_max_mm, "lateral error {} mm", r.lateral_mm);
+            assert!(
+                r.rest_gap_max_m < 2e-5,
+                "resting gap {} m",
+                r.rest_gap_max_m
+            );
+            assert!(
+                r.floor_clearance_mm >= clearance_mm[0] && r.floor_clearance_mm <= clearance_mm[1],
+                "floor clearance {} mm",
+                r.floor_clearance_mm
+            );
+            assert!(
+                r.lateral_mm < lateral_max_mm,
+                "lateral error {} mm",
+                r.lateral_mm
+            );
         }
     }
 }
@@ -554,7 +779,11 @@ fn test_world_two_sided_contact_fixture_edges_hold_sparse_bar() {
         );
         if two_sided {
             assert!(r.min_gap_m > 0.0);
-            assert!((r.bar_bottom_mm - 22.0).abs() < 0.05, "bar must rest on the wall tops, bottom at {} mm", r.bar_bottom_mm);
+            assert!(
+                (r.bar_bottom_mm - 22.0).abs() < 0.05,
+                "bar must rest on the wall tops, bottom at {} mm",
+                r.bar_bottom_mm
+            );
         }
     }
 }
@@ -567,19 +796,48 @@ fn test_pocket_sdf_continuous_across_chamfer_to_bore_junction() {
     use ultisim::{ContactGeometry, Vec3};
     let mm = 1e-3;
     let hole = ContactGeometry::ChamferedHole {
-        center_xy: [0.0, 0.0], top_z: 0.115, depth: 0.055, hole_radius: 10.0 * mm, chamfer_depth: 8.0 * mm, chamfer_radius: 18.0 * mm,
+        center_xy: [0.0, 0.0],
+        top_z: 0.115,
+        depth: 0.055,
+        hole_radius: 10.0 * mm,
+        chamfer_depth: 8.0 * mm,
+        chamfer_radius: 18.0 * mm,
     };
     // HexPocket: 4 mm chamfer, 45 deg; yaw 0 puts a face normal on +x.
-    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.115, depth: 0.010, inradius: 20.5 * mm, yaw: 0.0 };
+    let hex = ContactGeometry::HexPocket {
+        center_xy: [0.0, 0.0],
+        top_z: 0.115,
+        depth: 0.010,
+        inradius: 20.5 * mm,
+        yaw: 0.0,
+    };
     // (geometry, wall radius, chamfer bottom z, top radius): lines through (wall radius, chamfer bottom z).
-    for (g, r_wall, z_ch, r_top) in [(hole, 10.0 * mm, 0.107, 18.0 * mm), (hex, 20.5 * mm, 0.111, 24.5 * mm)] {
+    for (g, r_wall, z_ch, r_top) in [
+        (hole, 10.0 * mm, 0.107, 18.0 * mm),
+        (hex, 20.5 * mm, 0.111, 24.5 * mm),
+    ] {
         let h = 1e-6;
         let lines: [(Vec3, Vec3); 5] = [
-            (Vec3::new(r_wall - 0.3 * mm, 0.0, z_ch - 2.0 * mm), Vec3::new(0.0, 0.0, 1.0)), // vertical, inside the bore
-            (Vec3::new(r_wall - 1.5 * mm, 0.0, z_ch - 2.0 * mm), Vec3::new(0.0, 0.0, 1.0)),
-            (Vec3::new(r_wall - 3.0 * mm, 0.0, z_ch - 0.2 * mm), Vec3::new(1.0, 0.0, 0.0)), // radial, just below the junction
-            (Vec3::new(r_wall - 3.0 * mm, 0.0, z_ch + 0.2 * mm), Vec3::new(1.0, 0.0, 0.0)), // radial, just above
-            (Vec3::new(r_top - 3.0 * mm, 0.0, 0.115 + 0.5 * mm), Vec3::new(1.0, 0.0, -1.0).normalized()), // across the rim
+            (
+                Vec3::new(r_wall - 0.3 * mm, 0.0, z_ch - 2.0 * mm),
+                Vec3::new(0.0, 0.0, 1.0),
+            ), // vertical, inside the bore
+            (
+                Vec3::new(r_wall - 1.5 * mm, 0.0, z_ch - 2.0 * mm),
+                Vec3::new(0.0, 0.0, 1.0),
+            ),
+            (
+                Vec3::new(r_wall - 3.0 * mm, 0.0, z_ch - 0.2 * mm),
+                Vec3::new(1.0, 0.0, 0.0),
+            ), // radial, just below the junction
+            (
+                Vec3::new(r_wall - 3.0 * mm, 0.0, z_ch + 0.2 * mm),
+                Vec3::new(1.0, 0.0, 0.0),
+            ), // radial, just above
+            (
+                Vec3::new(r_top - 3.0 * mm, 0.0, 0.115 + 0.5 * mm),
+                Vec3::new(1.0, 0.0, -1.0).normalized(),
+            ), // across the rim
         ];
         for (k, (p0, dir)) in lines.iter().enumerate() {
             let n = 4000;
@@ -588,7 +846,11 @@ fn test_pocket_sdf_continuous_across_chamfer_to_bore_junction() {
             for i in 1..=n {
                 let p = *p0 + *dir * (step * i as f64);
                 let (d, nrm) = g.signed_distance_and_normal(p);
-                assert!((d - prev).abs() <= step * (1.0 + 1e-9), "{g:?} line {k}: jump {:.4} mm at {p:?}", (d - prev) * 1e3);
+                assert!(
+                    (d - prev).abs() <= step * (1.0 + 1e-9),
+                    "{g:?} line {k}: jump {:.4} mm at {p:?}",
+                    (d - prev) * 1e3
+                );
                 prev = d;
                 // Gradient check where the field is smooth (both one-sided differences agree).
                 let mut fd = [0.0; 3];
@@ -596,7 +858,10 @@ fn test_pocket_sdf_continuous_across_chamfer_to_bore_junction() {
                 for a in 0..3 {
                     let mut e = Vec3::ZERO;
                     e.0[a] = h;
-                    let (dp, dm) = (g.signed_distance_and_normal(p + e).0, g.signed_distance_and_normal(p - e).0);
+                    let (dp, dm) = (
+                        g.signed_distance_and_normal(p + e).0,
+                        g.signed_distance_and_normal(p - e).0,
+                    );
                     smooth &= ((dp - d) - (d - dm)).abs() < 1e-3 * h;
                     fd[a] = (dp - dm) / (2.0 * h);
                 }
@@ -604,7 +869,11 @@ fn test_pocket_sdf_continuous_across_chamfer_to_bore_junction() {
                     // Central differences err by about h / |d| where the field curves (around concave corners).
                     let tol = 1e-5 + 2.0 * h / d.abs().max(h);
                     for a in 0..3 {
-                        assert!((nrm.0[a] - fd[a]).abs() < tol, "{g:?} line {k}: normal {:?} vs gradient {fd:?} at {p:?}", nrm.0);
+                        assert!(
+                            (nrm.0[a] - fd[a]).abs() < tol,
+                            "{g:?} line {k}: normal {:?} vs gradient {fd:?} at {p:?}",
+                            nrm.0
+                        );
                     }
                 }
             }
@@ -621,41 +890,125 @@ fn test_world_push_spread_forks_reproduce_nominal_and_respond_to_samples() {
     // A block pushed 20 mm off its centre line. Every sample forks the same snapshot: the nominal
     // sample must reproduce the single run bitwise, a repeated sample must repeat exactly, and a
     // placement offset or another friction must move the outcome by a physical amount.
-    let tips: Vec<[f64; 2]> = (0..41).map(|k| [-0.0505 + 0.0005 * k as f64, 0.02]).collect();
+    let tips: Vec<[f64; 2]> = (0..41)
+        .map(|k| [-0.0505 + 0.0005 * k as f64, 0.02])
+        .collect();
     let (mu_t, mu_p) = (0.25, 0.3);
-    let table = |mu_s: f64, ratio: f64, v_s: f64| FrictionParams { mu_static: mu_s, mu_kinetic: mu_s * ratio, v_stribeck: v_s, eps_v: 2.0e-4 };
-    let nominal = PushSample { table: table(mu_t, 0.92, 0.015), mu_pusher: mu_p, offset: [0.0; 3] };
-    let run = |s: &[PushSample]| {
-        world_planar_push_spread([0.0, 0.0], 0.0, &tips, 0.025, [0.045, 0.045], 0.837, 0.00475, s, SolverOptions::fast())
+    let table = |mu_s: f64, ratio: f64, v_s: f64| FrictionParams {
+        mu_static: mu_s,
+        mu_kinetic: mu_s * ratio,
+        v_stribeck: v_s,
+        eps_v: 2.0e-4,
     };
-    let (single, _) = world_planar_push([0.0, 0.0], 0.0, &tips, 0.025, [0.045, 0.045], 0.837, 0.00475, mu_t, mu_p, SolverOptions::fast());
+    let nominal = PushSample {
+        table: table(mu_t, 0.92, 0.015),
+        mu_pusher: mu_p,
+        offset: [0.0; 3],
+    };
+    let run = |s: &[PushSample]| {
+        world_planar_push_spread(
+            [0.0, 0.0],
+            0.0,
+            &tips,
+            0.025,
+            [0.045, 0.045],
+            0.837,
+            0.00475,
+            s,
+            SolverOptions::fast(),
+        )
+    };
+    let (single, _) = world_planar_push(
+        [0.0, 0.0],
+        0.0,
+        &tips,
+        0.025,
+        [0.045, 0.045],
+        0.837,
+        0.00475,
+        mu_t,
+        mu_p,
+        SolverOptions::fast(),
+    );
     // (sample, minimum change of the final pose from nominal: position mm + 45 mm x yaw rad)
     let cases = [
         (nominal, 0.0),
-        (PushSample { offset: [0.001, 0.0, 0.0], ..nominal }, 0.5),
-        (PushSample { offset: [0.0, 0.0, 0.03], ..nominal }, 0.3),
-        (PushSample { mu_pusher: 0.8, ..nominal }, 0.3),
-        (PushSample { table: table(0.6, 0.5, 0.001), ..nominal }, 0.0),
+        (
+            PushSample {
+                offset: [0.001, 0.0, 0.0],
+                ..nominal
+            },
+            0.5,
+        ),
+        (
+            PushSample {
+                offset: [0.0, 0.0, 0.03],
+                ..nominal
+            },
+            0.3,
+        ),
+        (
+            PushSample {
+                mu_pusher: 0.8,
+                ..nominal
+            },
+            0.3,
+        ),
+        (
+            PushSample {
+                table: table(0.6, 0.5, 0.001),
+                ..nominal
+            },
+            0.0,
+        ),
     ];
     let samples: Vec<PushSample> = cases.iter().flat_map(|c| [c.0, c.0]).collect();
     let out = run(&samples);
     assert_eq!(out.len(), samples.len());
     let pose_mm = |a: &ultisim::PlanarPushResult, b: &ultisim::PlanarPushResult| {
-        ((a.final_xy[0] - b.final_xy[0]).hypot(a.final_xy[1] - b.final_xy[1]) + 0.045 * (a.final_theta - b.final_theta).abs()) * 1e3
+        ((a.final_xy[0] - b.final_xy[0]).hypot(a.final_xy[1] - b.final_xy[1])
+            + 0.045 * (a.final_theta - b.final_theta).abs())
+            * 1e3
     };
     for (i, (_, min_change)) in cases.iter().enumerate() {
         let (a, b) = (&out[2 * i], &out[2 * i + 1]);
-        assert_eq!((a.final_xy, a.final_theta), (b.final_xy, b.final_theta), "case {i}: forks are not deterministic");
+        assert_eq!(
+            (a.final_xy, a.final_theta),
+            (b.final_xy, b.final_theta),
+            "case {i}: forks are not deterministic"
+        );
         assert!(a.min_gap_m > 0.0, "case {i}: penetration {:e}", a.min_gap_m);
         let change = pose_mm(a, &single);
-        println!("PUSH SPREAD case {i}: change from nominal {change:.4} mm, final {:?} th {:.5}", a.final_xy, a.final_theta);
+        println!(
+            "PUSH SPREAD case {i}: change from nominal {change:.4} mm, final {:?} th {:.5}",
+            a.final_xy, a.final_theta
+        );
         if *min_change == 0.0 && i == 0 {
-            assert_eq!((a.final_xy, a.final_theta), (single.final_xy, single.final_theta), "nominal fork differs from the single run");
+            assert_eq!(
+                (a.final_xy, a.final_theta),
+                (single.final_xy, single.final_theta),
+                "nominal fork differs from the single run"
+            );
         } else {
-            assert!(change > *min_change, "case {i}: outcome moved only {change} mm");
+            assert!(
+                change > *min_change,
+                "case {i}: outcome moved only {change} mm"
+            );
         }
     }
-    assert!(pose_mm(&single, &ultisim::PlanarPushResult { final_xy: [0.0, 0.0], final_theta: 0.0, min_gap_m: 0.0, median_contact_gap_m: f64::NAN, steps_per_sec: 0.0 }) > 10.0, "block must be pushed");
+    assert!(
+        pose_mm(
+            &single,
+            &ultisim::PlanarPushResult {
+                final_xy: [0.0, 0.0],
+                final_theta: 0.0,
+                min_gap_m: 0.0,
+                median_contact_gap_m: f64::NAN,
+                steps_per_sec: 0.0
+            }
+        ) > 10.0,
+        "block must be pushed"
+    );
 }
 
 use ultisim::scene::{world_ring_insertion_spread, RingParams, RingSample};
@@ -666,24 +1019,63 @@ fn test_world_guarded_ring_insertion_seats_inside_chamfer_rests_outside_jams_on_
     // until the contact force reaches f_stop. Inside the chamfer it slides in and seats on the floor;
     // outside it rests on the surface; friction above the 45 deg cone slope holds it on the chamfer.
     let p = RingParams {
-        clearance: 0.0005, chamfer: 0.0012, floor_depth: 0.005, mu: 0.2,
-        kp_xy: 900.0, kp_z: 900.0, kd: 30.0, f_stop: 6.0, v_down: 0.01,
+        clearance: 0.0005,
+        chamfer: 0.0012,
+        floor_depth: 0.005,
+        mu: 0.2,
+        kp_xy: 900.0,
+        kp_z: 900.0,
+        kd: 30.0,
+        f_stop: 6.0,
+        v_down: 0.01,
     };
     #[derive(Debug, PartialEq)]
-    enum Seat { Seated, Surface, Jammed }
+    enum Seat {
+        Seated,
+        Surface,
+        Jammed,
+    }
     let cases = [
-        (RingSample { params: p, offset: [0.001, 0.0] }, Seat::Seated),
-        (RingSample { params: p, offset: [0.0, -0.0025] }, Seat::Surface),
-        (RingSample { params: RingParams { mu: 1.2, ..p }, offset: [0.001, 0.0] }, Seat::Jammed),
+        (
+            RingSample {
+                params: p,
+                offset: [0.001, 0.0],
+            },
+            Seat::Seated,
+        ),
+        (
+            RingSample {
+                params: p,
+                offset: [0.0, -0.0025],
+            },
+            Seat::Surface,
+        ),
+        (
+            RingSample {
+                params: RingParams { mu: 1.2, ..p },
+                offset: [0.001, 0.0],
+            },
+            Seat::Jammed,
+        ),
     ];
     let samples: Vec<RingSample> = cases.iter().map(|c| c.0).collect();
     let mut opts = SolverOptions::fast();
     opts.multi_fidelity = None;
     let out = world_ring_insertion_spread(0.005, 0.5, 0.02, &samples, opts);
     for ((_, want), o) in cases.iter().zip(&out) {
-        println!("RING {want:?}: depth {:.3} mm, peak fz {:.2} N, xy {:?}, min_gap {:.2e}", o.depth_m * 1e3, o.peak_fz_n, o.final_xy, o.min_gap_m);
+        println!(
+            "RING {want:?}: depth {:.3} mm, peak fz {:.2} N, xy {:?}, min_gap {:.2e}",
+            o.depth_m * 1e3,
+            o.peak_fz_n,
+            o.final_xy,
+            o.min_gap_m
+        );
         assert!(o.min_gap_m > 0.0);
-        assert!(o.peak_fz_n >= p.f_stop, "descent must stop on contact force, peak {}", o.peak_fz_n);
+        assert!(
+            o.peak_fz_n >= p.f_stop,
+            "descent must stop on contact force, peak {}",
+            o.peak_fz_n
+        );
         let got = if o.depth_m > p.floor_depth - 0.0005 {
             Seat::Seated
         } else if o.depth_m < 0.0003 {
@@ -704,13 +1096,26 @@ fn test_planar_push_reports_resting_contact_standoff() {
             .map(|k| [-0.045 - 0.00475 - 0.001 + 0.02 * dt * k as f64, 0.0])
             .collect();
         let res = SimWorld::run_planar_push(
-            [0.0, 0.0], 0.0, &tips, dt, [0.045, 0.045], 0.837, 0.00475, 0.3, 0.2,
+            [0.0, 0.0],
+            0.0,
+            &tips,
+            dt,
+            [0.045, 0.045],
+            0.837,
+            0.00475,
+            0.3,
+            0.2,
         );
-        assert!(res.final_xy[0] > 0.01, "box must be pushed, x = {}", res.final_xy[0]);
+        assert!(
+            res.final_xy[0] > 0.01,
+            "box must be pushed, x = {}",
+            res.final_xy[0]
+        );
         assert!(
             res.median_contact_gap_m > 0.0 && res.median_contact_gap_m >= res.min_gap_m,
             "median contact gap {} must be positive and >= min gap {}",
-            res.median_contact_gap_m, res.min_gap_m
+            res.median_contact_gap_m,
+            res.min_gap_m
         );
     }
 }
@@ -719,14 +1124,33 @@ fn test_planar_push_reports_resting_contact_standoff() {
 fn test_affine_body_external_wrench_with_damping_reaches_terminal_velocity() {
     // Admittance-controlled tool (Zenodo 22802802 peg data): v = F / c_lin, omega = tau / c_ang at steady state.
     use ultisim::{AffineBody, FrictionParams, IpcParams, Mat3, Vec3};
-    for &(f, tau, c_lin, c_ang) in &[([2.0, -1.0, 0.5], [0.0, 0.0, 0.3], 900.0, 13.0), ([0.0, 3.0, 0.0], [0.2, 0.0, 0.0], 500.0, 5.0)] {
-        let mut body = AffineBody::new(Vec3::ZERO, Mat3::IDENTITY, 0.03, [1e-4; 3], 1e-5, 1e9, vec![Vec3::ZERO]);
+    for &(f, tau, c_lin, c_ang) in &[
+        ([2.0, -1.0, 0.5], [0.0, 0.0, 0.3], 900.0, 13.0),
+        ([0.0, 3.0, 0.0], [0.2, 0.0, 0.0], 500.0, 5.0),
+    ] {
+        let mut body = AffineBody::new(
+            Vec3::ZERO,
+            Mat3::IDENTITY,
+            0.03,
+            [1e-4; 3],
+            1e-5,
+            1e9,
+            vec![Vec3::ZERO],
+        );
         body.ext_force = Vec3(f);
         body.ext_torque = Vec3(tau);
         body.lin_damping = c_lin;
         body.ang_damping = c_ang;
-        let fr = FrictionParams { mu_static: 0.5, mu_kinetic: 0.5, v_stribeck: 0.01, eps_v: 1e-4 };
-        let ipc = IpcParams { d_hat: 1e-4, kappa: 1e4 };
+        let fr = FrictionParams {
+            mu_static: 0.5,
+            mu_kinetic: 0.5,
+            v_stribeck: 0.01,
+            eps_v: 1e-4,
+        };
+        let ipc = IpcParams {
+            d_hat: 1e-4,
+            kappa: 1e4,
+        };
         let dt = 0.01;
         for _ in 0..20 {
             body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 10);
@@ -735,14 +1159,258 @@ fn test_affine_body_external_wrench_with_damping_reaches_terminal_velocity() {
         body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 10);
         let v = [body.q_dot[0], body.q_dot[1], body.q_dot[2]];
         for k in 0..3 {
-            assert!((v[k] - f[k] / c_lin).abs() < 1e-3 * (f[k] / c_lin).abs().max(1e-6), "v[{k}] = {}, want {}", v[k], f[k] / c_lin);
+            assert!(
+                (v[k] - f[k] / c_lin).abs() < 1e-3 * (f[k] / c_lin).abs().max(1e-6),
+                "v[{k}] = {}, want {}",
+                v[k],
+                f[k] / c_lin
+            );
         }
         // omega from dA = [omega]x A dt
         let a1 = AffineBody::mat_a(&body.q);
         let w = (a1 - a0).mul_mat(a1.transpose()) * (1.0 / dt);
         let omega = [w.0[2][1], w.0[0][2], w.0[1][0]];
         for k in 0..3 {
-            assert!((omega[k] - tau[k] / c_ang).abs() < 2e-2 * (tau[k] / c_ang).abs().max(1e-3), "omega[{k}] = {}, want {}", omega[k], tau[k] / c_ang);
+            assert!(
+                (omega[k] - tau[k] / c_ang).abs() < 2e-2 * (tau[k] / c_ang).abs().max(1e-3),
+                "omega[{k}] = {}, want {}",
+                omega[k],
+                tau[k] / c_ang
+            );
+        }
+    }
+}
+
+#[test]
+fn test_v3_real_modeling_fixes_corner_gripper_and_incompressible_fem() {
+    use ultisim::{PrecisionProfile, SimWorld};
+
+    let tips: Vec<[f64; 2]> = (0..25)
+        .map(|k| [-0.0495 + 0.0004 * (k as f64), 0.0445 - 0.0002 * (k as f64)])
+        .collect();
+    let push = SimWorld::run_planar_push_with_profile(
+        [0.0, 0.0],
+        0.0,
+        &tips,
+        0.01,
+        [0.045, 0.045],
+        0.837,
+        0.00475,
+        0.20,
+        0.25,
+        PrecisionProfile::BALANCED,
+    );
+    assert!(
+        push.min_gap_m > 0.0,
+        "corner push must stay penetration-free"
+    );
+    assert!(
+        push.final_xy[0].hypot(push.final_xy[1]) > 1e-4 || push.final_theta.abs() > 1e-4,
+        "corner push must transfer motion to block"
+    );
+
+    let cmds = vec![0.9, 0.9, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.9, 0.9];
+    let gr = SimWorld::run_gripper_8dof_with_profile(
+        0.9,
+        &cmds,
+        0.05,
+        1.0,
+        1.0,
+        0.20,
+        0.0,
+        1,
+        PrecisionProfile::BALANCED,
+    );
+    assert_eq!(gr.openings.len(), cmds.len());
+    assert!(
+        gr.openings[7] < 0.75 && gr.openings[7] >= 0.19,
+        "closed-loop gripper must close smoothly toward part stop"
+    );
+
+    let e_mod = 152_000.0;
+    let l = 0.085;
+    let h = 0.0005;
+    let dxs = [0.0, 0.0425, 0.085];
+    let el = SimWorld::run_biaxial_elastomer_with_profile(
+        l,
+        h,
+        e_mod,
+        0.49,
+        &dxs,
+        &dxs,
+        PrecisionProfile::BALANCED,
+    );
+    let mu = e_mod / (2.0 * 1.49);
+    let f_theory = mu * (l * h) * (2.0 - 2.0_f64.powi(-5));
+    let rel_err = (el.force_x[2] - f_theory).abs() / f_theory;
+    assert!(
+        rel_err < 0.12,
+        "2.0x incompressible biaxial FEM force {:.3} N vs theory {:.3} N",
+        el.force_x[2],
+        f_theory
+    );
+}
+
+/// Every energy term's analytic gradient (and exact Hessian where one is exposed) must match central finite
+/// differences of the energy (of the gradient), at random states: barrier, friction in stick and slip, the
+/// affine body's orthogonality energy, and the finite-element pad energy.
+#[test]
+fn test_energy_terms_match_finite_differences() {
+    use ultisim::abd::ortho_energy_grad_hess;
+    use ultisim::ipc::{ipc_barrier, ipc_friction, ipc_friction_majorized};
+    use ultisim::math::project_sym_psd_rel;
+    use ultisim::{FemMesh, FrictionParams, Vec3};
+    let mut seed = 2026u64;
+    let mut rnd = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+    };
+    let close = |a: f64, b: f64, what: &str| {
+        assert!((a - b).abs() <= 1e-5 * (a.abs() + b.abs()) + 1e-9, "{what}: analytic {a:e} vs finite difference {b:e}");
+    };
+
+    // Barrier: dE/dd and d2E/dd2 over the active range.
+    for k in 0..40 {
+        let (d_hat, kappa) = (8.0e-4, 5.0e4);
+        let d = d_hat * (0.02 + 0.97 * (k as f64 + 0.5) / 40.0);
+        let h = 1e-6 * d;
+        let (_, de, d2e) = ipc_barrier(d, d_hat, kappa);
+        let (ep, dep, _) = ipc_barrier(d + h, d_hat, kappa);
+        let (em, dem, _) = ipc_barrier(d - h, d_hat, kappa);
+        close(de, (ep - em) / (2.0 * h), "barrier gradient");
+        close(d2e, (dep - dem) / (2.0 * h), "barrier Hessian");
+    }
+
+    // Friction with a constant coefficient (mu_static = mu_kinetic): gradient everywhere, exact Hessian away
+    // from the stick boundary; the majorized variant must return the same energy and gradient.
+    let fr = FrictionParams { mu_static: 0.5, mu_kinetic: 0.5, v_stribeck: 0.01, eps_v: 1.0e-3 };
+    let (dt, lambda) = (0.01, 30.0);
+    let eps_u = fr.eps_v * dt;
+    let n = Vec3::new(0.0, 0.0, 1.0);
+    for k in 0..40 {
+        let r = eps_u * [0.05, 0.4, 0.9, 1.5, 20.0][k % 5];
+        let ang = rnd() * 3.0;
+        let u = Vec3::new(r * ang.cos(), r * ang.sin(), 0.0);
+        let (e, g, hess) = ipc_friction(u, n, lambda, dt, fr);
+        let (em, gm, _) = ipc_friction_majorized(u, n, lambda, dt, fr);
+        close(e, em, "majorized friction energy");
+        let h = 1e-6 * r;
+        for a in 0..2 {
+            let mut du = Vec3::ZERO;
+            du.0[a] = h;
+            let (ep, gp, _) = ipc_friction(u + du, n, lambda, dt, fr);
+            let (emn, gmn, _) = ipc_friction(u - du, n, lambda, dt, fr);
+            close(g.0[a], (ep - emn) / (2.0 * h), "friction gradient");
+            close(gm.0[a], g.0[a], "majorized friction gradient");
+            for b in 0..2 {
+                close(hess.0[b][a], (gp.0[b] - gmn.0[b]) / (2.0 * h), "friction Hessian");
+            }
+        }
+    }
+
+    // Orthogonality energy of the affine body: gradient at random affine matrices near and far from a rotation.
+    for k in 0..20 {
+        let mut q = [0.0; 12];
+        for (i, v) in q.iter_mut().enumerate() {
+            *v = if i >= 3 && (i - 3) % 4 == 0 { 1.0 } else { 0.0 } + [0.01, 0.3][k % 2] * rnd();
+        }
+        let coeff = 6.0e4;
+        let (_, g, _) = ortho_energy_grad_hess(&q, coeff, project_sym_psd_rel::<9>);
+        for i in 3..12 {
+            let h = 1e-6;
+            let (mut qp, mut qm) = (q, q);
+            qp[i] += h;
+            qm[i] -= h;
+            let fd = (ortho_energy_grad_hess(&qp, coeff, project_sym_psd_rel::<9>).0 - ortho_energy_grad_hess(&qm, coeff, project_sym_psd_rel::<9>).0) / (2.0 * h);
+            close(g[i], fd, "orthogonality gradient");
+        }
+    }
+
+    // Finite-element pad: nodal gradient vs energy, exact element Hessian vs gradient, at a random deformation.
+    let mat = Material { youngs_modulus: 2.0e6, poisson_ratio: 0.45, density: 1150.0 };
+    let mesh = FemMesh::box_tet_mesh(Vec3::ZERO, Vec3::new(0.02, 0.01, 0.006), [2, 1, 1], mat);
+    let x: Vec<Vec3> = mesh.rest_pos.iter().map(|p| *p + Vec3::new(rnd(), rnd(), rnd()) * 4.0e-4).collect();
+    let energy_grad = |x: &[Vec3]| {
+        let mut g = vec![Vec3::ZERO; x.len()];
+        (mesh.energy_and_grad(x, &mut g), g)
+    };
+    let (_, g) = energy_grad(&x);
+    let h = 1e-8;
+    for node in 0..x.len() {
+        for a in 0..3 {
+            let (mut xp, mut xm) = (x.clone(), x.clone());
+            xp[node].0[a] += h;
+            xm[node].0[a] -= h;
+            close(g[node].0[a], (energy_grad(&xp).0 - energy_grad(&xm).0) / (2.0 * h), "FEM gradient");
+        }
+    }
+    let single = FemMesh::box_tet_mesh(Vec3::ZERO, Vec3::new(0.01, 0.01, 0.01), [1, 1, 1], mat);
+    let xs: Vec<Vec3> = single.rest_pos.iter().map(|p| *p + Vec3::new(rnd(), rnd(), rnd()) * 5.0e-4).collect();
+    for ti in 0..single.tets.len() {
+        let hess = single.tet_hessian(&xs, ti, false);
+        let mut only = single.clone();
+        only.tets = vec![single.tets[ti]];
+        only.precomp = vec![single.precomp[ti].clone()];
+        let grad_of = |x: &[Vec3]| {
+            let mut g = vec![Vec3::ZERO; x.len()];
+            only.energy_and_grad(x, &mut g);
+            g
+        };
+        for (cb, &nb) in single.tets[ti].iter().enumerate() {
+            for b in 0..3 {
+                let (mut xp, mut xm) = (xs.clone(), xs.clone());
+                xp[nb].0[b] += h;
+                xm[nb].0[b] -= h;
+                let (gp, gm) = (grad_of(&xp), grad_of(&xm));
+                for (ca, &na) in single.tets[ti].iter().enumerate() {
+                    for a in 0..3 {
+                        let fd = (gp[na].0[a] - gm[na].0[a]) / (2.0 * h);
+                        let an = hess[ca * 3 + a][cb * 3 + b];
+                        assert!((an - fd).abs() <= 1e-4 * (an.abs() + fd.abs()) + 1e-3, "FEM Hessian: analytic {an:e} vs finite difference {fd:e}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Coulomb friction thresholds in the World, on a block under tilted gravity (an incline of angle theta):
+/// it must hold when tan(theta) < mu and slide at g (sin(theta) - mu cos(theta)) when tan(theta) > mu.
+#[test]
+fn test_world_block_on_incline_holds_below_and_slides_above_the_friction_angle() {
+    use std::sync::Arc;
+    use ultisim::world::{Body, Pose};
+    use ultisim::{ContactGeometry, FrictionParams};
+    let (mu, half, mass, g) = (0.4_f64, 0.01_f64, 0.1_f64, 9.81_f64);
+    // Tolerance on the effective coefficient: the reference configuration is within 0.5%; the fast one
+    // (one lagged friction pass per step) applies about 2% too little friction, bounded here at 3%.
+    for (slope, opts, tol) in [0.2, 0.3, 0.38, 0.42, 0.5, 0.8].into_iter().flat_map(|s| [(s, SolverOptions::fast(), 0.03), (s, SolverOptions::reference(), 0.005)]) {
+        let theta = f64::atan(slope);
+        let fric = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.05, eps_v: 1e-5 };
+        let mut samples = Vec::new();
+        for &sx in &[-1.0, 1.0] {
+            for &sy in &[-1.0, 1.0] {
+                for &sz in &[-1.0, 1.0] {
+                    samples.push(V3::new(sx * half, sy * half, sz * half));
+                }
+            }
+        }
+        let i = mass * (2.0 * half).powi(2) / 6.0;
+        let body = Body::from_inertia(mass, [i, i, i], (2.0 * half).powi(3), 1e8, samples, None, fric, half * 1.7321);
+        let mut w = World::new(V3::new(g * theta.sin(), 0.0, -g * theta.cos()), opts);
+        w.add_static(Arc::new(ContactGeometry::Plane { point: V3::ZERO, normal: V3::new(0.0, 0.0, 1.0) }), fric);
+        let b = w.add_body(body, Pose::new(M3::IDENTITY, V3::new(0.0, 0.0, half + 0.5 * opts.d_hat)), V3::ZERO, V3::ZERO);
+        w.advance_to(0.2); // settle onto the barrier
+        let x0 = w.body_pos(b).0[0];
+        let t = 0.5;
+        w.advance_to(0.2 + t);
+        let dx = w.body_pos(b).0[0] - x0;
+        if slope < mu {
+            assert!(dx.abs() < 2.0e-5, "slope {slope}: block must hold, moved {dx:e} m");
+        } else {
+            // It also slid during the 0.2 s of settling: x(t) - x(0.2) = a (0.2 t + t^2 / 2), a = g cos(theta) (slope - mu).
+            let mu_eff = slope - dx / (0.2 * t + 0.5 * t * t) / (g * theta.cos());
+            assert!((mu_eff - mu).abs() < tol * mu, "slope {slope}: effective friction coefficient {mu_eff:.4}, expected {mu}");
         }
     }
 }

@@ -1,241 +1,381 @@
 {
-  "version": "v0.3-real-only-fair",
+  "version": "v0.3-real-only-fair-4engine",
+  "hardware": {
+    "os": "Linux 4.19.0-gvisor",
+    "arch": "x86_64",
+    "cpu_model": "unknown",
+    "cpu_quota_vcpus": 8,
+    "host_logical_cpus": 24,
+    "gpu": "NVIDIA A10, 23028 MiB, 620.70.06",
+    "mujoco_version": "4.0.1",
+    "isaacsim_version": "6.2.0.0"
+  },
   "total_held_out_trials": 362,
   "pareto_ultisim": {
     "fast": {
-      "macro_sim_pct": 69.99620919363612,
-      "median_ms": 0.48305,
-      "mean_ms": 6.406736740331492,
+      "macro_sim_pct": 73.58309926557908,
+      "median_ms": 0.4806542450186271,
+      "mean_ms": 340933.47643839783,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "sim_pct": 63.40230158366402,
-          "median_ms": 0.649
+          "sim_pct": 63.22050300536639,
+          "median_ms": 0.4806542450186271
         },
         "copper_rings": {
           "n": 120,
-          "sim_pct": 65.25940513183164,
-          "median_ms": 0.046
+          "sim_pct": 64.78420029487854,
+          "median_ms": 0.06715
         },
         "ur12e_gripper": {
           "n": 36,
-          "sim_pct": 76.35839939680555,
-          "median_ms": 0.3206
+          "sim_pct": 83.1319850221128,
+          "median_ms": 14.0549
         },
         "silicone_biaxial": {
           "n": 15,
-          "sim_pct": 74.96473066224327,
-          "median_ms": 142.3797
+          "sim_pct": 83.19570873995859,
+          "median_ms": 21.133
         }
       }
     },
     "balanced": {
-      "macro_sim_pct": 72.06945435761854,
-      "median_ms": 7.7903,
-      "mean_ms": 34.63932458563536,
+      "macro_sim_pct": 75.65330065412036,
+      "median_ms": 5.486899028320066,
+      "mean_ms": 6.9052567304885155,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "sim_pct": 71.60268832955117,
-          "median_ms": 37.6747
+          "sim_pct": 71.43927094066828,
+          "median_ms": 6.0620954777522345
         },
         "copper_rings": {
           "n": 120,
-          "sim_pct": 65.3519987066,
-          "median_ms": 0.25560000000000005
+          "sim_pct": 64.84623791374176,
+          "median_ms": 0.32965
         },
         "ur12e_gripper": {
           "n": 36,
-          "sim_pct": 76.3583997320797,
-          "median_ms": 0.6643
+          "sim_pct": 83.1319850221128,
+          "median_ms": 14.33635
         },
         "silicone_biaxial": {
           "n": 15,
-          "sim_pct": 74.96473066224327,
-          "median_ms": 297.805
+          "sim_pct": 83.19570873995859,
+          "median_ms": 49.3402
         }
       }
     },
     "accurate": {
-      "macro_sim_pct": 72.20462805725857,
-      "median_ms": 68.06585,
-      "mean_ms": 134.480835359116,
+      "macro_sim_pct": 75.75510734730484,
+      "median_ms": 40.93279209198838,
+      "mean_ms": 11323.722659944751,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "sim_pct": 72.14210921575214,
-          "median_ms": 177.2867
+          "sim_pct": 71.9946312486223,
+          "median_ms": 40.93279209198838
         },
         "copper_rings": {
           "n": 120,
-          "sim_pct": 65.22908009242542,
-          "median_ms": 0.8345
+          "sim_pct": 64.73395398744897,
+          "median_ms": 0.8280000000000001
         },
         "ur12e_gripper": {
           "n": 36,
-          "sim_pct": 76.48259225861345,
-          "median_ms": 1.7121
+          "sim_pct": 83.09613541318951,
+          "median_ms": 14.38325
         },
         "silicone_biaxial": {
           "n": 15,
-          "sim_pct": 74.96473066224327,
-          "median_ms": 438.8629
+          "sim_pct": 83.19570873995859,
+          "median_ms": 91.5635
         }
       }
     },
     "ultra": {
-      "macro_sim_pct": 72.22986032543734,
-      "median_ms": 372.42295,
-      "mean_ms": 1347.2308687845305,
+      "macro_sim_pct": 75.75276858084912,
+      "median_ms": 127.14994196475678,
+      "mean_ms": 5012.798474585636,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "sim_pct": 72.1841098473799,
-          "median_ms": 1591.0925
+          "sim_pct": 72.06452328967838,
+          "median_ms": 127.14994196475678
         },
         "copper_rings": {
           "n": 120,
-          "sim_pct": 65.24648685144166,
-          "median_ms": 2.5482
+          "sim_pct": 64.68440137332753,
+          "median_ms": 1.45305
         },
         "ur12e_gripper": {
           "n": 36,
-          "sim_pct": 76.52411394068457,
-          "median_ms": 7.3837
+          "sim_pct": 83.06644092043196,
+          "median_ms": 14.358450000000001
         },
         "silicone_biaxial": {
           "n": 15,
-          "sim_pct": 74.96473066224327,
-          "median_ms": 2242.7353
+          "sim_pct": 83.19570873995859,
+          "median_ms": 156.1658
         }
       }
     }
   },
   "pareto_mujoco_4_0_1": {
     "fast": {
-      "macro_sim_pct": 34.69569944468726,
-      "median_ms": 26.032374997157604,
-      "mean_ms": 121.4654932101032,
+      "macro_sim_pct": 36.40154472313393,
+      "median_ms": 4.627451000004612,
+      "mean_ms": 10.702637638121265,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "sim_pct": 68.37829948535393,
-          "median_ms": 44.208291998074856
+          "sim_pct": 68.38378181247246,
+          "median_ms": 4.820348000009744
         },
         "copper_rings": {
           "n": 120,
-          "sim_pct": 63.711380507656635,
-          "median_ms": 6.892416502523702
+          "sim_pct": 63.71140451756624,
+          "median_ms": 3.2820804999857955
         },
         "ur12e_gripper": {
           "n": 36,
-          "sim_pct": 0.09988508902715712,
-          "median_ms": 531.979624505766
+          "sim_pct": 0.09988508902717963,
+          "median_ms": 68.46832550002091
         },
         "silicone_biaxial": {
           "n": 15,
-          "sim_pct": 6.593232696711284,
-          "median_ms": 23.225332995934878
+          "sim_pct": 13.411107473469867,
+          "median_ms": 5.42448100003412
         }
       }
     },
     "balanced": {
-      "macro_sim_pct": 54.66436244006607,
-      "median_ms": 52.421000498725334,
-      "mean_ms": 75.85209575699992,
+      "macro_sim_pct": 56.33026230115243,
+      "median_ms": 11.056651000018292,
+      "mean_ms": 17.895471756904612,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "sim_pct": 67.59981335730961,
-          "median_ms": 59.835125000972766
+          "sim_pct": 67.59985974491785,
+          "median_ms": 11.51753499999586
         },
         "copper_rings": {
           "n": 120,
-          "sim_pct": 64.18510071774365,
-          "median_ms": 30.806770497292746
+          "sim_pct": 64.18510071774236,
+          "median_ms": 7.94289500001355
         },
         "ur12e_gripper": {
           "n": 36,
-          "sim_pct": 80.12479719689738,
-          "median_ms": 227.41808299906552
+          "sim_pct": 80.12468477211053,
+          "median_ms": 73.02594250000993
         },
         "silicone_biaxial": {
           "n": 15,
-          "sim_pct": 6.747738488313643,
-          "median_ms": 82.46991699706996
+          "sim_pct": 13.411403969838995,
+          "median_ms": 36.485991999995804
         }
       }
     },
     "accurate": {
-      "macro_sim_pct": 54.234703095936794,
-      "median_ms": 127.61183350085048,
-      "mean_ms": 368.0348555416212,
+      "macro_sim_pct": 56.021100974071096,
+      "median_ms": 20.200910499994507,
+      "mean_ms": 39.11687402762411,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "sim_pct": 66.52802540688712,
-          "median_ms": 118.50458399567287
+          "sim_pct": 66.51546041164373,
+          "median_ms": 21.342658000037318
         },
         "copper_rings": {
           "n": 120,
-          "sim_pct": 64.0042218823019,
-          "median_ms": 93.8427290020627
+          "sim_pct": 64.00422327961017,
+          "median_ms": 15.316797999957998
         },
         "ur12e_gripper": {
           "n": 36,
-          "sim_pct": 80.15323468273694,
-          "median_ms": 1316.0104580019834
+          "sim_pct": 80.15312519009657,
+          "median_ms": 146.7475160000049
         },
         "silicone_biaxial": {
           "n": 15,
-          "sim_pct": 6.253330411821208,
-          "median_ms": 2251.3049169938313
+          "sim_pct": 13.411595014933907,
+          "median_ms": 175.568783000017
         }
       }
     },
     "ultra": {
-      "macro_sim_pct": 52.756679171418185,
-      "median_ms": 176.58972950084717,
-      "mean_ms": 557.1544835274333,
+      "macro_sim_pct": 56.10729568875559,
+      "median_ms": 42.639619999988554,
+      "mean_ms": 91.96601014364393,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "sim_pct": 67.15682512811273,
-          "median_ms": 262.81804199970793
+          "sim_pct": 67.14779606930311,
+          "median_ms": 45.252976000028866
         },
         "copper_rings": {
           "n": 120,
-          "sim_pct": 63.701693797387904,
-          "median_ms": 32.47943750102422
+          "sim_pct": 63.701693410911,
+          "median_ms": 29.937152999991667
         },
         "ur12e_gripper": {
           "n": 36,
-          "sim_pct": 80.16819776017212,
-          "median_ms": 656.2088749997201
+          "sim_pct": 80.1681118392761,
+          "median_ms": 293.32148650001955
         },
         "silicone_biaxial": {
           "n": 15,
-          "sim_pct": 0.0,
-          "median_ms": 2034.0892080057529
+          "sim_pct": 13.411581435532144,
+          "median_ms": 660.9013379999737
         }
       }
     }
   },
-  "pareto_isaac_sim": null,
+  "pareto_isaac_sim": {
+    "fast": {
+      "macro_sim_pct": 71.65521064825491,
+      "median_ms": 246.82782449998797,
+      "mean_ms": 449.06674007458537,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 62.8040976572815,
+          "median_ms": 236.91078400000265
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 62.94378077282442,
+          "median_ms": 272.0817215000153
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 82.58288136287459,
+          "median_ms": 2304.79120950001
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 78.29008280003913,
+          "median_ms": 9.802257999979247
+        }
+      }
+    },
+    "balanced": {
+      "macro_sim_pct": 71.93451593175249,
+      "median_ms": 489.2441459999901,
+      "mean_ms": 956.6341060635343,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 64.1819455620047,
+          "median_ms": 466.60906900001464
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 62.65399557482327,
+          "median_ms": 688.5524475000011
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 82.62164742213605,
+          "median_ms": 4791.609181500007
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 78.28047516804591,
+          "median_ms": 18.85534499996311
+        }
+      }
+    },
+    "accurate": {
+      "macro_sim_pct": 72.88674124945426,
+      "median_ms": 959.1085044999943,
+      "mean_ms": 1900.7354584088387,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 67.9373212990626,
+          "median_ms": 932.0784029999913
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 62.733946496621385,
+          "median_ms": 1390.2723415000082
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 82.60457764158085,
+          "median_ms": 9399.560995499996
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 78.2711195605522,
+          "median_ms": 32.516592000092714
+        }
+      }
+    },
+    "ultra": {
+      "macro_sim_pct": 72.9369215491259,
+      "median_ms": 1935.0661300000525,
+      "mean_ms": 3622.9976993204464,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 68.09752086570438,
+          "median_ms": 1862.1140180000566
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 62.79559189959146,
+          "median_ms": 2865.291917499974
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 82.5926766275957,
+          "median_ms": 16868.179159500076
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 78.26189680361206,
+          "median_ms": 54.866230000016
+        }
+      }
+    }
+  },
+  "batched_1024_throughput": {
+    "ultisim_cpu_8t": {
+      "backend": "CPU (8 Rust threads)",
+      "single_thread_steps_per_sec": 300259.4,
+      "batched_8thread_steps_per_sec": 2138951.6
+    },
+    "mujoco_cpu_8p": {
+      "backend": "CPU (8 worker processes, OMP=1)",
+      "n_envs": 1024,
+      "n_steps": 200,
+      "wall_s": 0.3006,
+      "env_steps_per_sec": 681224.5
+    },
+    "mujoco_warp_gpu": {
+      "backend": "NVIDIA A10G GPU (mujoco_warp)",
+      "n_envs": 1024,
+      "n_steps": 200,
+      "wall_s": 0.8369,
+      "env_steps_per_sec": 244716.0
+    },
+    "isaac_physx_gpu": {
+      "n_envs": 1024,
+      "n_steps": 200,
+      "wall_s": 0.8391,
+      "env_steps_per_sec": 244060.3
+    },
+    "isaac_kit_boot_s": 13.77
+  },
   "disjoint_train_fits": {
-    "mit_push": {
-      "ultisim_mu": [
-        0.45,
+    "ultisim": {
+      "mit_push": [
+        0.2,
         0.25
       ],
-      "mujoco_mu_slide_tor_push": [
-        0.45,
-        0.005,
-        0.08
-      ]
-    },
-    "copper_rings": {
-      "ultisim_params": [
+      "copper_rings": [
         900.0,
         900.0,
         30.0,
@@ -243,43 +383,72 @@
         0.0055,
         0.25
       ],
-      "mujoco_params": [
+      "ur12e_gripper": [
+        0.7,
+        0.7,
+        0.2,
+        0.0,
+        2
+      ],
+      "silicone_biaxial": {
+        "Elastosil_11": 199605.1,
+        "Elastosil_21": 31685.3,
+        "Elastosil_85": 79527.1,
+        "Sylgard": 1582702.1,
+        "VHB": 158583.3
+      }
+    },
+    "mujoco_4_0_1": {
+      "mit_push": [
+        0.45,
+        0.005,
+        0.08
+      ],
+      "copper_rings": [
         900.0,
         900.0,
         60.0,
         0.0012,
         0.0045,
         0.25
-      ]
-    },
-    "ur12e_gripper": {
-      "ultisim_params": [
-        1.8,
-        1.6,
-        0.21,
-        0.1,
-        0
       ],
-      "mujoco_damp_stop_lag": [
+      "ur12e_gripper": [
         8.0,
         0.21,
         2
-      ]
-    },
-    "silicone_biaxial": {
-      "ultisim_E": {
-        "Elastosil_11": 200000.0,
-        "Elastosil_21": 40000.0,
-        "Elastosil_85": 70000.0,
-        "Sylgard": 1600000.0,
-        "VHB": 200000.0
-      },
-      "mujoco_flexcomp_E": {
-        "Elastosil_11": 40000.0,
+      ],
+      "silicone_biaxial": {
+        "Elastosil_11": 20000.0,
         "Elastosil_21": 20000.0,
         "Elastosil_85": 20000.0,
-        "Sylgard": 40000.0,
+        "Sylgard": 500989.2,
         "VHB": 20000.0
+      }
+    },
+    "isaac_sim": {
+      "mit_push": [
+        0.3,
+        0.25
+      ],
+      "copper_rings": [
+        900.0,
+        900.0,
+        30.0,
+        0.0012,
+        0.0045,
+        0.25
+      ],
+      "ur12e_gripper": [
+        14.0,
+        0.21,
+        2
+      ],
+      "silicone_biaxial": {
+        "Elastosil_11": 350000.0,
+        "Elastosil_21": 70000.0,
+        "Elastosil_85": 120000.0,
+        "Sylgard": 4000000.0,
+        "VHB": 200000.0
       }
     }
   }
