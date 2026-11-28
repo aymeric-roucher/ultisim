@@ -43,6 +43,8 @@ pub struct PlanarPushResult {
     pub final_xy: [f64; 2],
     pub final_theta: f64,
     pub min_gap_m: f64,
+    /// Median pusher-box gap over steps in barrier contact (gap < d_hat); NaN if never in contact.
+    pub median_contact_gap_m: f64,
     pub steps_per_sec: f64,
 }
 
@@ -890,6 +892,7 @@ impl SimWorld {
         let mut q = [obj_init_xy[0], obj_init_xy[1], obj_init_theta];
         let mut q_dot = [0.0_f64; 3];
         let mut min_gap = f64::INFINITY;
+        let mut contact_gaps: Vec<f64> = Vec::new();
         let inv_dt2 = 1.0 / (dt * dt);
 
         // Closest-point signed distance from circular pusher to oriented rectangle [x, y, th]
@@ -1084,6 +1087,9 @@ impl SimWorld {
             if dg < min_gap {
                 min_gap = dg;
             }
+            if dg < d_hat {
+                contact_gaps.push(dg);
+            }
             for i in 0..3 {
                 q_dot[i] = (q_cur[i] - q_prev[i]) / dt;
             }
@@ -1091,10 +1097,17 @@ impl SimWorld {
         }
 
         let wall = t0.elapsed().as_secs_f64().max(1e-9);
+        contact_gaps.sort_by(|a, b| a.total_cmp(b));
+        let median_contact_gap_m = if contact_gaps.is_empty() {
+            f64::NAN
+        } else {
+            contact_gaps[contact_gaps.len() / 2]
+        };
         PlanarPushResult {
             final_xy: [q[0], q[1]],
             final_theta: q[2],
             min_gap_m: min_gap,
+            median_contact_gap_m,
             steps_per_sec: (n_steps as f64) / wall,
         }
     }

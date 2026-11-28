@@ -159,3 +159,23 @@ fn test_throughput_faster_than_mujoco() {
         res.single_core_steps_per_sec
     );
 }
+
+#[test]
+fn test_planar_push_reports_resting_contact_standoff() {
+    // Pusher (r = 4.75 mm) drives a 90 mm box +x at 2 cm/s from 1 mm off its face. The benchmark reports the
+    // median pusher-box gap while in contact (resting standoff of the barrier) next to the minimum gap.
+    for &(dt, n) in &[(0.005, 200usize), (0.01, 100usize)] {
+        let tips: Vec<[f64; 2]> = (0..=n)
+            .map(|k| [-0.045 - 0.00475 - 0.001 + 0.02 * dt * k as f64, 0.0])
+            .collect();
+        let res = SimWorld::run_planar_push(
+            [0.0, 0.0], 0.0, &tips, dt, [0.045, 0.045], 0.837, 0.00475, 0.3, 0.2,
+        );
+        assert!(res.final_xy[0] > 0.01, "box must be pushed, x = {}", res.final_xy[0]);
+        assert!(
+            res.median_contact_gap_m > 0.0 && res.median_contact_gap_m >= res.min_gap_m,
+            "median contact gap {} must be positive and >= min gap {}",
+            res.median_contact_gap_m, res.min_gap_m
+        );
+    }
+}

@@ -4,8 +4,9 @@
 
 Writes benchmarks/results_ultisuite.json and benchmarks/results_ultisuite.md.
 
-Registering a case (other tracks): write a module exposing `CASES: list[Case]` and add its module name to
-CASE_MODULES below. Each case owns one entry in benchmarks/ultisuite_splits.json with fixed "train", "test" and
+Registering a case (other tracks): write a module exposing `CASES: list[Case]` (and optionally
+`SPLIT_MAKERS: dict[name, () -> Split]`) and add its module name to CASE_MODULES below. Run `--make-splits` once
+to freeze the new split into the splits file, then commit that file. Each case owns one entry in benchmarks/ultisuite_splits.json with fixed "train", "test" and
 "holdout" id lists. Rules every runner follows:
   - tune / fit only on split["train"]; report metrics on split["test"] and split["holdout"];
   - return a flat dict of metrics per split, e.g. {"test": {"pos_rmse_mm": 1.2, ...}, "holdout": {...},
@@ -44,7 +45,9 @@ class Case:
     run_ultisim: Callable[[Split, dict], Metrics]
     run_mujoco_default: Callable[[Split], Metrics]
     run_mujoco_tuned: Callable[[Split], Metrics]
-    kind: str = "real"  # "real" (headline table) or "unit" (unit test, not ranked against reality)
+    score_key: str = ""  # train objective key (default: metric); used for speed at matched accuracy
+    speed_key: str = ""  # throughput key reported by every runner on the same scene (higher is faster)
+    kind: str = "real"  # "real" (measured truth), "analytic" (exact physics answer) or "unit" (unit test)
     notes: str = ""
 
 
@@ -64,6 +67,18 @@ def load_splits() -> dict[str, Split]:
     return json.loads(SPLITS_PATH.read_text())
 
 
+def make_missing_splits() -> None:
+    """Fill ultisuite_splits.json for cases that have none, from each module's SPLIT_MAKERS. Existing splits are
+    never rewritten: they are fixed once made."""
+    splits = load_splits()
+    for mod in CASE_MODULES:
+        for name, maker in getattr(importlib.import_module(mod), "SPLIT_MAKERS", {}).items():
+            if name not in splits:
+                print(f"[ultisuite] making split for {name}", flush=True)
+                splits[name] = maker()
+    SPLITS_PATH.write_text(json.dumps(splits, indent=1) + "\n")
+
+
 def run_case(case: Case, split: Split, ultisim_options: dict) -> dict:
     out: dict[str, object] = {"source": case.source, "metric": case.metric, "unit": case.unit, "kind": case.kind,
                               "notes": case.notes, "n": {k: len(v) for k, v in split.items()}}
@@ -78,7 +93,22 @@ def run_case(case: Case, split: Split, ultisim_options: dict) -> dict:
         for part in ("test", "holdout"):
             assert case.metric in res[part], f"{case.name}/{label}: '{case.metric}' missing in {part}"
         out[label] = res
+    if case.speed_key:
+        out["speed_at_matched_accuracy"] = matched_speed(case, out)
     return out
+
+
+def matched_speed(case: Case, out: dict) -> dict:
+    """ultisim's speed on its train run vs the fastest MuJoCo setting the tuner tried whose train score is at
+    least as good as ultisim's (same scene, same split). None = no MuJoCo setting reached ultisim's accuracy."""
+    key = case.score_key or case.metric
+    target = out["ultisim"]["train"][key]
+    tried = out["mujoco_tuned"]["fitted"]["tried"]
+    ok = [t for t in tried if t["train_score"] <= target]
+    best = max(ok, key=lambda t: t[case.speed_key]) if ok else None
+    return {"score_key": key, "speed_key": case.speed_key, "ultisim_train_score": target,
+            "ultisim_speed": out["ultisim"]["train"][case.speed_key],
+            "mujoco_fastest_matching": best, "n_mujoco_settings_tried": len(tried)}
 
 
 def fmt(v: object) -> str:
@@ -92,7 +122,7 @@ def fmt(v: object) -> str:
 def markdown(results: dict[str, dict]) -> str:
     rows = ["| Case (real ground truth) | Metric | MuJoCo default | MuJoCo tuned | ultisim | Best on test |",
             "|---|---|---:|---:|---:|---|"]
-    for kind in ("real", "unit"):
+    for kind in ("real", "analytic", "unit"):
         for name, r in results.items():
             if r["kind"] != kind:
                 continue
@@ -100,8 +130,18 @@ def markdown(results: dict[str, dict]) -> str:
             vals = {k: r[k]["test"][m] for k in ("mujoco_default", "mujoco_tuned", "ultisim")}
             cells = [f"{fmt(vals[k])} (hold {fmt(r[k]['holdout'][m])})" for k in vals]
             best = min(vals, key=lambda k: vals[k])
-            label = name if kind == "real" else f"{name} (unit test, not reality)"
+            label = {"real": name, "analytic": f"{name} (analytic truth, not measured)",
+                     "unit": f"{name} (unit test, not reality)"}[kind]
             rows.append(f"| {label} | {m} [{r['unit']}] | {' | '.join(cells)} | {best} |")
+    rows += ["", "Speed on the same scene at matched train accuracy (fastest MuJoCo setting tried by the tuner "
+             "whose train score is at least as good as ultisim's):", "",
+             "| Case | Speed unit | ultisim | MuJoCo at ultisim's accuracy |", "|---|---|---:|---:|"]
+    for name, r in results.items():
+        sm = r.get("speed_at_matched_accuracy")
+        if sm:
+            mj = sm["mujoco_fastest_matching"]
+            mj_txt = fmt(mj[sm["speed_key"]]) if mj else f"none of {sm['n_mujoco_settings_tried']} settings reached it"
+            rows.append(f"| {name} | {sm['speed_key']} | {fmt(sm['ultisim_speed'])} | {mj_txt} |")
     return "\n".join(rows) + "\n"
 
 
@@ -110,7 +150,11 @@ def main() -> None:
     ap.add_argument("--cases", default="", help="comma-separated case names (default: all)")
     ap.add_argument("--ultisim-options", default="{}", help="JSON dict forwarded to every ultisim runner")
     ap.add_argument("--out", default=str(RESULTS_JSON))
+    ap.add_argument("--make-splits", action="store_true", help="create missing fixed splits, then exit")
     args = ap.parse_args()
+    if args.make_splits:
+        make_missing_splits()
+        return
     ultisim_options = json.loads(args.ultisim_options)
     wanted = [c for c in args.cases.split(",") if c]
 
