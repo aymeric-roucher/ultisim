@@ -1158,7 +1158,7 @@ impl SimWorld {
 
 // ===================== Monolithic World scenes =====================
 
-use crate::world::{Body, BoxShape, CylinderZ, Pose, SolverOptions, World};
+use crate::world::{Body, BoxShape, CylinderZ, Pose, Sdf, SolverOptions, World};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -1532,20 +1532,35 @@ pub fn world_planar_push(
         push_fric,
         radius,
     );
-    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
-    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), table_fric);
-    w.add_body(
-        block,
-        Pose::new(Mat3::rot_z(obj_init_theta), Vec3::new(obj_init_xy[0], obj_init_xy[1], hz + 0.5 * opts.d_hat)),
-        Vec3::ZERO,
-        Vec3::ZERO,
-    );
     let ring: Vec<Vec3> = (0..24)
         .map(|k| {
             let a = k as f64 * std::f64::consts::TAU / 24.0;
             Vec3::new(pusher_radius * a.cos(), pusher_radius * a.sin(), 0.0)
         })
         .collect();
+    // The recorded tip can start overlapping the block by measurement noise: move the block's
+    // initial pose out along the contact normal so every rim sample starts at 0.5 d_hat or more.
+    let rot0 = Mat3::rot_z(obj_init_theta);
+    let mut pos0 = Vec3::new(obj_init_xy[0], obj_init_xy[1], hz + 0.5 * opts.d_hat);
+    let tip0 = Vec3::new(tip_traj_xy[0][0], tip_traj_xy[0][1], hz);
+    let box_sdf = BoxShape { half: Vec3::new(hx, hy, hz) };
+    for _ in 0..4 {
+        let (d, n_world) = ring
+            .iter()
+            .map(|&l| {
+                let (d, nl) = box_sdf.sdf(rot0.transpose().mul_vec(tip0 + l - pos0));
+                (d, rot0.mul_vec(nl))
+            })
+            .fold((f64::INFINITY, Vec3::ZERO), |a, b| if b.0 < a.0 { b } else { a });
+        if d >= 0.5 * opts.d_hat {
+            break;
+        }
+        let shift = Vec3::new(n_world.0[0], n_world.0[1], 0.0).normalized() * (0.5 * opts.d_hat - d);
+        pos0 = pos0 - shift;
+    }
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), table_fric);
+    w.add_body(block, Pose::new(rot0, pos0), Vec3::ZERO, Vec3::ZERO);
     let tip_pose = |p: [f64; 2]| Pose::new(Mat3::IDENTITY, Vec3::new(p[0], p[1], hz));
     let k = w.add_kinematic(ring, None, push_fric, pusher_radius, tip_pose(tip_traj_xy[0]));
     let n_steps = tip_traj_xy.len().saturating_sub(1);

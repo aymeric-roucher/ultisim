@@ -166,16 +166,16 @@ fn main() {
         }
         "world" => {
             // ultisim_bench world <scene> [key=value solver options...]
-            // scenes: lean8, lean20, hole, hex, drop, pinch:<mu>:<squeeze_mm>, push (stdin like mit_push)
+            // scenes: lean:<deg>, hole, hex, drop, pinch:<mu>:<squeeze_mm>, push (stdin like mit_push)
             let scene = args.get(2).expect("world needs a scene name").as_str();
             let opts = SolverOptions::from_kv(&args[3..]);
             match scene {
-                "lean8" | "lean20" => {
-                    let lean = if scene == "lean8" { 8.0 } else { 20.0 };
-                    let r = scene::world_leaning_bolt(lean, 60.0, opts);
+                s if s.starts_with("lean:") => {
+                    let parts: Vec<f64> = s[5..].split(':').map(|v| v.parse().expect("lean:<deg>[:<seconds>]")).collect();
+                    let r = scene::world_leaning_bolt(parts[0], *parts.get(1).unwrap_or(&60.0), opts);
                     println!(
-                        "{{\"drift_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"steps\": {}, \"newton_iters\": {}, \"wall_s\": {:e}}}",
-                        r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.steps, r.newton_iters, r.wall_s
+                        "{{\"initial_tilt_deg\": {:e}, \"drift_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"steps\": {}, \"newton_iters\": {}, \"wall_s\": {:e}}}",
+                        r.initial_tilt_deg, r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.steps, r.newton_iters, r.wall_s
                     );
                 }
                 "hole" | "hex" => {

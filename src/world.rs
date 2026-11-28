@@ -301,7 +301,7 @@ impl SolverOptions {
             dt_min: 1.0e-6,
             adaptive_dt: false,
             err_tol: 2.0e-4,
-            newton_tol_v: 1.0e-7,
+            newton_tol_v: 5.0e-7,
             max_newton: 80,
             linear: LinearSolver::Dense,
             friction_passes: 3,
@@ -1126,10 +1126,13 @@ impl World {
             self.stats.newton_iters += 1;
             let dir_deriv: f64 = g.iter().zip(&p).map(|(a, b)| a.dot(*b)).sum();
             let res_v = self.scaled_inf_norm(&p, &ctx.free) / ctx.h;
-            if res_v < self.opts.newton_tol_v {
-                return Ok(());
-            }
+            // Converged when the Newton step is below tolerance; the final step is still applied
+            // so the result does not keep the start-of-step bias (no motion).
+            let converged = res_v < self.opts.newton_tol_v;
             if dir_deriv >= 0.0 {
+                if converged {
+                    return Ok(());
+                }
                 return Err(StepError::NonDescent { dir_deriv });
             }
             let (a_ccd, new_contact) = self.ccd_alpha(x, &p, &ctx.kin_pose);
@@ -1153,9 +1156,16 @@ impl World {
                 alpha *= 0.5;
             }
             if !accepted {
+                if converged {
+                    // Remaining step is below tolerance and energy decrease is at round-off level.
+                    return Ok(());
+                }
                 return Err(StepError::LineSearchFailed);
             }
             std::mem::swap(x, &mut x_try);
+            if converged {
+                return Ok(());
+            }
             // Barrier stiffness update (Li et al. 2020): double kappa while gaps keep shrinking
             // below a numerically dangerous distance.
             let min_d = self
@@ -1393,7 +1403,6 @@ impl World {
                 if s >= 1.0 {
                     break;
                 }
-                ccd_limited = true;
             }
             if s < 1.0 {
                 return Err(StepError::KinematicBlocked { reached: s });
