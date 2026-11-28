@@ -16,7 +16,15 @@ struct Params {
     n_geoms: u32,
     n_cams: u32,
     n_lights: u32,
-    flags: u32,          // bit 0: MuJoCo lighting (else the legacy headlight + top light), bit 1: shadows
+    flags: u32,          // bit 0: MuJoCo lighting (else the legacy headlight + top light), bit 1: shadows,
+                         // bit 2: solo (one term only, for light fitting), bits 8..15: solo light (255: ambient),
+                         // bit 3: camera response
+};
+
+// Per camera: gain rgb + saturation, then black level (camera response, on linear light, then sRGB encoding).
+struct Response {
+    gain_sat: vec4<f32>,
+    black: vec4<f32>,
 };
 
 // One light. info: x = shadow slot (-1: casts no shadow), y = shadow-casting lights per env, z = 1 for the
@@ -37,6 +45,7 @@ struct Light {
 @group(1) @binding(1) var<storage, read> lights: array<Light>;
 @group(1) @binding(2) var shadow_maps: texture_depth_2d_array;
 @group(1) @binding(3) var shadow_cmp: sampler_comparison;
+@group(1) @binding(4) var<storage, read> response: array<Response>;
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -93,6 +102,8 @@ fn fs(v: VOut) -> FOut {
             n = -n;
         }
         let mat = mats[v.geom];
+        let solo = (params.flags & 4u) != 0u;
+        let solo_idx = (params.flags >> 8u) & 255u;
         let env = v.tile / params.n_cams;
         rgb = vec3<f32>(0.0);
         for (var i = 0u; i < params.n_lights; i = i + 1u) {
@@ -113,7 +124,18 @@ fn fs(v: VOut) -> FOut {
                     lit = textureSampleCompareLevel(shadow_maps, shadow_cmp, uv, layer, lp.z - 0.0005);
                 }
             }
-            rgb = rgb + v.col * l.ambient.xyz + lit * (v.col * l.diffuse.xyz * ndl + l.specular.xyz * mat.x * spec);
+            if (!solo || solo_idx == 255u) {
+                rgb = rgb + v.col * l.ambient.xyz;
+            }
+            if (!solo || solo_idx == i) {
+                rgb = rgb + lit * (v.col * l.diffuse.xyz * ndl + l.specular.xyz * mat.x * spec);
+            }
+        }
+        if ((params.flags & 8u) != 0u) {
+            let r = response[v.tile % params.n_cams];
+            let y = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let c = clamp(r.gain_sat.xyz * (vec3<f32>(y) + r.gain_sat.w * (rgb - vec3<f32>(y))) + r.black.xyz, vec3<f32>(0.0), vec3<f32>(1.0));
+            rgb = select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - 0.055, 12.92 * c, c <= vec3<f32>(0.0031308));
         }
     }
     var out: FOut;
