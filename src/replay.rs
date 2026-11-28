@@ -53,12 +53,6 @@ pub struct GapTable {
     gap: Vec<f64>,
 }
 
-impl Default for GapTable {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl GapTable {
     pub fn new() -> Self {
         let gripper = Robotiq2F140::new();

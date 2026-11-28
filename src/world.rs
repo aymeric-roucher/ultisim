@@ -738,10 +738,6 @@ impl World {
         self.x.iter().chain(&self.v).flat_map(|b| b.0).collect()
     }
 
-    pub fn is_fine(&self, b: usize) -> bool {
-        self.fine[b]
-    }
-
     fn rebuild(&mut self) {
         let mut points = Vec::new();
         for (b, body) in self.bodies.iter().enumerate() {
