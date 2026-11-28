@@ -665,6 +665,119 @@ pub fn edge_edge_dist2_grad(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> (f64, [Ve
     )
 }
 
+/// Adaptive surface samples (body-frame points): every feature edge (dihedral angle above
+/// `feature_angle_deg`: hex corners, chamfer rims, thread crests and roots) sampled at `edge_spacing`, faces
+/// on a barycentric lattice at `spacing`, then thinned so no two samples are closer than edge_spacing / 2
+/// (feature samples kept first). Every surface point is within spacing + edge_spacing / 2 of a sample.
+pub fn sample_surface(mesh: &TriMesh, spacing: f64, edge_spacing: f64, feature_angle_deg: f64) -> Vec<Vec3> {
+    assert!(spacing > 0.0 && edge_spacing > 0.0, "sample_surface: spacings must be positive");
+    let normal = |t: &[usize; 3]| (mesh.verts[t[1]] - mesh.verts[t[0]]).cross(mesh.verts[t[2]] - mesh.verts[t[0]]).normalized();
+    let mut edge_faces: std::collections::HashMap<(usize, usize), Vec<usize>> = std::collections::HashMap::new();
+    for (ti, t) in mesh.tris.iter().enumerate() {
+        for k in 0..3 {
+            let (i, j) = (t[k], t[(k + 1) % 3]);
+            edge_faces.entry((i.min(j), i.max(j))).or_default().push(ti);
+        }
+    }
+    let cos_feat = feature_angle_deg.to_radians().cos();
+    let mut candidates = Vec::new();
+    let mut feature_edges: Vec<(usize, usize)> = edge_faces
+        .iter()
+        .filter(|(_, f)| f.len() != 2 || normal(&mesh.tris[f[0]]).dot(normal(&mesh.tris[f[1]])) < cos_feat)
+        .map(|(&e, _)| e)
+        .collect();
+    feature_edges.sort_unstable();
+    for &(i, j) in &feature_edges {
+        let (a, b) = (mesh.verts[i], mesh.verts[j]);
+        let n = ((b - a).norm() / edge_spacing).ceil().max(1.0) as usize;
+        for k in 0..=n {
+            candidates.push(a + (b - a) * (k as f64 / n as f64));
+        }
+    }
+    for t in &mesh.tris {
+        let (a, b, c) = (mesh.verts[t[0]], mesh.verts[t[1]], mesh.verts[t[2]]);
+        let longest = (b - a).norm().max((c - b).norm()).max((a - c).norm());
+        let n = (longest / spacing).ceil().max(1.0) as usize;
+        for i in 0..=n {
+            for j in 0..=n - i {
+                candidates.push(a + (b - a) * (i as f64 / n as f64) + (c - a) * (j as f64 / n as f64));
+            }
+        }
+    }
+    // Thin with a hash grid of cell r = edge_spacing / 2: keep a candidate only if no kept sample is within r.
+    let r = 0.5 * edge_spacing;
+    let key = |p: Vec3| [(p.0[0] / r).floor() as i64, (p.0[1] / r).floor() as i64, (p.0[2] / r).floor() as i64];
+    let mut grid: std::collections::HashMap<[i64; 3], Vec<usize>> = std::collections::HashMap::new();
+    let mut kept: Vec<Vec3> = Vec::new();
+    for p in candidates {
+        let k = key(p);
+        let mut clash = false;
+        'outer: for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(ids) = grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]) {
+                        if ids.iter().any(|&i| (kept[i] - p).norm() < r) {
+                            clash = true;
+                            break 'outer;
+                        }
+                    }
+                }
+            }
+        }
+        if !clash {
+            grid.entry(k).or_default().push(kept.len());
+            kept.push(p);
+        }
+    }
+    kept
+}
+
+/// One sample of body A within `d_max` of body B's surface. `d` is the signed distance of the sample in
+/// B's rest frame (equal to the world distance while B's affine matrix is a rotation). `grad_a`, `grad_b`:
+/// exact gradients of `d` wrt the 12 ABD coordinates of A and of B (layout of `AffineBody::q`).
+#[derive(Clone, Copy, Debug)]
+pub struct BodyContact {
+    pub sample: usize,
+    pub d: f64,
+    pub normal: Vec3,
+    pub grad_a: [f64; 12],
+    pub grad_b: [f64; 12],
+}
+
+/// Samples of A (body-frame `samples_a`, pose `q_a`) against the field of B (pose `q_b`). Call it both ways
+/// (A's samples vs B's field and B's samples vs A's field) for symmetric mesh-mesh contact.
+pub fn body_mesh_contacts(samples_a: &[Vec3], q_a: &[f64; 12], sdf_b: &MeshSdf, q_b: &[f64; 12], d_max: f64) -> Vec<BodyContact> {
+    use crate::abd::AffineBody;
+    let a_b = AffineBody::mat_a(q_b);
+    let a_b_inv = a_b.inv();
+    let a_b_inv_t = a_b_inv.transpose();
+    let p_b = AffineBody::pos(q_b);
+    let mut out = Vec::new();
+    for (i, &xa) in samples_a.iter().enumerate() {
+        let x = AffineBody::world_point(q_a, xa);
+        // y = A_b^-1 (x - p_b): sample in B's rest frame; d = phi_B(y).
+        let y = a_b_inv.mul_vec(x - p_b);
+        let (d, grad_phi) = sdf_b.signed_distance_and_normal(y);
+        if d >= d_max {
+            continue;
+        }
+        // dd/dx = A_b^-T grad_phi; dd/dp_b = -that; dd/dA_b[:, k] = -(A_b^-T grad_phi) y_k.
+        let n = a_b_inv_t.mul_vec(grad_phi);
+        let mut grad_a = [0.0; 12];
+        let mut grad_b = [0.0; 12];
+        let ja = [1.0, xa.0[0], xa.0[1], xa.0[2]];
+        let jb = [1.0, y.0[0], y.0[1], y.0[2]];
+        for blk in 0..4 {
+            for ax in 0..3 {
+                grad_a[3 * blk + ax] = ja[blk] * n.0[ax];
+                grad_b[3 * blk + ax] = -jb[blk] * n.0[ax];
+            }
+        }
+        out.push(BodyContact { sample: i, d, normal: n.normalized(), grad_a, grad_b });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -964,6 +1077,92 @@ mod tests {
                 max_straight / mm, max_lead / mm, mean_lead / n_lead as f64 / mm
             );
             assert!(max_straight < 0.01 * mm, "{name}: mesh and analytic differ by {} mm in the straight section", max_straight / mm);
+        }
+    }
+
+    /// Samples lie on the surface, cover it within spacing + edge_spacing / 2, are never closer than
+    /// edge_spacing / 2, and are denser on feature edges than on faces.
+    #[test]
+    fn surface_samples_cover_surface_and_densify_features() {
+        for &(name, spacing, edge_spacing) in &[("bolt_m16x50.obj", 2e-3, 0.5e-3), ("washer_m16.obj", 1.5e-3, 0.5e-3)] {
+            let mesh = load_asset_mesh(name);
+            let sdf = MeshSdf::new(mesh.clone(), 5e-4, 1e-3).unwrap();
+            let samples = sample_surface(&mesh, spacing, edge_spacing, 30.0);
+            for &p in &samples {
+                assert!(sdf.exact(p).0.abs() < 1e-9, "{name}: sample off the surface");
+            }
+            let mut min_pair = f64::INFINITY;
+            for i in 0..samples.len() {
+                for j in i + 1..samples.len() {
+                    min_pair = min_pair.min((samples[i] - samples[j]).norm());
+                }
+            }
+            assert!(min_pair >= 0.5 * edge_spacing - 1e-12, "{name}: samples {min_pair} apart");
+            let mut rng = Lcg(3);
+            let probes = random_query_points(&mesh, &mut rng, 2000, 0.0);
+            let mut worst = 0f64;
+            for (i, &q) in probes.iter().enumerate() {
+                if i % 2 == 1 {
+                    let nearest = samples.iter().map(|&s| (s - q).norm()).fold(f64::INFINITY, f64::min);
+                    worst = worst.max(nearest);
+                }
+            }
+            println!("SAMPLES {name}: {} samples, min pair {:.3} mm, worst coverage {:.3} mm", samples.len(), min_pair * 1e3, worst * 1e3);
+            assert!(worst <= spacing + 0.5 * edge_spacing, "{name}: coverage {worst}");
+        }
+    }
+
+    /// Body-vs-body contact: distance equals the exact world distance for rigid poses, and both 12-vectors of
+    /// gradients match finite differences, also with a sheared (non-rigid) affine matrix on B.
+    #[test]
+    fn body_contact_gradients_match_finite_differences() {
+        let washer = load_asset_mesh("washer_m16.obj");
+        let nut = load_asset_mesh("nut_m16.obj");
+        let sdf_nut = MeshSdf::new(nut, 2.5e-4, 2e-3).unwrap();
+        let samples = sample_surface(&washer, 1.5e-3, 0.5e-3, 30.0);
+        let pose = |p: Vec3, r: Mat3| {
+            let mut q = [0.0; 12];
+            q[0..3].copy_from_slice(&p.0);
+            for c in 0..3 {
+                q[3 + 3 * c..6 + 3 * c].copy_from_slice(&r.col(c).0);
+            }
+            q
+        };
+        // Washer resting 0.5 mm above the nut's top face, slightly tilted; B rigid then sheared.
+        let q_a = pose(Vec3::new(0.001, -0.0005, 0.0074 + 0.0015 + 0.0005), Mat3::rot_x(0.03).mul_mat(Mat3::rot_z(0.2)));
+        for shear in [0.0, 0.02] {
+            let mut rb = Mat3::rot_y(0.01).mul_mat(Mat3::rot_z(-0.4));
+            rb.0[0][1] += shear;
+            let q_b = pose(Vec3::new(0.0002, 0.0001, 0.0), rb);
+            let contacts = body_mesh_contacts(&samples, &q_a, &sdf_nut, &q_b, 1.5e-3);
+            assert!(contacts.len() > 20, "expected many washer samples near the nut face, got {}", contacts.len());
+            let mut checked = 0;
+            for c in contacts.iter().step_by(7) {
+                let x = crate::abd::AffineBody::world_point(&q_a, samples[c.sample]);
+                if shear == 0.0 {
+                    let y = rb.transpose().mul_vec(x - Vec3::new(0.0002, 0.0001, 0.0));
+                    assert!((sdf_nut.exact(y).0 - c.d).abs() < 1e-12);
+                }
+                let d_of = |qa: &[f64; 12], qb: &[f64; 12]| {
+                    let k = body_mesh_contacts(&samples[c.sample..c.sample + 1], qa, &sdf_nut, qb, 1.0);
+                    k[0].d
+                };
+                let eps = 1e-8;
+                for i in 0..12 {
+                    let (mut ap, mut am) = (q_a, q_a);
+                    ap[i] += eps;
+                    am[i] -= eps;
+                    let fd_a = (d_of(&ap, &q_b) - d_of(&am, &q_b)) / (2.0 * eps);
+                    let (mut bp, mut bm) = (q_b, q_b);
+                    bp[i] += eps;
+                    bm[i] -= eps;
+                    let fd_b = (d_of(&q_a, &bp) - d_of(&q_a, &bm)) / (2.0 * eps);
+                    assert!((fd_a - c.grad_a[i]).abs() < 1e-5, "grad_a[{i}] {} vs fd {fd_a}", c.grad_a[i]);
+                    assert!((fd_b - c.grad_b[i]).abs() < 1e-5, "grad_b[{i}] {} vs fd {fd_b}", c.grad_b[i]);
+                }
+                checked += 1;
+            }
+            assert!(checked > 3);
         }
     }
 }
