@@ -32,7 +32,7 @@ LOSS_WASH = "#FBEFEC"
 CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     # key: (label, colour, marker)
     # Okabe-Ito based, avoiding the Ultisim terracotta and MuJoCo navy used for simulators
-    "mit_push": ("Real MIT push", "#4D4D4D", "o"),
+    "mit_push": ("Real MIT push", "#2B2B2B", "o"),
     "copper_rings": ("Real Franka ring insert", "#B39200", "s"),
     "ur12e_gripper": ("Real UR12e gripper", "#7A4FA0", "^"),
     "leaning_bolt": ("Leaning bolt 60 s creep", "#009E73", "D"),
@@ -44,7 +44,7 @@ SUBTITLE_SIZE = 14
 LABEL_SIZE = 13.5
 TICK_SIZE = 12.5
 ANNOT_SIZE = 12
-FOOTNOTE_SIZE = 12.5
+FOOTNOTE_SIZE = 13
 SPINE_WIDTH = 1.6
 
 plt.rcParams.update(
@@ -114,9 +114,8 @@ def tick_label(v: float, unit: str, decimals: int | None = None) -> str:
     """Tick text. `decimals` fixes linear precision; milliseconds of 1000 or more become seconds."""
     if unit == " ms" and v >= 1000:
         return f"{fmt_number(v / 1000)} s"
-    if decimals is not None:
-        return f"{v:,.{decimals}f}{unit}"
-    return f"{fmt_number(v)}{unit}"
+    text = f"{v:,.{decimals}f}" if decimals is not None else fmt_number(v)
+    return f"{text.replace('-', '\u2212')}{unit}"
 
 
 def ratio_label(r: float) -> str:
@@ -128,8 +127,16 @@ def ratio_label(r: float) -> str:
     return f"{fmt_number(r)}x\n(about {round_sig(1 / r):,.10g}x faster)"
 
 
-def footnote(fig: plt.Figure, text: str, x: float = 0.02) -> None:
-    fig.text(x, 0.015, text, fontsize=FOOTNOTE_SIZE, color=MUTED, ha="left", va="bottom")
+def footnote(fig: plt.Figure, text: str, x: float = 0.02) -> float:
+    """Grey note at the bottom left, each paragraph wrapped to the figure width.
+
+    Returns the axes `bottom` (figure fraction) that leaves room for the note plus x tick labels and x label.
+    """
+    width = int(fig.get_size_inches()[0] * (1 - 2 * x) * 72 / (FOOTNOTE_SIZE * 0.55))
+    lines = [line for para in text.split("\n") for line in textwrap.wrap(para, width=width)]
+    fig.text(x, 0.015, "\n".join(lines), fontsize=FOOTNOTE_SIZE, color=MUTED, ha="left", va="bottom")
+    fig_h = fig.get_size_inches()[1]
+    return 0.015 + (len(lines) * FOOTNOTE_SIZE * 1.2 / 72 + 1.0) / fig_h
 
 
 def round_sig(v: float, sig: int = 2) -> float:
