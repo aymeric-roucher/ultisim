@@ -1,4 +1,5 @@
 pub mod abd;
+pub mod arm;
 pub mod fem;
 pub mod ipc;
 pub mod math;
