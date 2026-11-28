@@ -617,8 +617,10 @@ def plot_headline(summary: dict) -> None:
         fig,
         f"At balanced settings Ultisim is {ul_sim - mj_sim:.0f} points closer to reality than MuJoCo 4.0.1 "
         f"and {mj_ms / ul_ms:.1f}x faster in the headline run (ratio of median trial times)",
-        f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores ({ul_sim:.1f}% vs {mj_sim:.1f}%; "
-        f"{n_tot} held-out tests, Apple M4). Regimes sorted by Ultisim lead.",
+        f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores, so the two small regimes "
+        f"(top bars) weigh as much as the large ones. Weighted by trial count: "
+        f"{summary['headline']['ultisim_trial_weighted_pct']:.1f}% vs {summary['headline']['mujoco_trial_weighted_pct']:.1f}%. "
+        f"{n_tot} held-out tests, Apple M4.",
     )
     bottom = footnote(fig, "Timings come from the headline run, separate from the profile sweep in the Pareto chart (whose balanced ratio "
              "differs slightly): compare ratios, not absolute times."
