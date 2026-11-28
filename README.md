@@ -33,15 +33,30 @@ Speed on the same scene at matched train accuracy (fastest MuJoCo setting tried 
 writes `benchmarks/results_real_reality_check.json`. Each real episode replays the measured joints and the real gripper
 command in ultisim (`src/arm.rs` UR12e kinematics, `src/gripper.rs` exact 2F-140 four-bar loop and identified drive,
 `src/replay.rs` friction hold) and in MuJoCo with the organisers' rc_engine cell (stock and tuned). Fitted only on the
-episodes of UltiBench regime 3's 15 train recordings; test = its test recordings (tray bolt M30 and nut M30 groups).
-The part identity, pose and table support are estimated from the real trace (the data has no object poses or forces).
+episodes of UltiBench v0.2's 25 train recordings (main f796890); test = its test recordings (tray bolt M30 and nut M30
+groups). The pads sit 5.67 mm further out per side than the URDF, so the open stop gives Robotiq's 140 mm. The part
+identity, pose and table support are estimated from the real trace (the data has no object poses or forces).
+`--world` adds the coupled World replay (`replay::replay_episode_world`): kinematic fingers posed by the measured joints
+and the drive, elastomer finite-element pads, the real part mesh on the table, the drive stalling on World pad forces.
 
-| Test, 23 episodes, 22 grasps | Real | ultisim | MuJoCo stock | MuJoCo tuned |
+| Test, 14 episodes (Apple M4 laptop) | Real | ultisim | MuJoCo stock | MuJoCo tuned |
 |---|---:|---:|---:|---:|
-| Opening RMSE (mm of pad gap) | 0 | **2.56** | 10.22 | 5.75 |
-| Stopping width MAE (mm) | 0 | **0.90** | 9.00 | 2.08 |
-| Close / open timing MAE (ms) | 0 | **41 / 40** | 209 / 652 | 139 / 335 |
-| Grasp held until release (agreement) | 22/22 held | 0.95 | 0.86 | 0.95 |
+| Opening RMSE (mm of pad gap) | 0 | **1.53** | 9.84 | 4.57 |
+| Stopping width MAE (mm) | 0 | **0.73** | 9.02 | 1.08 |
+| Close / open timing MAE (ms) | 0 | **35 / 28** | 225 / 431 | 82 / 161 |
+| Grasp held until release (agreement) | all held | 1.00 | 0.92 | 1.00 |
+
+## Real meshes in the World (`src/mesh.rs`, `src/world.rs`, `src/scene.rs`, `tests/physics_suite.rs`)
+
+- Mesh fields (`MeshSdf`) are World shapes for static geometry, bodies and kinematics; beyond the exact band they return
+  a same-sign lower bound, as conservative advancement needs. World body-vs-body contact (each body's samples against
+  the other's field, both directions) equals `mesh::body_mesh_contacts` to 3e-17 m in gap and 5e-12 in normal.
+- Real parts on the real fixture mesh (World, fast options): M16 bolt in bore_m16 rests on the chamfer with the shank
+  0.49 mm above the floor, 0.13 mm lateral (analytic rim field: 0.46 mm, 0.28 mm), resting gap 19 um; M24 nut on the
+  hex_m24 floor (0.012 mm), resting gap 18 um.
+- Two-sided contact: fixture feature-edge samples act on a part's field (`scene::fixture_edge_samples`). A sparsely
+  sampled bar across the tray falls through the 4 mm walls one-sided (bottom at 4.0 mm) and rests on them two-sided
+  (22.0 mm).
 
 ## Implemented physics core (`tests/physics_suite.rs`, unit tests)
 
