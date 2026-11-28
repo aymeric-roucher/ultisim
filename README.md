@@ -21,8 +21,8 @@ MuJoCo is reported both with its default solver settings and tuned on train; Isa
 train-only tune (`benchmarks/isaac_merged_worker.py`). ultisim variants are labelled options dicts
 (`--ultisim LABEL=JSON`, e.g. `{"solver": "world"}`); the interface is documented in `benchmarks/ultibench_merged.py`.
 Modal: `benchmarks/modal_ultibench_merged.py` (ultisim and MuJoCo on a CPU-only container, Isaac and mujoco-warp on
-one A10G). Charts: `benchmarks/render_merged_charts.py`. Ablation tools (with the World UltiBench runners of
-track/integration): `benchmarks/ablation/`.
+one A10G). Charts: `benchmarks/render_merged_charts.py`. Ablation of the solver options on the same cases and pack:
+`benchmarks/ablation/ablation.py`.
 
 ## Implemented physics core (`tests/physics_suite.rs`, 6/6 passing)
 
