@@ -1,0 +1,337 @@
+{
+ "n_train": 75,
+ "n_test": 225,
+ "samples": 24,
+ "frames_per_slot": {
+  "1": {
+   "origin_m": [
+    0.42078636363636357,
+    0.25616636363636364,
+    0.034995454545454545
+   ],
+   "surface_m": 0.004138545454545457
+  },
+  "2": {
+   "origin_m": [
+    0.4765018181818183,
+    0.2560127272727273,
+    0.03486054545454546
+   ],
+   "surface_m": 0.004870954545454543
+  },
+  "3": {
+   "origin_m": [
+    0.5324981818181818,
+    0.2563563636363637,
+    0.03683818181818182
+   ],
+   "surface_m": 0.0037748181818181813
+  },
+  "4": {
+   "origin_m": [
+    0.5886763636363637,
+    0.2566145454545455,
+    0.03654672727272727
+   ],
+   "surface_m": 0.00525877272727273
+  }
+ },
+ "split_rule": "train = every slot 1 attempt (all offsets), test = every attempt on slots 2, 3, 4",
+ "outcome_rule": "seated = deepest point >= 1.5 mm below the slot surface level; the simulator replays a guarded descent (reference at the attempt's pre-contact commanded xy, descending until the contact force reaches f_stop), not the recorded reference, whose depth already encodes the outcome",
+ "assumed": {
+  "sample_rate_hz": 100.0,
+  "kp_z_n_per_m": 900.0,
+  "kd_n_s_per_m": 30.0,
+  "v_down_m_s_train_median": 0.005200000000000343
+ },
+ "posterior": {
+  "method": "per-attempt coordinate-search fits on slot 1 (population distribution), bootstrap over attempts for the mean; placement noise = std of the seated xy over slot 1's centred attempts",
+  "params": [
+   {
+    "param": "clearance",
+    "mean": 0.0005706666666666667,
+    "std": 0.00029899531467599656,
+    "q05": 0.0001,
+    "q50": 0.0006,
+    "q95": 0.001,
+    "mean_ci90_bootstrap": [
+     0.0005120000000000001,
+     0.0006266666666666668
+    ]
+   },
+   {
+    "param": "chamfer",
+    "mean": 0.0010386666666666667,
+    "std": 0.0005911265775031864,
+    "q05": 0.0008,
+    "q50": 0.0008,
+    "q95": 0.0025,
+    "mean_ci90_bootstrap": [
+     0.000936,
+     0.0011493333333333334
+    ]
+   },
+   {
+    "param": "floor_depth",
+    "mean": 0.00434,
+    "std": 0.0010435127785125198,
+    "q05": 0.0025,
+    "q50": 0.005,
+    "q95": 0.005,
+    "mean_ci90_bootstrap": [
+     0.00414,
+     0.004533333333333333
+    ]
+   },
+   {
+    "param": "mu",
+    "mean": 0.28800000000000003,
+    "std": 0.15549398180758758,
+    "q05": 0.1,
+    "q50": 0.25,
+    "q95": 0.8,
+    "mean_ci90_bootstrap": [
+     0.26066666666666666,
+     0.31933333333333336
+    ]
+   },
+   {
+    "param": "kp_xy",
+    "mean": 884.0,
+    "std": 260.47773157920557,
+    "q05": 300.0,
+    "q50": 900.0,
+    "q95": 900.0,
+    "mean_ci90_bootstrap": [
+     836.0,
+     940.0
+    ]
+   },
+   {
+    "param": "f_stop",
+    "mean": 6.133333333333334,
+    "std": 0.5022472023339226,
+    "q05": 6.0,
+    "q50": 6.0,
+    "q95": 8.0,
+    "mean_ci90_bootstrap": [
+     6.053333333333334,
+     6.24
+    ]
+   }
+  ],
+  "pooled_point_estimate": {
+   "clearance": 0.0006,
+   "chamfer": 0.0008,
+   "floor_depth": 0.0025,
+   "mu": 0.25,
+   "kp_xy": 900.0,
+   "f_stop": 6.0
+  },
+  "placement_sd_xy_mm": [
+   0.11164880001798272,
+   0.12419925340134824
+  ],
+  "train_fit_cost": 0.6294449023889344,
+  "tolerance_note": "the dataset gives no ring or peg dimensions: part-to-part clearance variation is inside the per-attempt clearance and chamfer fits"
+ },
+ "ultisim_spread": {
+  "seated": {
+   "n": 225,
+   "brier": 0.11522376543209877,
+   "base_rate": 0.4088888888888889,
+   "brier_of_base_rate": 0.24169876543209884,
+   "reliability": [
+    {
+     "bin": [
+      0.0,
+      0.2
+     ],
+     "n": 80,
+     "mean_predicted": 0.078125,
+     "real_frequency": 0.0625
+    },
+    {
+     "bin": [
+      0.2,
+      0.4
+     ],
+     "n": 43,
+     "mean_predicted": 0.2596899224806202,
+     "real_frequency": 0.23255813953488372
+    },
+    {
+     "bin": [
+      0.4,
+      0.6000000000000001
+     ],
+     "n": 19,
+     "mean_predicted": 0.47368421052631576,
+     "real_frequency": 0.3157894736842105
+    },
+    {
+     "bin": [
+      0.6000000000000001,
+      0.8
+     ],
+     "n": 15,
+     "mean_predicted": 0.7027777777777777,
+     "real_frequency": 0.5333333333333333
+    },
+    {
+     "bin": [
+      0.8,
+      1.0
+     ],
+     "n": 68,
+     "mean_predicted": 0.9681372549019609,
+     "real_frequency": 0.9264705882352942
+    }
+   ]
+  },
+  "seated_by_offset": {
+   "0mm": {
+    "n": 33,
+    "real_seated": 1.0,
+    "predicted": 0.9747474747474749
+   },
+   "1mm": {
+    "n": 72,
+    "real_seated": 0.6944444444444444,
+    "predicted": 0.6614583333333334
+   },
+   "2mm": {
+    "n": 72,
+    "real_seated": 0.125,
+    "predicted": 0.2708333333333333
+   },
+   "3mm": {
+    "n": 48,
+    "real_seated": 0.0,
+    "predicted": 0.07291666666666667
+   }
+  },
+  "depth_mm": {
+   "n": 225,
+   "coverage_50": 0.18222222222222223,
+   "width_50": 1.2040472126690112,
+   "coverage_90": 0.39111111111111113,
+   "width_90": 2.886033035164308,
+   "median_abs_err": 0.1466986500000047
+  },
+  "peak_fz_n": {
+   "n": 225,
+   "coverage_50": 0.2088888888888889,
+   "width_50": 1.5937365555555556,
+   "coverage_90": 0.7244444444444444,
+   "width_90": 4.987697242222221,
+   "median_abs_err": 2.12202
+  }
+ },
+ "ultisim_point": {
+  "seated": {
+   "n": 225,
+   "brier": 0.16444444444444445,
+   "base_rate": 0.4088888888888889,
+   "brier_of_base_rate": 0.24169876543209884,
+   "reliability": [
+    {
+     "bin": [
+      0.0,
+      0.2
+     ],
+     "n": 138,
+     "mean_predicted": 0.0,
+     "real_frequency": 0.15217391304347827
+    },
+    {
+     "bin": [
+      0.8,
+      1.0
+     ],
+     "n": 87,
+     "mean_predicted": 1.0,
+     "real_frequency": 0.8160919540229885
+    }
+   ]
+  },
+  "seated_by_offset": {
+   "0mm": {
+    "n": 33,
+    "real_seated": 1.0,
+    "predicted": 1.0
+   },
+   "1mm": {
+    "n": 72,
+    "real_seated": 0.6944444444444444,
+    "predicted": 0.5833333333333334
+   },
+   "2mm": {
+    "n": 72,
+    "real_seated": 0.125,
+    "predicted": 0.16666666666666666
+   },
+   "3mm": {
+    "n": 48,
+    "real_seated": 0.0,
+    "predicted": 0.0
+   }
+  },
+  "depth_mm": {
+   "n": 225,
+   "coverage_50": 0.0,
+   "width_50": 0.0,
+   "coverage_90": 0.0,
+   "width_90": 0.0,
+   "median_abs_err": 0.47670731847000125
+  },
+  "peak_fz_n": {
+   "n": 225,
+   "coverage_50": 0.0,
+   "width_50": 0.0,
+   "coverage_90": 0.0,
+   "width_90": 0.0,
+   "median_abs_err": 2.12202
+  }
+ },
+ "ultisim_point_plus_train_residuals": {
+  "depth_mm": {
+   "n": 225,
+   "coverage_50": 0.31555555555555553,
+   "width_50": 0.5784958407650003,
+   "coverage_90": 0.8311111111111111,
+   "width_90": 3.9871973699999987,
+   "median_abs_err": 0.43450000000000083
+  },
+  "peak_fz_n": {
+   "n": 225,
+   "coverage_50": 0.3244444444444444,
+   "width_50": 2.0092600000000007,
+   "coverage_90": 0.8311111111111111,
+   "width_90": 8.310929999999999,
+   "median_abs_err": 1.6059999999999999
+  }
+ },
+ "train_seated_rate": 0.41333333333333333,
+ "cpu_s_ultisim": 51.30509000000001,
+ "wall_s_ultisim": 50.176622416998725,
+ "mujoco": "not run: needs a chamfered-hole collision model and a guarded controller in MuJoCo",
+ "hardware": {
+  "machine": "Apple M4 laptop (macOS arm64)",
+  "cpu_cores_available": 10,
+  "bench_processes": 10,
+  "loadavg_1_5_15_start": [
+   45.2763671875,
+   45.38818359375,
+   51.044921875
+  ],
+  "loadavg_1_5_15_end": [
+   37.6787109375,
+   43.2548828125,
+   49.92919921875
+  ],
+  "wall_s": 50.234375083004124,
+  "cpu_s": 51.314688999999994
+ },
+ "seed": 20261128
+}
