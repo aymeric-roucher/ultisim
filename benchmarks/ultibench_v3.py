@@ -24,6 +24,15 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from schemas import (
+    BiaxialElastomerLine,
+    CategorySummary,
+    GripperReplayLine,
+    InsertionReplayLine,
+    MitPushLine,
+    ProfileAggregate,
+    TrialResult,
+)
 from ultibench import (
     BIN,
     DATA,
@@ -111,18 +120,19 @@ def run_ul_biaxial(specs: list[dict], e_by_mat: dict[str, float], prof: str) -> 
         e_mod = e_by_mat[sp["material"]]
         pairs = " ".join(f"{dx:.6f} {dy:.6f}" for dx, dy in zip(sp["dx_m"], sp["dy_m"]))
         lines.append(
-            f"{sp['length_m']:.5f} {sp['thickness_m']:.5f} {e_mod:.1f} 0.45 {len(sp['dx_m'])} {pairs}"
+            f"{sp['length_m']:.5f} {sp['thickness_m']:.5f} {e_mod:.1f} 0.49 {len(sp['dx_m'])} {pairs}"
         )
     out = subprocess.check_output(
         [str(BIN), "biaxial_elastomer", "--profile", prof], input="\n".join(lines) + "\n", text=True
     )
     pts = []
     for sp, ln in zip(specs, out.strip().splitlines()):
-        toks = [float(x) for x in ln.split()]
-        wall_ms = toks[0]
-        arr = np.array(toks[1:], dtype=np.float64).reshape(-1, 2)
+        parsed = BiaxialElastomerLine.from_stdout_line(ln)
+        arr = np.array(parsed.forces_xy, dtype=np.float64)
         sim = elastomer_similarity_pct(arr[:, 0], arr[:, 1], sp["fx_n"], sp["fy_n"])
-        pts.append({"category": "silicone_biaxial", "id": sp["name"], "wall_ms": wall_ms, "similarity_pct": sim})
+        pts.append(
+            TrialResult(category="silicone_biaxial", id=sp["name"], wall_ms=parsed.wall_ms, similarity_pct=sim).model_dump()
+        )
     return pts
 
 
@@ -148,7 +158,7 @@ def run_mj_biaxial(specs: list[dict], e_by_mat: dict[str, float], prof: str) -> 
                 <flexcomp name="sheet" type="box" count="{n_xy} {n_xy} 2"
                           spacing="{sp_xy:.6f} {sp_xy:.6f} {h:.6f}" radius="{rad:.6f}"
                           pos="0 0 0" dim="3" mass="0.015" dof="full">
-                  <elasticity young="{e_mod:.1f}" poisson="0.45" damping="0.02"/>
+                  <elasticity young="{e_mod:.1f}" poisson="0.49" damping="0.02"/>
                 </flexcomp>
               </worldbody>
             </mujoco>
@@ -193,8 +203,8 @@ def run_mj_biaxial(specs: list[dict], e_by_mat: dict[str, float], prof: str) -> 
 
 
 def fit_elastomer_youngs(train_by_mat: dict[str, dict]) -> tuple[dict[str, float], dict[str, float]]:
-    """Fit Young's modulus E per material strictly on test1 for both Ultisim and MuJoCo <flexcomp>."""
-    grid = [2e4, 4e4, 7e4, 1.2e5, 2.0e5, 3.5e5, 6.0e5, 1.0e6, 1.6e6, 2.5e6, 4.0e6]
+    """Fit Young's modulus E per material strictly on test1 using a log-spaced grid for both Ultisim and MuJoCo."""
+    grid = [float(round(v, 1)) for v in np.geomspace(2e4, 5e6, 25)]
     ul_e, mj_e = {}, {}
     for mat, sp in train_by_mat.items():
         best_u, bu = -1.0, 2e5
@@ -368,9 +378,11 @@ def run_ul_mit_push(trials: list[dict], mu_t: float, mu_p: float, prof: str) -> 
     )
     pts = []
     for tr, ln in zip(trials, out.strip().splitlines()):
-        fx, fy, fth, _gap, _sps, wall_ms = [float(x) for x in ln.split()]
-        sim, _, _ = se2_similarity_pct(tr["obj_init"], tr["obj_final"], (fx, fy), fth)
-        pts.append({"category": "mit_push", "id": tr["name"], "wall_ms": wall_ms, "similarity_pct": sim})
+        parsed = MitPushLine.from_stdout_line(ln)
+        sim, _, _ = se2_similarity_pct(tr["obj_init"], tr["obj_final"], (parsed.final_x, parsed.final_y), parsed.final_theta)
+        pts.append(
+            TrialResult(category="mit_push", id=tr["name"], wall_ms=parsed.wall_ms, similarity_pct=sim).model_dump()
+        )
     return pts
 
 
@@ -389,11 +401,12 @@ def run_ul_copper_rings(
     )
     pts = []
     for ep, ln in zip(eps, out.strip().splitlines()):
-        toks = [float(v) for v in ln.split()]
-        wall_ms = toks[0]
-        arr = np.array(toks[2:], dtype=np.float64).reshape(-1, 4)
+        parsed = InsertionReplayLine.from_stdout_line(ln)
+        arr = np.array(parsed.samples_xy_z_fz, dtype=np.float64)
         sim, _, _ = insertion_similarity_pct(arr[:, :3], ep["x_real"], arr[:, 3], ep["fz_real"])
-        pts.append({"category": "copper_rings", "id": ep["name"], "wall_ms": wall_ms, "similarity_pct": sim})
+        pts.append(
+            TrialResult(category="copper_rings", id=ep["name"], wall_ms=parsed.wall_ms, similarity_pct=sim).model_dump()
+        )
     return pts
 
 
@@ -410,32 +423,34 @@ def run_ul_gripper_8dof(
     )
     pts = []
     for ep, ln in zip(eps, out.strip().splitlines()):
-        parts = ln.split()
-        wall_ms = float(parts[0])
-        pred = np.array([float(x) for x in parts[1:]], dtype=np.float64)
+        parsed = GripperReplayLine.from_stdout_line(ln)
+        pred = np.array(parsed.openings, dtype=np.float64)
         rmse = float(np.sqrt(np.mean((pred - ep["meas"]) ** 2)))
         ref_m = float(np.sqrt(np.mean((ep["meas"] - ep["meas"][0]) ** 2)))
         sim = 100.0 * max(0.0, 1.0 - rmse / max(ref_m, 0.15))
-        pts.append({"category": "ur12e_gripper", "id": ep["name"], "wall_ms": wall_ms, "similarity_pct": sim})
+        pts.append(
+            TrialResult(category="ur12e_gripper", id=ep["name"], wall_ms=parsed.wall_ms, similarity_pct=sim).model_dump()
+        )
     return pts
 
 
 def aggregate_real_4(pts: list[dict]) -> dict:
+    validated = [TrialResult.model_validate(p) for p in pts]
     cats = ["mit_push", "copper_rings", "ur12e_gripper", "silicone_biaxial"]
-    per_cat = {}
+    per_cat: dict[str, CategorySummary] = {}
     for c in cats:
-        sub = [p for p in pts if p["category"] == c]
-        per_cat[c] = {
-            "n": len(sub),
-            "sim_pct": float(np.mean([p["similarity_pct"] for p in sub])),
-            "median_ms": float(np.median([p["wall_ms"] for p in sub])),
-        }
-    return {
-        "macro_sim_pct": float(np.mean([per_cat[c]["sim_pct"] for c in cats])),
-        "median_ms": float(np.median([p["wall_ms"] for p in pts])),
-        "mean_ms": float(np.mean([p["wall_ms"] for p in pts])),
-        "per_cat": per_cat,
-    }
+        sub = [p for p in validated if p.category == c]
+        per_cat[c] = CategorySummary(
+            n=len(sub),
+            sim_pct=float(np.mean([p.similarity_pct for p in sub])),
+            median_ms=float(np.median([p.wall_ms for p in sub])),
+        )
+    return ProfileAggregate(
+        macro_sim_pct=float(np.mean([per_cat[c].sim_pct for c in cats])),
+        median_ms=float(np.median([p.wall_ms for p in validated])),
+        mean_ms=float(np.mean([p.wall_ms for p in validated])),
+        per_cat=per_cat,
+    ).model_dump()
 
 
 def main() -> None:
@@ -482,16 +497,14 @@ def main() -> None:
         if sm > best_m:
             best_m, mj_cr = sm, p
 
-    print("Calibrating 8-DOF UR12e Gripper on 25 train episodes (equal lag + damping budget for MuJoCo)...")
-    best_u, ul_gr = -1.0, (1.0, 0.8, 0.21, 0.08, 2)
-    for vc in (0.8, 1.2, 1.8):
-        for vo in (0.6, 1.0, 1.6):
-            for ps in (0.19, 0.21, 0.23):
-                for pc in (0.04, 0.10):
-                    for lag in (0, 1, 2):
-                        s = float(np.mean([p["similarity_pct"] for p in run_ul_gripper_8dof(gr_tr, vc, vo, ps, pc, lag, "balanced")]))
-                        if s > best_u:
-                            best_u, ul_gr = s, (vc, vo, ps, pc, lag)
+    print("Calibrating 8-DOF UR12e Gripper on 25 train episodes (equal 3-parameter budget: speed/damp, stop, lag)...")
+    best_u, ul_gr = -1.0, (1.2, 1.2, 0.21, 0.0, 2)
+    for vd in (0.7, 1.0, 1.4, 2.0):
+        for ps in (0.19, 0.20, 0.21, 0.22, 0.24):
+            for lag in (0, 1, 2):
+                s = float(np.mean([p["similarity_pct"] for p in run_ul_gripper_8dof(gr_tr, vd, vd, ps, 0.0, lag, "balanced")]))
+                if s > best_u:
+                    best_u, ul_gr = s, (vd, vd, ps, 0.0, lag)
 
     best_m, mj_gr = -1.0, (4.0, 0.21, 1)
     for damp in (2.0, 4.0, 8.0, 16.0):
