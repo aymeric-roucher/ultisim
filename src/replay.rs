@@ -253,7 +253,7 @@ pub struct WorldReplayOut {
 fn pad_block(e: f64, inner: f64) -> FemMesh {
     let half = [0.0135, PAD_HALF_LENGTH, PAD_HALF_THICKNESS];
     let mat = Material { youngs_modulus: e, poisson_ratio: 0.45, density: 1150.0 };
-    let mut m = FemMesh::box_tet_mesh(Vec3([-half[0], -half[1], -half[2]]), Vec3([2.0 * half[0], 2.0 * half[1], 2.0 * half[2]]), [4, 8, 2], mat);
+    let mut m = FemMesh::box_tet_mesh(Vec3([-half[0], -half[1], -half[2]]), Vec3([2.0 * half[0], 2.0 * half[1], 2.0 * half[2]]), [2, 8, 1], mat);
     for (i, r) in m.rest_pos.iter().enumerate() {
         m.pinned[i] = (r.0[2] + inner * half[2]).abs() < 1e-9;
     }
