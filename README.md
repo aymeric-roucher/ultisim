@@ -20,6 +20,22 @@ Measured on Apple M4 (`benchmarks/compare_vs_mujoco.py`, `benchmarks/make_scatte
 
 *Note on strictly disjoint System Identification:* Friction `(mu_table, mu_pusher)` was fit on 20 real training pushes (`s in {0.0, 0.2, 0.4, 0.6, 0.8}`, `rep=0000`) and evaluated on 40 completely unseen contact positions (`s in {0.1, 0.3, 0.5, 0.7, 0.9, 1.0}`, `rep=0001`). Ultisim identified physical `(0.20, 0.25)`, whereas MuJoCo shifted to `(0.30, 0.08)` to compensate for `-0.31 mm` contact penetration.
 
+## Reality Check cell replay against the real UR12e + 2F-140 (`benchmarks/real_reality_check.py`)
+
+`cargo build --release --bin ultisim_bench && env -u PYTHONPATH .venv/bin/python benchmarks/real_reality_check.py`
+writes `benchmarks/results_real_reality_check.json`. Each real episode replays the measured joints and the real gripper
+command in ultisim (`src/arm.rs` UR12e kinematics, `src/gripper.rs` exact 2F-140 four-bar loop and identified drive,
+`src/replay.rs` friction hold) and in MuJoCo with the organisers' rc_engine cell (stock and tuned). Fitted only on the
+episodes of UltiBench regime 3's 15 train recordings; test = its test recordings (tray bolt M30 and nut M30 groups).
+The part identity, pose and table support are estimated from the real trace (the data has no object poses or forces).
+
+| Test, 23 episodes, 22 grasps | Real | ultisim | MuJoCo stock | MuJoCo tuned |
+|---|---:|---:|---:|---:|
+| Opening RMSE (mm of pad gap) | 0 | **2.56** | 10.22 | 5.75 |
+| Stopping width MAE (mm) | 0 | **0.90** | 9.00 | 2.08 |
+| Close / open timing MAE (ms) | 0 | **41 / 40** | 209 / 652 | 139 / 335 |
+| Grasp held until release (agreement) | 22/22 held | 0.95 | 0.86 | 0.95 |
+
 ## Implemented physics core (`tests/physics_suite.rs`, 6/6 passing)
 
 - **Unified Variational Formulation (`src/abd.rs`, `src/fem.rs`):** 12-DOF Affine Body Dynamics (ABD) with orthogonal elasticity plus 3D Stable Neo-Hookean tetrahedral Finite Element Method (FEM, inversion-safe for `J <= 0`, exact 12x12 tangent Hessians).

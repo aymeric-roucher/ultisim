@@ -187,7 +187,7 @@ fn main() {
             // Reality Check real-episode replay (benchmarks/real_reality_check.py). One episode per line:
             // delay v_close v_open accel stroke squeeze force_n mass mu half_height substeps opening0 want_tips N
             // then N frames of: q0..q5 cmd part_width part_x part_y part_z supported(0/1).
-            // Stdout per episode: N openings, N held flags, then 3N fingertip coordinates if requested.
+            // Stdout per episode: wall_ms, N openings, N held flags, then 3N fingertip coordinates if requested.
             let table = GapTable::new();
             let stdin = io::stdin();
             for line in stdin.lock().lines() {
@@ -221,8 +221,11 @@ fn main() {
                         }
                     })
                     .collect();
+                let t0 = Instant::now();
                 let out = replay_episode(&frames, 20.0, p, part, opening0, substeps, &table, want_tips);
-                let mut cols: Vec<String> = out.opening.iter().map(|o| format!("{o:.7}")).collect();
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                let mut cols = vec![format!("{wall_ms:.4}")];
+                cols.extend(out.opening.iter().map(|o| format!("{o:.7}")));
                 cols.extend(out.held.iter().map(|&h| if h { "1".to_string() } else { "0".to_string() }));
                 for t in &out.fingertip {
                     cols.extend(t.0.iter().map(|c| format!("{c:.7}")));
