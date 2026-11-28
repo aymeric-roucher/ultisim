@@ -26,7 +26,7 @@ GRID = "#ECEAE6"
 ULTISIM = "#C8553D"    # terracotta
 MUJOCO = "#2F4B7C"     # deep blue
 ISAAC = "#3E7C66"      # sage green
-WIN_WASH = "#EEF5F0"
+WIN_WASH = "#F3F8F4"
 LOSS_WASH = "#FBEFEC"
 
 CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
@@ -112,7 +112,7 @@ def fmt_number(v: float) -> str:
 
 def tick_label(v: float, unit: str, decimals: int | None = None, powers: bool = False) -> str:
     """Tick text. `decimals` fixes linear precision; `powers` writes 10^k; ms of 1000 or more become seconds."""
-    if powers:
+    if powers and v < 1:
         return f"$10^{{{round(math.log10(v))}}}${unit}"
     if unit == " ms" and v >= 1000:
         return f"{fmt_number(v / 1000)} s"

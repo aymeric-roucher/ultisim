@@ -46,7 +46,7 @@ def render_chart_1_pareto(pareto: dict) -> None:
     mj_x = [mj[p]["median_ms"] for p in PROFILES]
     mj_y = [mj[p]["macro_sim_pct"] for p in PROFILES]
 
-    fig, ax = plt.subplots(figsize=(11, 6.6))
+    fig, ax = plt.subplots(figsize=(12, 7))
     style_axes(ax)
     ax.plot(ul_x, ul_y, "-o", color=ULTISIM, lw=3, markersize=10, markeredgecolor="white", markeredgewidth=1.5,
             zorder=5)
@@ -78,7 +78,8 @@ def render_chart_1_pareto(pareto: dict) -> None:
         fig,
         f"Ultisim beats MuJoCo 4.0.1 at every profile; at balanced it is "
         f"{mj['balanced']['median_ms'] / ul['balanced']['median_ms']:.1f}x faster and "
-        f"{ul['balanced']['macro_sim_pct'] - mj['balanced']['macro_sim_pct']:.0f} points closer (profile sweep)",
+        f"{ul['balanced']['macro_sim_pct'] - mj['balanced']['macro_sim_pct']:.0f} percentage points closer to reality "
+        "(profile sweep)",
         f"Ultisim's fastest profile is still {mj[best_mj]['median_ms'] / ul['fast']['median_ms']:.0f}x faster than "
         f"MuJoCo's most accurate one and {ul['fast']['macro_sim_pct'] - mj[best_mj]['macro_sim_pct']:.0f} points closer. "
         "Speed-ups are ratios of median trial times. 379 held-out tests in 5 regimes, Apple M4.",
@@ -154,7 +155,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
                                       label=f"{lab} (n={sum(p['category'] == cat for p in reference)})")
                            for cat, (lab, c, mk) in CATEGORY_STYLE.items()],
                   loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE + 0.5,
-                  title="Regime", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
+                  title="Regime (large marker = median, once run)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
         bottom = footnote(fig, f"Error reduction = 1 \u2212 Ultisim error / {opponent} error; +100% means Ultisim has zero error.")
         fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)
@@ -185,8 +186,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
         fig,
         f"Ultisim runs faster than {opponent} on {st['faster_pct']:.0f}% of {st['n_trials']} paired held-out "
         f"tests and cuts or ties its error on {st['better_or_tied_pct']:.0f}%",
-        f"Balanced profile. Median of per-trial duration ratios {ratio_label(st['median_duration_ratio'])} (differs from the "
-        f"ratio of median times in the headline chart); median error "
+        f"Balanced profile. Median of per-trial duration ratios {ratio_label(st['median_duration_ratio'])}; median error "
         f"reduction {st['median_error_reduced_pct']:.1f}%; faster and at least as accurate on "
         f"{st['pareto_win_both_pct']:.0f}%.",
     )
@@ -196,7 +196,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
     bottom = footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials fall below \u2212100% (lowest \u2212{-lowest:,.0f}%) and are "
              "drawn at \u2212100%. "
              f"Smallest median ratio {ratio_label(min_med)} means about {round_sig(1 / min_med):,.10g}x faster.\nError reduction = 1 \u2212 Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
-             "same run as the headline chart.")
+             "same run as the headline chart, whose ratio of median times differs from the median of per-trial ratios.")
     fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)
     save(fig, out_stem)
 

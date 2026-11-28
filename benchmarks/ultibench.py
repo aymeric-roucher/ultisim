@@ -615,7 +615,7 @@ def plot_headline(summary: dict) -> None:
 
     top = add_title(
         fig,
-        f"At balanced settings Ultisim is {ul_sim - mj_sim:.0f} points closer to reality than MuJoCo 4.0.1 "
+        f"At balanced settings Ultisim is {ul_sim - mj_sim:.0f} percentage points closer to reality than MuJoCo 4.0.1 "
         f"({summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} "
         f"points when weighted by trial count) and {mj_ms / ul_ms:.1f}x faster (headline run)",
         f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores, so the two small regimes "

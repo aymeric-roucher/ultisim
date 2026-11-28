@@ -204,7 +204,7 @@ def plot_scatter(
                        label="Ultisim"),
             plt.Line2D([0], [0], marker="s", ls="", markerfacecolor=MUJOCO, markeredgecolor="white", markersize=10,
                        label="MuJoCo 4.0.1"),
-            plt.Line2D([0], [0], marker="D", ls="", markerfacecolor="#9A9A9A", markeredgecolor=INK, markeredgewidth=1.5,
+            plt.Line2D([0], [0], marker="D", ls="", markerfacecolor="white", markeredgecolor=INK, markeredgewidth=1.5,
                        markersize=11, label="Mean (outlined diamond)"),
         ],
         loc="upper left", bbox_to_anchor=(0.015, top), ncol=3, frameon=False, fontsize=ANNOT_SIZE,
