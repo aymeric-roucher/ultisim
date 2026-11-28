@@ -28,7 +28,6 @@ import functools
 import json
 import math
 import os
-import platform
 import subprocess
 import sys
 import time
@@ -41,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 import ultibench_cases as UC  # noqa: E402
 import ultibench_merged as UB  # noqa: E402
+from hardware import hardware  # noqa: E402
 
 BIN = str(UC.BIN)
 # Vanilla: the legacy solvers. This build's legacy modes are bitwise main's, so the default is this binary;
@@ -744,14 +744,9 @@ def main() -> None:
         print("\n".join(unit_names()))
         return
     fits = json.loads(Path(args.fits).read_text()) if args.fits else {}
-    hw = {**UB.hardware(), "machine": args.machine}
-    hw.update(world_processes_per_case=JOBS, python=platform.python_version())
-    if Path("/proc/cpuinfo").exists():  # Modal reports "unknown" through platform; read the vendor fields directly
-        info = Path("/proc/cpuinfo").read_text().splitlines()
-        hw["cpu"] = next((ln.split(":", 1)[1].strip() for ln in info if ln.split(":")[0].strip() in ("model name", "vendor_id")), hw["cpu"])
-        hw["cpu_quota"] = Path("/sys/fs/cgroup/cpu.max").read_text().strip() if Path("/sys/fs/cgroup/cpu.max").exists() else "n/a"
+    hw = hardware(args.machine, world_processes_per_case=JOBS)
     res = run_unit(args.unit, fits, args.quick)
-    hw["load_average_end"] = list(os.getloadavg())
+    hw["load_avg_end"] = list(os.getloadavg())
     out = Path(args.out or ROOT / "tmp" / "ablation" / f"{args.unit}{'_quick' if args.quick else ''}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"unit": args.unit, "quick": args.quick, "hardware": hw, "result": res}, indent=1, default=float) + "\n")

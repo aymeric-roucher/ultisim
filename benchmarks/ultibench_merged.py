@@ -42,7 +42,6 @@ import gzip
 import json
 import math
 import os
-import platform
 import subprocess
 import sys
 import time
@@ -54,6 +53,7 @@ import numpy as np
 BENCH = Path(__file__).resolve().parent
 sys.path.insert(0, str(BENCH))
 import ultibench_cases as uc  # noqa: E402
+from hardware import hardware  # noqa: E402
 
 ROOT = BENCH.parent
 SPLITS_PATH = BENCH / "ultibench_splits.json"
@@ -121,31 +121,6 @@ def load_pack(path: Path, subset: int | None) -> dict:
 # ----------------------------------------------------------------------------------------------------------
 # Hardware and CPU reservation
 # ----------------------------------------------------------------------------------------------------------
-def hardware() -> dict:
-    import mujoco
-
-    cpu = platform.processor()
-    cpuinfo: dict[str, str] = {}
-    if Path("/proc/cpuinfo").exists():
-        first = Path("/proc/cpuinfo").read_text().split("\n\n")[0]
-        cpuinfo = {k.strip(): v.strip() for k, _, v in (ln.partition(":") for ln in first.splitlines())
-                   if k.strip() in ("vendor_id", "cpu family", "model", "model name", "stepping", "cpu MHz")}
-        cpu = cpuinfo["model name"]
-    elif platform.system() == "Darwin":
-        cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
-    gpu = None
-    if subprocess.run(["which", "nvidia-smi"], capture_output=True).returncode == 0:
-        gpu = subprocess.check_output(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
-                                       "--format=csv,noheader"], text=True).strip()
-    pinning = hasattr(os, "sched_setaffinity")
-    return {"os": f"{platform.system()} {platform.release()}", "arch": platform.machine(), "cpu": cpu,
-            "logical_cpus": os.cpu_count(), "usable_cpus": len(os.sched_getaffinity(0)) if pinning else os.cpu_count(),
-            "cpuinfo": cpuinfo, "gpu": gpu, "compute": "A10G" if gpu and "A10" in gpu else (gpu or "CPU-only"),
-            "python": platform.python_version(), "mujoco": mujoco.__version__,
-            "cpu_pinning": pinning, "latency_cores": sorted(latency_cores()), "batch_procs": BATCH_PROCS,
-            "load_avg_start": os.getloadavg()}
-
-
 def latency_cores() -> set[int]:
     """The single core every simulator's latency runs on: the first core this process may use."""
     return {min(os.sched_getaffinity(0))} if hasattr(os, "sched_getaffinity") else {0}
@@ -348,7 +323,11 @@ def run(args: argparse.Namespace) -> dict:
     pack = load_pack(Path(args.pack), args.subset)
     cases = [c for c in uc.CASES if not args.cases or c.name in args.cases.split(",")]
     assert not args.cases or len(cases) == len(args.cases.split(",")), f"unknown case in {args.cases}"
-    report: dict = {"hardware": hardware(), "subset": args.subset, "ultisim_variants": variants, "ultisim_bins": bins,
+    import mujoco
+
+    hw = hardware(mujoco=mujoco.__version__, cpu_pinning=hasattr(os, "sched_setaffinity"),
+                  latency_cores=sorted(latency_cores()), batch_procs=BATCH_PROCS)
+    report: dict = {"hardware": hw, "subset": args.subset, "ultisim_variants": variants, "ultisim_bins": bins,
                     "cases": {}, "batched": {}}
 
     def opts(sim: str) -> tuple[dict, str]:
@@ -375,7 +354,7 @@ def run(args: argparse.Namespace) -> dict:
         report["startup"] = startup_times(bins)
     else:
         report["startup"] = {}
-    report["hardware"]["load_avg_end"] = os.getloadavg()
+    report["hardware"]["load_avg_end"] = list(os.getloadavg())
     return report
 
 

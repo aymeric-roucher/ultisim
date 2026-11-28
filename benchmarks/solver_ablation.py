@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
+from hardware import hardware
 from ultibench_v3 import load_mit_push_unsubsampled, se2_similarity_pct
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,18 +56,6 @@ CONFIGS: list[tuple[str, list[str]]] = [
 
 LEAN_TILTS = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0]
 N_PROC = 8
-
-
-def hardware(cores_used: int) -> dict:
-    """Machine, cores used and load averages (1, 5, 15 min) at call time, for every results file."""
-    import os
-    import platform
-    if platform.system() == "Darwin":
-        q = lambda k: subprocess.check_output(["sysctl", "-n", k], text=True).strip()
-        machine = f"{q('machdep.cpu.brand_string')} laptop ({q('hw.model')})"
-    else:
-        machine = f"{platform.system()} {platform.machine()} ({platform.processor() or 'unknown cpu'})"
-    return {"machine": machine, "cpu_count": os.cpu_count(), "cores_used": cores_used, "load_avg_1_5_15": list(os.getloadavg())}
 
 
 def run_world(scene: str, opts: list[str], stdin: str | None = None) -> str:
@@ -101,7 +91,7 @@ def run_push(trials: list[dict], mu: tuple[float, float], opts: list[str]) -> li
             rows[i + j * N_PROC] = ln
     res = []
     for tr, ln in zip(trials, rows):
-        fx, fy, fth, gap, _sps, wall_ms, newton, steps = [float(x) for x in ln.split()]
+        fx, fy, fth, gap, _sps, wall_ms, newton, steps, _median_gap = [float(x) for x in ln.split()]
         sim, pos_mm, yaw_deg = se2_similarity_pct(tr["obj_init"], tr["obj_final"], (fx, fy), fth)
         res.append({"x": fx, "y": fy, "th": fth, "sim": sim, "pos_mm": pos_mm, "yaw_deg": yaw_deg,
                     "min_gap_m": gap, "wall_ms": wall_ms, "newton": newton, "steps": steps})
@@ -129,7 +119,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--max-test", type=int, default=0, help="limit held-out pushes (0 = all)")
     args = ap.parse_args()
-    hw_start = hardware(N_PROC)
+    hw_start = hardware(cores_used=N_PROC)
     train, test = load_mit_push_unsubsampled()
     if args.max_test:
         test = test[: args.max_test]
@@ -197,7 +187,7 @@ def main() -> None:
     table = [summarize(e) for e in results]
     OUT.write_text(json.dumps({
         "description": __doc__,
-        "hardware": {**hw_start, "load_avg_at_end": list(hardware(N_PROC)["load_avg_1_5_15"])},
+        "hardware": {**hw_start, "load_avg_end": list(os.getloadavg())},
         "mit_push_fit": {"mu_table_pusher": mu, "grid": grid, "n_train": len(train), "n_test": len(test)},
         "lean_tilts_deg": LEAN_TILTS,
         "table": table,
