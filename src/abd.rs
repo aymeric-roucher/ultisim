@@ -15,6 +15,12 @@ pub struct AffineBody {
     pub volume: f64,
     pub kappa_ortho: f64,
     pub sample_points: Vec<Vec3>,
+    /// Constant world-frame force at the origin and torque, applied over each step (default zero).
+    pub ext_force: Vec3,
+    pub ext_torque: Vec3,
+    /// Implicit linear (N s/m) and angular (N m s/rad) velocity damping, e.g. an admittance controller.
+    pub lin_damping: f64,
+    pub ang_damping: f64,
     pub(crate) anchors: Vec<Option<Vec3>>,
 }
 
@@ -42,6 +48,10 @@ impl AffineBody {
             volume,
             kappa_ortho,
             sample_points,
+            ext_force: Vec3::ZERO,
+            ext_torque: Vec3::ZERO,
+            lin_damping: 0.0,
+            ang_damping: 0.0,
             anchors: Vec::new(),
         }
     }
@@ -118,6 +128,24 @@ impl AffineBody {
         }
         let mw = self.mass_weights();
         let inv_dt2 = 1.0 / (dt * dt);
+        // External wrench as a linear potential -Q . q, with the torque's generalized force on A lagged at
+        // q_prev: Q_A = 0.5 [tau]x A (Frobenius pairing with dA = [dtheta]x A gives tau . dtheta).
+        let a_prev = Self::mat_a(&q_prev);
+        let t = self.ext_torque.0;
+        let tau_x = Mat3([[0.0, -t[2], t[1]], [t[2], 0.0, -t[0]], [-t[1], t[0], 0.0]]);
+        let q_a = tau_x.mul_mat(a_prev) * 0.5;
+        let mut q_ext = [0.0; 12];
+        q_ext[0..3].copy_from_slice(&self.ext_force.0);
+        for c in 0..3 {
+            q_ext[3 + c * 3..6 + c * 3].copy_from_slice(&q_a.col(c).0);
+        }
+        // Implicit damping 0.5 (c/dt) |dp|^2 + 0.5 (c_ang / (2 dt)) |dA|_F^2 (|[w]x A|_F^2 = 2 |w|^2).
+        let damp = [
+            self.lin_damping / dt,
+            0.5 * self.ang_damping / dt,
+            0.5 * self.ang_damping / dt,
+            0.5 * self.ang_damping / dt,
+        ];
 
         // Ensure persistent elastoplastic anchor table matches sample_points x geoms
         let n_slots = self.sample_points.len() * geoms.len();
@@ -156,10 +184,11 @@ impl AffineBody {
                 for axis in 0..3 {
                     let idx = b * 3 + axis;
                     let diff = q[idx] - q_tilde[idx];
-                    e += 0.5 * w * diff * diff;
-                    grad[idx] += w * diff;
+                    let dq = q[idx] - q_prev[idx];
+                    e += 0.5 * w * diff * diff + 0.5 * damp[b] * dq * dq - q_ext[idx] * q[idx];
+                    grad[idx] += w * diff + damp[b] * dq - q_ext[idx];
                     if need_hess {
-                        hess[idx][idx] += w;
+                        hess[idx][idx] += w + damp[b];
                     }
                 }
             }

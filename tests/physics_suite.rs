@@ -140,8 +140,9 @@ fn test_ift_adjoint_gradients_match_finite_diff() {
 }
 
 #[test]
-fn test_throughput_faster_than_mujoco() {
-    // MuJoCo 4.0.1 measured at 682 steps/s single-core in tracks/B_data/referee_runs
+fn test_micro_scene_throughput_floor_and_thread_scaling() {
+    // Unit test on a micro-scene (one ABD body + one FEM pad). The 682 steps/s floor is MuJoCo's full rc_engine
+    // cell, a different scene, so this is NOT a speed comparison; same-scene speed is in benchmarks/ultisuite.py.
     let res = SimWorld::benchmark_throughput(4000, 8);
     println!(
         "BENCH: single_core={:.1} steps/s, multi_core ({} threads)={:.1} steps/s",
@@ -149,7 +150,7 @@ fn test_throughput_faster_than_mujoco() {
     );
     assert!(
         res.single_core_steps_per_sec > 682.0,
-        "single-core throughput {:.1} steps/s must beat MuJoCo's 682 steps/s",
+        "micro-scene single-core throughput {:.1} steps/s fell under the 682 steps/s floor",
         res.single_core_steps_per_sec
     );
     assert!(
@@ -337,6 +338,58 @@ fn test_world_fem_pad_pinch_holds_or_slips_with_friction() {
 }
 
 #[test]
+fn test_planar_push_reports_resting_contact_standoff() {
+    // Pusher (r = 4.75 mm) drives a 90 mm box +x at 2 cm/s from 1 mm off its face. The benchmark reports the
+    // median pusher-box gap while in contact (resting standoff of the barrier) next to the minimum gap.
+    for &(dt, n) in &[(0.005, 200usize), (0.01, 100usize)] {
+        let tips: Vec<[f64; 2]> = (0..=n)
+            .map(|k| [-0.045 - 0.00475 - 0.001 + 0.02 * dt * k as f64, 0.0])
+            .collect();
+        let res = SimWorld::run_planar_push(
+            [0.0, 0.0], 0.0, &tips, dt, [0.045, 0.045], 0.837, 0.00475, 0.3, 0.2,
+        );
+        assert!(res.final_xy[0] > 0.01, "box must be pushed, x = {}", res.final_xy[0]);
+        assert!(
+            res.median_contact_gap_m > 0.0 && res.median_contact_gap_m >= res.min_gap_m,
+            "median contact gap {} must be positive and >= min gap {}",
+            res.median_contact_gap_m, res.min_gap_m
+        );
+    }
+}
+
+#[test]
+fn test_affine_body_external_wrench_with_damping_reaches_terminal_velocity() {
+    // Admittance-controlled tool (Zenodo 22802802 peg data): v = F / c_lin, omega = tau / c_ang at steady state.
+    use ultisim::{AffineBody, FrictionParams, IpcParams, Mat3, Vec3};
+    for &(f, tau, c_lin, c_ang) in &[([2.0, -1.0, 0.5], [0.0, 0.0, 0.3], 900.0, 13.0), ([0.0, 3.0, 0.0], [0.2, 0.0, 0.0], 500.0, 5.0)] {
+        let mut body = AffineBody::new(Vec3::ZERO, Mat3::IDENTITY, 0.03, [1e-4; 3], 1e-5, 1e9, vec![Vec3::ZERO]);
+        body.ext_force = Vec3(f);
+        body.ext_torque = Vec3(tau);
+        body.lin_damping = c_lin;
+        body.ang_damping = c_ang;
+        let fr = FrictionParams { mu_static: 0.5, mu_kinetic: 0.5, v_stribeck: 0.01, eps_v: 1e-4 };
+        let ipc = IpcParams { d_hat: 1e-4, kappa: 1e4 };
+        let dt = 0.01;
+        for _ in 0..20 {
+            body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 10);
+        }
+        let a0 = AffineBody::mat_a(&body.q);
+        body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 10);
+        let v = [body.q_dot[0], body.q_dot[1], body.q_dot[2]];
+        for k in 0..3 {
+            assert!((v[k] - f[k] / c_lin).abs() < 1e-3 * (f[k] / c_lin).abs().max(1e-6), "v[{k}] = {}, want {}", v[k], f[k] / c_lin);
+        }
+        // omega from dA = [omega]x A dt
+        let a1 = AffineBody::mat_a(&body.q);
+        let w = (a1 - a0).mul_mat(a1.transpose()) * (1.0 / dt);
+        let omega = [w.0[2][1], w.0[0][2], w.0[1][0]];
+        for k in 0..3 {
+            assert!((omega[k] - tau[k] / c_ang).abs() < 2e-2 * (tau[k] / c_ang).abs().max(1e-3), "omega[{k}] = {}, want {}", omega[k], tau[k] / c_ang);
+        }
+    }
+}
+
+#[test]
 fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
     // Long free flight then a short landing: multi-fidelity must match the same solver without it,
     // and the adaptive fast configuration must match the 1 ms fixed-step reference.
@@ -426,5 +479,21 @@ fn test_world_two_sided_contact_fixture_edges_hold_sparse_bar() {
             assert!(r.min_gap_m > 0.0);
             assert!((r.bar_bottom_mm - 22.0).abs() < 0.05, "bar must rest on the wall tops, bottom at {} mm", r.bar_bottom_mm);
         }
+    }
+}
+
+#[test]
+fn test_pocket_sdf_just_below_top_face_outside_mouth_is_shallow() {
+    // A point 0.2 mm under the socket's top face, well outside the mouth, is 0.2 mm deep (normal +z), not
+    // measured against the mouth's chamfer cone (found replaying the real hex-peg data, Zenodo 22802802).
+    use ultisim::{ContactGeometry, Vec3};
+    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, inradius: 0.0277, yaw: 0.0 };
+    let hole = ContactGeometry::ChamferedHole {
+        center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, hole_radius: 0.014, chamfer_depth: 0.008, chamfer_radius: 0.022,
+    };
+    for (g, r) in [(hex.clone(), 0.043), (hole.clone(), 0.035), (hex, 0.080), (hole, 0.060)] {
+        let (d, n) = g.signed_distance_and_normal(Vec3::new(r, 0.0, 0.0498));
+        assert!((d + 2.0e-4).abs() < 1e-9, "depth {d} at r = {r}, want -0.0002");
+        assert!((n.0[2] - 1.0).abs() < 1e-12, "normal {:?}, want +z", n.0);
     }
 }

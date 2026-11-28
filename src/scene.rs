@@ -43,6 +43,8 @@ pub struct PlanarPushResult {
     pub final_xy: [f64; 2],
     pub final_theta: f64,
     pub min_gap_m: f64,
+    /// Median pusher-box gap over steps in barrier contact (gap < d_hat); NaN if never in contact.
+    pub median_contact_gap_m: f64,
     pub steps_per_sec: f64,
 }
 
@@ -105,7 +107,7 @@ impl PrecisionProfile {
             "accurate" => Self::ACCURATE,
             "ultra" => Self::ULTRA,
             "ref" => Self::REF,
-            _ => Self::BALANCED,
+            other => panic!("unknown precision profile: {other}"),
         }
     }
 }
@@ -999,14 +1001,16 @@ impl SimWorld {
             eps_v: 5.0e-4,
         };
         let d_hat = 1.5e-4;
-        let kappa = 3.0e4;
+        let kappa = 5.0e5;
 
         let mut q = [obj_init_xy[0], obj_init_xy[1], obj_init_theta];
         let mut q_dot = [0.0_f64; 3];
         let mut min_gap = f64::INFINITY;
+        let mut contact_gaps: Vec<f64> = Vec::new();
+        let inv_dt2 = 1.0 / (dt * dt);
 
         // Closest-point signed distance from circular pusher to oriented rectangle [x, y, th]
-        let raw_box_dist = |qv: [f64; 3], tip: [f64; 2]| -> (f64, [f64; 2], [f64; 2]) {
+        let pusher_contact = |qv: [f64; 3], tip: [f64; 2]| -> (f64, [f64; 2], [f64; 2]) {
             let (s, c) = qv[2].sin_cos();
             let dx = tip[0] - qv[0];
             let dy = tip[1] - qv[1];
@@ -1021,6 +1025,7 @@ impl SimWorld {
                 let d = dist_sq.sqrt();
                 (d, rx / d, ry / d)
             } else {
+                // Pusher center inside box: push out along nearest face
                 let dx_f = hx - lx.abs();
                 let dy_f = hy - ly.abs();
                 if dx_f < dy_f {
@@ -1029,225 +1034,194 @@ impl SimWorld {
                     (-dy_f, 0.0, if ly >= 0.0 { 1.0 } else { -1.0 })
                 }
             };
+            // Outward normal on box pointing toward pusher, transformed to world frame
             let nwx = c * nlx - s * nly;
             let nwy = s * nlx + c * nly;
-            (dist, [nwx, nwy], [cx, cy])
-        };
-
-        // Account for sub-millimeter initial Vicon capture noise without injecting an artificial step-0 impulse
-        let r_eff = if let Some(&tip0) = tip_traj_xy.first() {
-            let (dist0, _, _) = raw_box_dist(q, tip0);
-            if dist0 - pusher_radius < 1.2e-4 {
-                (dist0 - 1.2e-4).max(0.002)
-            } else {
-                pusher_radius
-            }
-        } else {
-            pusher_radius
-        };
-
-        let pusher_contact = |qv: [f64; 3], tip: [f64; 2]| -> (f64, [f64; 2], [f64; 2]) {
-            let (dist, n, c_loc) = raw_box_dist(qv, tip);
-            (dist - r_eff, n, c_loc)
+            (dist - pusher_radius, [nwx, nwy], [cx, cy])
         };
 
         let n_steps = tip_traj_xy.len().saturating_sub(1);
         for step in 0..n_steps {
-            let tip_a = tip_traj_xy[step];
-            let tip_b = tip_traj_xy[step + 1];
-            let tip_step_len =
-                ((tip_b[0] - tip_a[0]).powi(2) + (tip_b[1] - tip_a[1]).powi(2)).sqrt();
-            // Adaptive CCD substepping so pusher never jumps across d_hat in one substep
-            let min_sub = ((tip_step_len / (0.40 * d_hat)).ceil() as usize).max(1);
-            let n_sub = if prof.outer_ipc == 1 {
-                1
-            } else {
-                min_sub.max(prof.substeps).min(4)
-            };
-            let sub_dt = dt / (n_sub as f64);
-            let inv_dt2 = 1.0 / (sub_dt * sub_dt);
+            let tip_prev = tip_traj_xy[step];
+            let tip_cur = tip_traj_xy[step + 1];
+            let q_prev = q;
+            let q_tilde = [
+                q_prev[0] + dt * q_dot[0],
+                q_prev[1] + dt * q_dot[1],
+                q_prev[2] + dt * q_dot[2],
+            ];
 
-            for sub in 0..n_sub {
-                let f0 = (sub as f64) / (n_sub as f64);
-                let f1 = ((sub + 1) as f64) / (n_sub as f64);
-                let tip_prev = [
-                    tip_a[0] + f0 * (tip_b[0] - tip_a[0]),
-                    tip_a[1] + f0 * (tip_b[1] - tip_a[1]),
-                ];
-                let tip_cur = [
-                    tip_a[0] + f1 * (tip_b[0] - tip_a[0]),
-                    tip_a[1] + f1 * (tip_b[1] - tip_a[1]),
-                ];
-                let q_prev = q;
-                let q_tilde = [
-                    q_prev[0] + sub_dt * q_dot[0],
-                    q_prev[1] + sub_dt * q_dot[1],
-                    q_prev[2] + sub_dt * q_dot[2],
-                ];
-
-                let mut q_cur = q_prev;
-                let (d0, n0, _) = pusher_contact(q_cur, tip_cur);
-                if d0 <= 1e-7 {
-                    let push_out = (2.0e-5 - d0).max(0.0);
-                    q_cur[0] -= n0[0] * push_out;
-                    q_cur[1] -= n0[1] * push_out;
-                }
-                let mut lambda_push = 0.0_f64;
-                let mut n_probe = n0;
-                let mut c_probe = pusher_contact(q_cur, tip_cur).2;
-
-                for outer in 0..prof.outer_ipc.max(1) {
-                    if outer >= 1 {
-                        let (d1, n1, c1) = pusher_contact(q_cur, tip_cur);
-                        n_probe = n1;
-                        c_probe = c1;
-                        lambda_push = if d1 > 0.0 && d1 < d_hat {
-                            (-ipc_barrier(d1, d_hat, kappa).1).min(15.0)
-                        } else {
-                            0.0
-                        };
-                        if lambda_push <= 0.0 {
-                            break;
-                        }
-                    }
-
-                    let eval = |qv: [f64; 3]| -> (f64, [f64; 3], [[f64; 3]; 3]) {
-                        let mut e = 0.0;
-                        let mut g = [0.0; 3];
-                        let mut h = [[0.0; 3]; 3];
-                        let mw = [mass * inv_dt2, mass * inv_dt2, iz * inv_dt2];
-                        for i in 0..3 {
-                            let diff = qv[i] - q_tilde[i];
-                            e += 0.5 * mw[i] * diff * diff;
-                            g[i] += mw[i] * diff;
-                            h[i][i] += mw[i] + 1e-6;
-                        }
-
-                        let (s_cur, c_cur) = qv[2].sin_cos();
-                        let (s_prv, c_prv) = q_prev[2].sin_cos();
-                        let z_n = Vec3::new(0.0, 0.0, 1.0);
-                        for &[lx, ly] in &patches {
-                            let rx = c_cur * lx - s_cur * ly;
-                            let ry = s_cur * lx + c_cur * ly;
-                            let rx0 = c_prv * lx - s_prv * ly;
-                            let ry0 = s_prv * lx + c_prv * ly;
-                            let disp = Vec3::new(
-                                (qv[0] + rx) - (q_prev[0] + rx0),
-                                (qv[1] + ry) - (q_prev[1] + ry0),
-                                0.0,
-                            );
-                            let (ef, gf, hf) =
-                                ipc_friction(disp, z_n, patch_fn, sub_dt, table_fric);
-                            e += ef;
-                            let jx = [1.0, 0.0, -ry];
-                            let jy = [0.0, 1.0, rx];
-                            for a in 0..3 {
-                                g[a] += jx[a] * gf.0[0] + jy[a] * gf.0[1];
-                                for b in 0..3 {
-                                    h[a][b] += jx[a] * jx[b] * hf.0[0][0]
-                                        + (jx[a] * jy[b] + jy[a] * jx[b]) * hf.0[0][1]
-                                        + jy[a] * jy[b] * hf.0[1][1];
-                                }
-                            }
-                        }
-
-                        let (d_p, n_p, c_loc) = pusher_contact(qv, tip_cur);
-                        if d_p <= 0.0 {
-                            return (f64::INFINITY, g, h);
-                        }
-                        if d_p < d_hat {
-                            let (eb, db, d2b) = ipc_barrier(d_p, d_hat, kappa);
-                            e += eb;
-                            let rx = c_cur * c_loc[0] - s_cur * c_loc[1];
-                            let ry = s_cur * c_loc[0] + c_cur * c_loc[1];
-                            let jd = [-n_p[0], -n_p[1], -(n_p[0] * (-ry) + n_p[1] * rx)];
-                            for a in 0..3 {
-                                g[a] += db * jd[a];
-                                for b in 0..3 {
-                                    h[a][b] += d2b.max(0.0) * jd[a] * jd[b];
-                                }
-                            }
-                        }
-
-                        if lambda_push > 0.0 {
-                            let rx = c_cur * c_probe[0] - s_cur * c_probe[1];
-                            let ry = s_cur * c_probe[0] + c_cur * c_probe[1];
-                            let rx0 = c_prv * c_probe[0] - s_prv * c_probe[1];
-                            let ry0 = s_prv * c_probe[0] + c_prv * c_probe[1];
-                            let box_disp_x = (qv[0] + rx) - (q_prev[0] + rx0);
-                            let box_disp_y = (qv[1] + ry) - (q_prev[1] + ry0);
-                            let tip_disp_x = tip_cur[0] - tip_prev[0];
-                            let tip_disp_y = tip_cur[1] - tip_prev[1];
-                            let rel =
-                                Vec3::new(box_disp_x - tip_disp_x, box_disp_y - tip_disp_y, 0.0);
-                            let n3 = Vec3::new(n_probe[0], n_probe[1], 0.0);
-                            let u_t = rel - n3 * rel.dot(n3);
-                            let (ef, gf, hf) =
-                                ipc_friction(u_t, n3, lambda_push, sub_dt, push_fric);
-                            e += ef;
-                            let jx = [1.0, 0.0, -ry];
-                            let jy = [0.0, 1.0, rx];
-                            for a in 0..3 {
-                                g[a] += jx[a] * gf.0[0] + jy[a] * gf.0[1];
-                                for b in 0..3 {
-                                    h[a][b] += jx[a] * jx[b] * hf.0[0][0]
-                                        + (jx[a] * jy[b] + jy[a] * jx[b]) * hf.0[0][1]
-                                        + jy[a] * jy[b] * hf.0[1][1];
-                                }
-                            }
-                        }
-
-                        (e, g, h)
-                    };
-
-                    for _ in 0..prof.newton_iters.max(2) {
-                        let (e0, g, h) = eval(q_cur);
-                        let gn = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
-                        if gn < 1e-7 {
-                            break;
-                        }
-                        let h_flat = [
-                            h[0][0], h[0][1], h[0][2], h[1][0], h[1][1], h[1][2], h[2][0], h[2][1],
-                            h[2][2],
-                        ];
-                        let neg_g = [-g[0], -g[1], -g[2]];
-                        let dq = solve_dense_spd(&h_flat, &neg_g, 3);
-                        let mut alpha = 1.0;
-                        for _ in 0..16 {
-                            let qt = [
-                                q_cur[0] + alpha * dq[0],
-                                q_cur[1] + alpha * dq[1],
-                                q_cur[2] + alpha * dq[2],
-                            ];
-                            let (dt_gap, _, _) = pusher_contact(qt, tip_cur);
-                            if dt_gap > 0.0 {
-                                let (et, _, _) = eval(qt);
-                                if et.is_finite() && et <= e0 + 1e-11 {
-                                    q_cur = qt;
-                                    break;
-                                }
-                            }
-                            alpha *= 0.5;
-                        }
-                    }
-                }
-
-                let (dg, _, _) = pusher_contact(q_cur, tip_cur);
-                if dg < min_gap {
-                    min_gap = dg;
-                }
-                for i in 0..3 {
-                    q_dot[i] = (q_cur[i] - q_prev[i]) / sub_dt;
-                }
-                q = q_cur;
+            // 2-pass exact IPC lagged-friction solve: pass 0 finds true barrier normal force,
+            // pass 1 applies exact Coulomb/Stribeck pusher friction using that converged normal force.
+            let mut q_cur = q_prev;
+            let (d0, n0, _) = pusher_contact(q_cur, tip_cur);
+            if d0 <= 1e-7 {
+                let push_out = (2.0e-5 - d0).max(0.0);
+                q_cur[0] -= n0[0] * push_out;
+                q_cur[1] -= n0[1] * push_out;
             }
+            let mut lambda_push = 0.0_f64;
+            let mut n_probe = n0;
+            let mut c_probe = pusher_contact(q_cur, tip_cur).2;
+
+            for outer in 0..prof.outer_ipc.max(1) {
+                if outer >= 1 {
+                    let (d1, n1, c1) = pusher_contact(q_cur, tip_cur);
+                    n_probe = n1;
+                    c_probe = c1;
+                    lambda_push = if d1 > 0.0 && d1 < d_hat {
+                        -ipc_barrier(d1, d_hat, kappa).1
+                    } else {
+                        0.0
+                    };
+                    if lambda_push <= 0.0 {
+                        break;
+                    }
+                }
+
+                let eval = |qv: [f64; 3]| -> (f64, [f64; 3], [[f64; 3]; 3]) {
+                    let mut e = 0.0;
+                    let mut g = [0.0; 3];
+                    let mut h = [[0.0; 3]; 3];
+                    let mw = [mass * inv_dt2, mass * inv_dt2, iz * inv_dt2];
+                    for i in 0..3 {
+                        let diff = qv[i] - q_tilde[i];
+                        e += 0.5 * mw[i] * diff * diff;
+                        g[i] += mw[i] * diff;
+                        h[i][i] += mw[i] + 1e-6;
+                    }
+
+                    let (s_cur, c_cur) = qv[2].sin_cos();
+                    let (s_prv, c_prv) = q_prev[2].sin_cos();
+                    let z_n = Vec3::new(0.0, 0.0, 1.0);
+                    for &[lx, ly] in &patches {
+                        let rx = c_cur * lx - s_cur * ly;
+                        let ry = s_cur * lx + c_cur * ly;
+                        let rx0 = c_prv * lx - s_prv * ly;
+                        let ry0 = s_prv * lx + c_prv * ly;
+                        let disp = Vec3::new(
+                            (qv[0] + rx) - (q_prev[0] + rx0),
+                            (qv[1] + ry) - (q_prev[1] + ry0),
+                            0.0,
+                        );
+                        let (ef, gf, hf) = ipc_friction(disp, z_n, patch_fn, dt, table_fric);
+                        e += ef;
+                        let jx = [1.0, 0.0, -ry];
+                        let jy = [0.0, 1.0, rx];
+                        for a in 0..3 {
+                            g[a] += jx[a] * gf.0[0] + jy[a] * gf.0[1];
+                            for b in 0..3 {
+                                h[a][b] += jx[a] * jx[b] * hf.0[0][0]
+                                    + (jx[a] * jy[b] + jy[a] * jx[b]) * hf.0[0][1]
+                                    + jy[a] * jy[b] * hf.0[1][1];
+                            }
+                        }
+                    }
+
+                    let (d_p, n_p, c_loc) = pusher_contact(qv, tip_cur);
+                    if d_p <= 0.0 {
+                        return (f64::INFINITY, g, h);
+                    }
+                    if d_p < d_hat {
+                        let (eb, db, d2b) = ipc_barrier(d_p, d_hat, kappa);
+                        e += eb;
+                        let rx = c_cur * c_loc[0] - s_cur * c_loc[1];
+                        let ry = s_cur * c_loc[0] + c_cur * c_loc[1];
+                        let jd = [-n_p[0], -n_p[1], -(n_p[0] * (-ry) + n_p[1] * rx)];
+                        for a in 0..3 {
+                            g[a] += db * jd[a];
+                            for b in 0..3 {
+                                h[a][b] += d2b.max(0.0) * jd[a] * jd[b];
+                            }
+                        }
+                    }
+
+                    if lambda_push > 0.0 {
+                        let rx = c_cur * c_probe[0] - s_cur * c_probe[1];
+                        let ry = s_cur * c_probe[0] + c_cur * c_probe[1];
+                        let rx0 = c_prv * c_probe[0] - s_prv * c_probe[1];
+                        let ry0 = s_prv * c_probe[0] + c_prv * c_probe[1];
+                        let box_disp_x = (qv[0] + rx) - (q_prev[0] + rx0);
+                        let box_disp_y = (qv[1] + ry) - (q_prev[1] + ry0);
+                        let tip_disp_x = tip_cur[0] - tip_prev[0];
+                        let tip_disp_y = tip_cur[1] - tip_prev[1];
+                        let rel = Vec3::new(box_disp_x - tip_disp_x, box_disp_y - tip_disp_y, 0.0);
+                        let n3 = Vec3::new(n_probe[0], n_probe[1], 0.0);
+                        let u_t = rel - n3 * rel.dot(n3);
+                        let (ef, gf, hf) = ipc_friction(u_t, n3, lambda_push, dt, push_fric);
+                        e += ef;
+                        let jx = [1.0, 0.0, -ry];
+                        let jy = [0.0, 1.0, rx];
+                        for a in 0..3 {
+                            g[a] += jx[a] * gf.0[0] + jy[a] * gf.0[1];
+                            for b in 0..3 {
+                                h[a][b] += jx[a] * jx[b] * hf.0[0][0]
+                                    + (jx[a] * jy[b] + jy[a] * jx[b]) * hf.0[0][1]
+                                    + jy[a] * jy[b] * hf.0[1][1];
+                            }
+                        }
+                    }
+
+                    (e, g, h)
+                };
+
+                for _ in 0..prof.newton_iters.max(2) {
+                    let (e0, g, h) = eval(q_cur);
+                    let gn = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+                    if gn < 1e-7 {
+                        break;
+                    }
+                    let h_flat = [
+                        h[0][0], h[0][1], h[0][2], h[1][0], h[1][1], h[1][2], h[2][0], h[2][1],
+                        h[2][2],
+                    ];
+                    let neg_g = [-g[0], -g[1], -g[2]];
+                    let dq = solve_dense_spd(&h_flat, &neg_g, 3);
+                    let mut alpha = 1.0;
+                    for _ in 0..16 {
+                        let qt = [
+                            q_cur[0] + alpha * dq[0],
+                            q_cur[1] + alpha * dq[1],
+                            q_cur[2] + alpha * dq[2],
+                        ];
+                        let (dt_gap, _, _) = pusher_contact(qt, tip_cur);
+                        if dt_gap > 0.0 {
+                            let (et, _, _) = eval(qt);
+                            if et.is_finite() && et <= e0 + 1e-11 {
+                                q_cur = qt;
+                                break;
+                            }
+                        }
+                        alpha *= 0.5;
+                    }
+                }
+            }
+
+            let (dg, _, _) = pusher_contact(q_cur, tip_cur);
+            if dg < min_gap {
+                min_gap = dg;
+            }
+            if dg < d_hat {
+                contact_gaps.push(dg);
+            }
+            for i in 0..3 {
+                q_dot[i] = (q_cur[i] - q_prev[i]) / dt;
+            }
+            q = q_cur;
         }
 
         let wall = t0.elapsed().as_secs_f64().max(1e-9);
+        contact_gaps.sort_by(|a, b| a.total_cmp(b));
+        let median_contact_gap_m = if contact_gaps.is_empty() {
+            f64::NAN
+        } else {
+            contact_gaps[contact_gaps.len() / 2]
+        };
         PlanarPushResult {
             final_xy: [q[0], q[1]],
             final_theta: q[2],
             min_gap_m: min_gap,
+            median_contact_gap_m,
             steps_per_sec: (n_steps as f64) / wall,
         }
     }
@@ -1917,11 +1891,23 @@ pub fn world_planar_push(
     let tip_pose = |p: [f64; 2]| Pose::new(Mat3::IDENTITY, Vec3::new(p[0], p[1], hz));
     let k = w.add_kinematic(ring, None, push_fric, pusher_radius, tip_pose(tip_traj_xy[0]));
     let n_steps = tip_traj_xy.len().saturating_sub(1);
+    let mut contact_gaps: Vec<f64> = Vec::new();
     for s in 0..n_steps {
         let t_next = (s + 1) as f64 * dt;
         w.set_kinematic_target(k, tip_pose(tip_traj_xy[s + 1]), t_next);
         w.advance_to(t_next);
+        let pusher_gap = w
+            .contacts()
+            .iter()
+            .filter(|c| matches!(c.point, crate::world::PointSrc::Kin { .. }))
+            .map(|c| c.gap)
+            .fold(f64::INFINITY, f64::min);
+        if pusher_gap.is_finite() {
+            contact_gaps.push(pusher_gap);
+        }
     }
+    contact_gaps.sort_by(f64::total_cmp);
+    let median_contact_gap_m = if contact_gaps.is_empty() { f64::NAN } else { contact_gaps[contact_gaps.len() / 2] };
     let p = w.body_pos(0);
     let a = w.body_mat(0);
     let wall = t0.elapsed().as_secs_f64().max(1e-9);
@@ -1930,6 +1916,7 @@ pub fn world_planar_push(
             final_xy: [p.0[0], p.0[1]],
             final_theta: a.0[1][0].atan2(a.0[0][0]),
             min_gap_m: w.stats.min_gap,
+            median_contact_gap_m,
             steps_per_sec: n_steps as f64 / wall,
         },
         w.stats.clone(),
