@@ -93,3 +93,19 @@ load noise of roughly 10-20%. Reproduce with `benchmarks/run_throughput.py` (it 
 
 - **Tier 2:** Full articulated UR12e Featherstone kinematics coupled monolithically to ABD/FEM, GPU compute (`wgpu` / CUDA) Matrix-Free Multigrid Newton, quadratic (`P2`) / mixed (`u-p`) locking-free FEM, Python bindings (`PyO3`), and zero-copy ray-traced rendering.
 - **Tier 3:** Isogeometric NURBS contact, coupled Moving Least Squares Material Point Method (MLS-MPM) for fluids/fracture, learned Newton preconditioners with exact variational residual checks, and harmonic-drive electromechanical + optical tactile co-simulation.
+
+## Spread: predicted outcome distributions, calibrated on train only (`benchmarks/spread.py`)
+
+`cargo build --release --bin ultisim_bench && env -u PYTHONPATH .venv/bin/python benchmarks/spread.py` writes
+`benchmarks/results_spread.json` (one file per regime in `benchmarks/results_spread/`, each with its hardware block).
+Parameters are fitted separately on every training episode; the set of fits is the between-episode population,
+sampled per held-out episode (pushes and ring insertions fork one World snapshot per sample). Measured on the Apple
+M4 laptop under load, test splits only:
+
+| Held-out | ultisim spread | point ultisim | point + train residuals | MuJoCo spread |
+|---|---:|---:|---:|---:|
+| Copper rings seated, Brier (225 attempts; base rate 0.242) | **0.115** | 0.164 | n/a | not run |
+| Copper rings depth, 50 / 90 % coverage | 0.18 / 0.39 | 0 / 0 | 0.32 / 0.83 | not run |
+| MIT Push final x, 50 / 90 % coverage (191) | 0.27 / 0.37 | 0 / 0 | 0.56 / 0.88 | 0.09 / 0.12 |
+| UR12e stop width, 50 / 90 % coverage (12 grasps) | 0.17 / 0.75 | 0 / 0 | 0.17 / 0.17 | 0 / 0 |
+| UR12e close timing, 50 / 90 % coverage | 0.58 / 0.92 | 0 / 0 | 0.50 / 0.92 | 0 / 0.08 |
