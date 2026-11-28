@@ -251,6 +251,17 @@ pub enum LinearSolver {
     },
 }
 
+/// Where the Newton solve of each step starts. The converged step must not depend on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NewtonStart {
+    /// The previous state x_n.
+    Previous,
+    /// The inertial predictor x_n + h v_n + h^2 g, cut back by continuous collision to stay feasible.
+    Predictor,
+    /// Half the predictor plus a fixed horizontal offset per block (test of start independence).
+    Perturbed,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct SolverOptions {
     /// Barrier activation distance (m).
@@ -270,6 +281,7 @@ pub struct SolverOptions {
     /// Multi-fidelity: Some(margin) switches bodies farther than `margin` from everything to the
     /// closed-form free-flight update (enter fine below margin, leave above 2 * margin).
     pub multi_fidelity: Option<f64>,
+    pub newton_start: NewtonStart,
 }
 
 impl SolverOptions {
@@ -290,6 +302,7 @@ impl SolverOptions {
             },
             friction_passes: 1,
             multi_fidelity: Some(5.0e-3),
+            newton_start: NewtonStart::Previous,
         }
     }
 
@@ -306,6 +319,7 @@ impl SolverOptions {
             linear: LinearSolver::Dense,
             friction_passes: 3,
             multi_fidelity: None,
+            newton_start: NewtonStart::Previous,
         }
     }
 }
@@ -314,7 +328,8 @@ impl SolverOptions {
     /// Parse `key=value` overrides on top of a base ("base=fast" or "base=reference", default fast).
     /// Keys: d_hat, dt_max, dt_min, adaptive_dt (0/1), err_tol, newton_tol_v, max_newton,
     /// linear (dense|pcg), pcg_tol, pcg_max_iters, precond (jacobi3|body_block),
-    /// friction_passes, multi_fidelity (margin in m, 0 = off). Unknown keys panic.
+    /// friction_passes, multi_fidelity (margin in m, 0 = off), newton_start
+    /// (previous|predictor|perturbed). Unknown keys panic.
     pub fn from_kv<S: AsRef<str>>(args: &[S]) -> Self {
         let mut o = Self::fast();
         let kv: Vec<(String, String)> = args
@@ -351,6 +366,14 @@ impl SolverOptions {
                 "max_newton" => o.max_newton = f(v) as usize,
                 "friction_passes" => o.friction_passes = f(v) as usize,
                 "multi_fidelity" => o.multi_fidelity = if f(v) > 0.0 { Some(f(v)) } else { None },
+                "newton_start" => {
+                    o.newton_start = match v.as_str() {
+                        "previous" => NewtonStart::Previous,
+                        "predictor" => NewtonStart::Predictor,
+                        "perturbed" => NewtonStart::Perturbed,
+                        other => panic!("unknown newton_start {other:?}"),
+                    }
+                }
                 "linear" => {
                     o.linear = match v.as_str() {
                         "dense" => LinearSolver::Dense,
@@ -1251,6 +1274,27 @@ impl World {
         out
     }
 
+    /// Move the free DOFs of `x` (the previous state) to the configured Newton start, cut back by
+    /// continuous collision so the start stays feasible.
+    fn newton_start_point(&self, ctx: &StepCtx, x: &mut [Vec3]) {
+        let dir: Vec<Vec3> = match self.opts.newton_start {
+            NewtonStart::Previous => return,
+            NewtonStart::Predictor => (0..x.len()).map(|i| ctx.x_tilde[i] - x[i]).collect(),
+            NewtonStart::Perturbed => (0..x.len())
+                .map(|i| {
+                    let k = i as f64;
+                    let off = Vec3::new((1.3 * k + 0.4).sin(), (0.7 * k + 1.1).cos(), 0.0) * (2.0e-5 * ctx.h / 0.02);
+                    (ctx.x_tilde[i] - x[i]) * 0.5 + off
+                })
+                .collect(),
+        };
+        let dir: Vec<Vec3> = (0..x.len()).map(|i| if ctx.free[i] { dir[i] } else { Vec3::ZERO }).collect();
+        let (alpha, _) = self.ccd_alpha(x, &dir, &ctx.kin_pose);
+        for i in 0..x.len() {
+            x[i] += dir[i] * alpha;
+        }
+    }
+
     /// Per-body clearance over the coming step (distance minus motion bounds), for multi-fidelity.
     fn body_clearances(&self, h: f64, kp0: &[Pose], kp1: &[Pose]) -> Vec<f64> {
         let gmag = self.gravity.norm();
@@ -1390,6 +1434,7 @@ impl World {
                 kin_pose: kp0.clone(),
                 fric,
             };
+            self.newton_start_point(&ctx, &mut x);
             // Kinematic homotopy: advance prescribed poses as far as is collision-free for the
             // current dynamic configuration, relax the dynamics, repeat until the target is reached.
             let mut s = 0.0_f64;

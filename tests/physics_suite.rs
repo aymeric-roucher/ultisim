@@ -225,3 +225,22 @@ fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
     assert!(fast.coarse_steps > 0 && fast.wall_s < fine.wall_s);
     assert!(fast.wall_s < reference.wall_s);
 }
+
+#[test]
+fn test_world_leaning_bolt_rest_does_not_depend_on_newton_start() {
+    // A physical answer must not depend on where Newton starts: previous state, inertial
+    // predictor, or a perturbed start must all hold the +8 deg bolt still for 60 s.
+    use ultisim::world::NewtonStart;
+    let mut finals = Vec::new();
+    for start in [NewtonStart::Previous, NewtonStart::Predictor, NewtonStart::Perturbed] {
+        let mut opts = SolverOptions::fast();
+        opts.newton_start = start;
+        let r = world_leaning_bolt(8.0, 60.0, opts);
+        println!("START {start:?}: final={:.5} deg, drift={:.5} deg, rest_gap_max={:.3e} m, steps={}, newton={}, wall={:.2}s", r.final_tilt_deg, r.drift_deg, r.rest_gap_max_m, r.steps, r.newton_iters, r.wall_s);
+        assert!(r.drift_deg < 0.05, "{start:?}: creep {:.4} deg", r.drift_deg);
+        assert!(r.min_gap_m > 0.0, "{start:?}: penetration {:e}", r.min_gap_m);
+        finals.push(r.final_tilt_deg);
+    }
+    let spread = finals.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - finals.iter().cloned().fold(f64::INFINITY, f64::min);
+    assert!(spread < 0.05, "final tilt depends on the Newton start: {finals:?}");
+}
