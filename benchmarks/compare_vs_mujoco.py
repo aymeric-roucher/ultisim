@@ -176,7 +176,7 @@ def run_ultisim_mit_push(
     step_rates = []
     total_steps = 0
     for tr, line in zip(trials, out.strip().splitlines()):
-        fx, fy, fth, gap, sps = [float(x) for x in line.split()]
+        fx, fy, fth, gap, sps, _wall_ms = [float(x) for x in line.split()]
         gt_x, gt_y, gt_th = tr["obj_final"]
         pos_errs_mm.append(math.hypot(fx - gt_x, fy - gt_y) * 1e3)
         yaw_errs_deg.append(abs(math.degrees(wrap_angle(fth - gt_th))))
