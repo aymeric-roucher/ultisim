@@ -171,6 +171,10 @@ def main() -> None:
             "speedup_pinch": ref["pinch"]["wall_s"] / e["pinch"]["wall_s"] if pinch_ok else nan,
             "failures": {k: e[k]["failed"] for k in ("drop", "pinch") if "failed" in e[k]},
             "push_wall_s": push_wall,
+            # Wall time is noisy when other jobs load the machine; Newton iteration counts are a
+            # deterministic work measure (one Newton iteration = assemble + linear solve + line search).
+            "newton_ratio_push": sum(p["newton"] for p in ref["push"]) / sum(p["newton"] for p in e["push"]),
+            "newton_ratio_lean": sum(l["newton_iters"] for l in ref["lean"]) / sum(l["newton_iters"] for l in e["lean"]),
             "push_real_similarity_pct": float(np.mean([p["sim"] for p in e["push"]])),
             "push_real_pos_rmse_mm": float(np.sqrt(np.mean([p["pos_mm"] ** 2 for p in e["push"]]))),
             "push_real_yaw_rmse_deg": float(np.sqrt(np.mean([p["yaw_deg"] ** 2 for p in e["push"]]))),
