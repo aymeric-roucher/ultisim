@@ -434,14 +434,6 @@ impl MeshSdf {
         Ok(sdf)
     }
 
-    pub fn grid_cell(&self) -> f64 {
-        self.h
-    }
-
-    pub fn exact_band(&self) -> f64 {
-        self.band
-    }
-
     /// Nearest triangle: (squared distance, triangle index, barycentric weights, closest feature).
     pub fn nearest_triangle(&self, p: Vec3) -> (f64, usize, [f64; 3], TriFeature) {
         let mut best = (f64::INFINITY, usize::MAX, [0.0; 3], TriFeature::Face);
@@ -808,6 +800,7 @@ pub fn body_mesh_contacts(samples_a: &[Vec3], q_a: &[f64; 12], sdf_b: &MeshSdf, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scene::rc_asset_mesh;
 
     struct Lcg(u64);
     impl Lcg {
@@ -882,22 +875,6 @@ mod tests {
         }
     }
 
-    pub(crate) fn asset(name: &str) -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rc").join(name)
-    }
-
-    /// Bolt and nut in metres, fixture STL in millimetres scaled to metres.
-    pub(crate) fn load_asset_mesh(name: &str) -> TriMesh {
-        let path = asset(name);
-        if name.ends_with(".stl") {
-            TriMesh::load_stl(&path).unwrap().transformed(1e-3, Mat3::IDENTITY, Vec3::ZERO)
-        } else {
-            let mut m = TriMesh::load_obj(&path).unwrap();
-            m.remove_cancelling_pairs();
-            m
-        }
-    }
-
     fn brute_force_distance(m: &TriMesh, p: Vec3) -> f64 {
         m.tris
             .iter()
@@ -922,13 +899,7 @@ mod tests {
     }
 
     fn random_query_points(m: &TriMesh, rng: &mut Lcg, n: usize, near: f64) -> Vec<Vec3> {
-        let (mut lo, mut hi) = (Vec3::new(1e9, 1e9, 1e9), Vec3::new(-1e9, -1e9, -1e9));
-        for v in &m.verts {
-            for k in 0..3 {
-                lo.0[k] = lo.0[k].min(v.0[k]);
-                hi.0[k] = hi.0[k].max(v.0[k]);
-            }
-        }
+        let (lo, hi) = m.bounds();
         let mut pts = Vec::new();
         for i in 0..n {
             if i % 2 == 0 {
@@ -959,7 +930,7 @@ mod tests {
             ("nut_m16.obj", 2.5e-4, 2e-3),
             ("fixture_body.stl", 1e-3, 3e-3),
         ] {
-            let mesh = load_asset_mesh(name);
+            let mesh = rc_asset_mesh(name);
             mesh.check_closed_oriented().unwrap();
             let t0 = std::time::Instant::now();
             let sdf = MeshSdf::new(mesh.clone(), h, band).unwrap();
@@ -1043,7 +1014,7 @@ mod tests {
             ("bolt_m16x50.obj", 1.3506720370144269e-05, 0.006103485, 6.285229401045136e-10, 4.933629546120034e-09, 4.9335453209871665e-09, Some(0.05)),
             ("nut_m16.obj", 4.786632351201268e-06, -3.188e-06, 3.4326528268942816e-10, 3.4321158036384853e-10, 5.147495952256598e-10, None),
         ] {
-            let mp = load_asset_mesh(name).mass_properties(1.0);
+            let mp = rc_asset_mesh(name).mass_properties(1.0);
             println!(
                 "MASS {name}: vol {:.4e} (manifest {vol:.4e}, {:+.1}%), com_x {:.3} mm (manifest {:.3}), I diag {:.3e} {:.3e} {:.3e} (manifest {ixx:.3e} {iyy:.3e} {izz:.3e})",
                 mp.volume, 100.0 * (mp.volume / vol - 1.0), mp.com.0[0] * 1e3, com_x * 1e3, mp.inertia_com.0[0][0], mp.inertia_com.0[1][1], mp.inertia_com.0[2][2]
@@ -1065,7 +1036,7 @@ mod tests {
     #[test]
     fn fixture_mesh_matches_analytic_hole_and_pocket() {
         use crate::ipc::ContactGeometry;
-        let sdf = MeshSdf::new(load_asset_mesh("fixture_body.stl"), 1e-3, 3e-3).unwrap();
+        let sdf = MeshSdf::new(rc_asset_mesh("fixture_body.stl"), 1e-3, 3e-3).unwrap();
         let mm = 1e-3;
         let cases = [
             (
@@ -1122,7 +1093,7 @@ mod tests {
     #[test]
     fn surface_samples_cover_surface_and_densify_features() {
         for &(name, spacing, edge_spacing) in &[("bolt_m16x50.obj", 2e-3, 0.5e-3), ("washer_m16.obj", 1.5e-3, 0.5e-3)] {
-            let mesh = load_asset_mesh(name);
+            let mesh = rc_asset_mesh(name);
             let sdf = MeshSdf::new(mesh.clone(), 5e-4, 1e-3).unwrap();
             let samples = sample_surface(&mesh, spacing, edge_spacing, 30.0);
             for &p in &samples {
@@ -1153,8 +1124,8 @@ mod tests {
     /// gradients match finite differences, also with a sheared (non-rigid) affine matrix on B.
     #[test]
     fn body_contact_gradients_match_finite_differences() {
-        let washer = load_asset_mesh("washer_m16.obj");
-        let nut = load_asset_mesh("nut_m16.obj");
+        let washer = rc_asset_mesh("washer_m16.obj");
+        let nut = rc_asset_mesh("nut_m16.obj");
         let sdf_nut = MeshSdf::new(nut, 2.5e-4, 2e-3).unwrap();
         let samples = sample_surface(&washer, 1.5e-3, 0.5e-3, 30.0);
         let pose = |p: Vec3, r: Mat3| {
@@ -1209,8 +1180,8 @@ mod tests {
     /// placement means the meshes interpenetrate wherever the nut is: unusable for threaded contact.
     #[test]
     fn decimated_thread_meshes_interpenetrate_at_every_placement() {
-        let bolt = load_asset_mesh("bolt_m16x50.obj");
-        let nut = load_asset_mesh("nut_m16.obj");
+        let bolt = rc_asset_mesh("bolt_m16x50.obj");
+        let nut = rc_asset_mesh("nut_m16.obj");
         let sdf_bolt = MeshSdf::new(bolt.clone(), 2.5e-4, 1e-3).unwrap();
         let sdf_nut = MeshSdf::new(nut.clone(), 2.5e-4, 1e-3).unwrap();
         let nut_thread: Vec<Vec3> = nut.verts.iter().copied().filter(|v| (v.0[0].powi(2) + v.0[1].powi(2)).sqrt() < 8.7e-3).collect();
