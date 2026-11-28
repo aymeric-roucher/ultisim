@@ -49,6 +49,12 @@ def render_chart_1_pareto(pareto: dict) -> None:
     fig.patch.set_facecolor(th.BG)
     th.style_axes(ax)
     xs_all, ys_all = [], []
+    label_offsets = {
+        "Ultisim": {"fast": (6, -16), "balanced": (-20, -16), "accurate": (-22, 10), "ultra": (8, -16)},
+        "MuJoCo 4.0.1": {"fast": (10, -6), "balanced": (-36, -18), "accurate": (-24, 10), "ultra": (10, -16)},
+        "Isaac Sim 6.2": {"fast": (-14, -18), "balanced": (-14, 10), "accurate": (-28, -18), "ultra": (10, -16)},
+    }
+    name_offsets = {"Ultisim": (10, 12), "MuJoCo 4.0.1": (10, 12), "Isaac Sim 6.2": (-20, 14)}
     for name, cur, col, mk in curves:
         xs = [cur[p]["median_ms"] for p in PROFILES]
         ys = [cur[p]["macro_sim_pct"] for p in PROFILES]
@@ -56,22 +62,39 @@ def render_chart_1_pareto(pareto: dict) -> None:
         ys_all += ys
         ax.plot(xs, ys, "-" + mk, color=col, lw=2.6, ms=10, mec=th.BG, mew=1.4, zorder=4)
         for p, x, y in zip(PROFILES, xs, ys):
-            ax.annotate(f"{p} {y:.1f}%", (x, y), xytext=(8, -14), textcoords="offset points",
+            dx, dy = label_offsets[name][p]
+            ax.annotate(f"{p} {y:.1f}%", (x, y), xytext=(dx, dy), textcoords="offset points",
                         fontsize=th.ANNOT_SIZE - 2, color=col)
-        ax.annotate(name, (xs[-1], ys[-1]), xytext=(10, 16), textcoords="offset points", fontsize=th.ANNOT_SIZE,
-                    fontweight="bold", color=col)  # direct label instead of a legend
+        nx, ny = name_offsets[name]
+        ax.annotate(name, (xs[-1], ys[-1]), xytext=(nx, ny), textcoords="offset points", fontsize=th.ANNOT_SIZE,
+                    fontweight="bold", color=col)
     th.clean_axis(ax, "x", xs_all, scale="log", unit=" ms")
-    th.clean_axis(ax, "y", ys_all, unit="%")
-    ax.set_xlabel("median serial wall duration per trial (batch 1, log scale)")
-    ax.set_ylabel("macro similarity to real hardware")
+    th.clean_axis(ax, "y", ys_all + [86.0], unit="%")
+    ax.annotate(
+        "Faster & closer",
+        xy=(0.03, 0.96),
+        xytext=(0.10, 0.87),
+        xycoords="axes fraction",
+        textcoords="axes fraction",
+        ha="left",
+        va="top",
+        fontsize=th.ANNOT_SIZE,
+        fontweight="bold",
+        color="#000000",
+        arrowprops=dict(arrowstyle="-|>", color="#000000", lw=1.6, mutation_scale=13),
+    )
+    ax.set_xlabel("Median serial wall duration per trial (batch 1, log scale)")
+    ax.set_ylabel("Macro similarity to real hardware")
     n = pareto.get("total_held_out_trials", 362)
-    top = th.add_title(fig, "UltiBench v0.3: speed against accuracy, fast to ultra profiles",
+    top = th.add_title(fig, "UltiBench v0.3: Speed vs accuracy across precision profiles",
                        f"{n} held-out real hardware trials over 4 regimes. Hardware: {hw_tag(pareto.get('hardware'))}")
     fig.tight_layout(rect=(0, 0, 1, top))
     th.save(fig, "ultibench_pareto")
 
 
-def render_chart_2_paired(ul_pts: list[dict], op_pts: list[dict], opponent: str, out_stem: str) -> None:
+def render_chart_2_paired(
+    ul_pts: list[dict], op_pts: list[dict], opponent: str, out_stem: str, hw: dict | None = None
+) -> None:
     """Per trial: X = Ultisim time / opponent time (log; < 1 is faster), Y = share of the opponent's error removed."""
     if not op_pts:
         print(f"[render_charts] no {opponent} trials in the results: {out_stem} not rendered")
@@ -100,16 +123,27 @@ def render_chart_2_paired(ul_pts: list[dict], op_pts: list[dict], opponent: str,
     th.clean_axis(ax, "y", [-100.0, 100.0], unit="%")
     ax.axvline(1.0, color=th.INK, lw=1.2, ls="--", zorder=2)
     ax.axhline(0.0, color=th.INK, lw=1.2, ls="--", zorder=2)
-    ax.text(0.02, 0.97, "better: faster and more accurate", transform=ax.transAxes, ha="left", va="top",
-            fontsize=th.ANNOT_SIZE, fontweight="bold", color=th.ISAAC)
-    ax.set_xlabel(f"duration ratio: Ultisim time / {opponent} time (log, below 1 = Ultisim faster)")
-    ax.set_ylabel(f"share of {opponent} error removed (clipped at -100%)")
+    ax.annotate(
+        "Faster & closer",
+        xy=(0.03, 0.96),
+        xytext=(0.10, 0.87),
+        xycoords="axes fraction",
+        textcoords="axes fraction",
+        ha="left",
+        va="top",
+        fontsize=th.ANNOT_SIZE,
+        fontweight="bold",
+        color="#000000",
+        arrowprops=dict(arrowstyle="-|>", color="#000000", lw=1.6, mutation_scale=13),
+    )
+    ax.set_xlabel(f"Duration ratio: Ultisim time / {opponent} time (log, below 1 = Ultisim faster)")
+    ax.set_ylabel(f"Share of {opponent} error removed (clipped at -100%)")
     n = len(paired)
     faster = 100.0 * sum(p[1] < 1.0 for p in paired) / n
     better = 100.0 * sum(p[3] >= 0.0 for p in paired) / n
     top = th.add_title(fig, f"Ultisim vs {opponent}: paired per-trial advantage",
                        f"{n} held-out real trials, balanced profile: {faster:.0f}% faster, {better:.0f}% as accurate "
-                       "or better. Large markers are medians.")
+                       f"or better. Hardware: {hw_tag(hw)}.")
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=th.ANNOT_SIZE - 1)
     fig.tight_layout(rect=(0, 0, 1, top))
     th.save(fig, out_stem)
@@ -118,11 +152,12 @@ def render_chart_2_paired(ul_pts: list[dict], op_pts: list[dict], opponent: str,
 def main() -> None:
     pareto = json.loads((ROOT / "benchmarks" / "pareto_results.json").read_text())
     ub = json.loads((ROOT / "benchmarks" / "ultibench_results.json").read_text())
+    hw = pareto.get("hardware")
     ul_pts = ub["trials"]["ultisim"]
     render_chart_1_pareto(pareto)
-    render_chart_2_paired(ul_pts, ub["trials"]["mujoco_4_0_1"], "MuJoCo 4.0.1", "ultibench_vs_mujoco_scatter")
+    render_chart_2_paired(ul_pts, ub["trials"]["mujoco_4_0_1"], "MuJoCo 4.0.1", "ultibench_vs_mujoco_scatter", hw)
     render_chart_2_paired(ul_pts, ub["trials"].get("isaac_sim") or [], "Isaac Sim 6.2 (PhysX 5)",
-                          "ultibench_vs_isaac_scatter")
+                          "ultibench_vs_isaac_scatter", hw)
     print("Rendered the UltiBench v0.3 charts (Isaac Sim when present).")
 
 

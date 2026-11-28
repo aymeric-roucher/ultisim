@@ -1,11 +1,5 @@
 use crate::math::{invert_spd_3x3, Mat3, Vec3};
 
-pub struct SolverConfig {
-    pub dt: f64,
-    pub max_newton_iters: usize,
-    pub grad_tol: f64,
-}
-
 /// Solve an n x n symmetric positive definite dense linear system via Cholesky (with adaptive diagonal shift).
 pub fn solve_dense_spd(a: &[f64], b: &[f64], n: usize) -> Vec<f64> {
     let mut shift = 0.0;
@@ -42,23 +36,7 @@ pub fn solve_dense_spd(a: &[f64], b: &[f64], n: usize) -> Vec<f64> {
         shift = if attempt == 0 { 1e-6 } else { shift * 100.0 };
     }
 
-    let mut y = vec![0.0; n];
-    for i in 0..n {
-        let mut s = b[i];
-        for k in 0..i {
-            s -= l[i * n + k] * y[k];
-        }
-        y[i] = s / l[i * n + i];
-    }
-    let mut x = vec![0.0; n];
-    for i in (0..n).rev() {
-        let mut s = y[i];
-        for k in (i + 1)..n {
-            s -= l[k * n + i] * x[k];
-        }
-        x[i] = s / l[i * n + i];
-    }
-    x
+    cholesky_solve(&l, b, n)
 }
 
 /// Matrix-free Block-Jacobi Preconditioned Conjugate Gradient for 3D nodal systems.
