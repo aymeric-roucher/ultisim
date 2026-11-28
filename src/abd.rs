@@ -78,38 +78,7 @@ impl AffineBody {
 
     /// Orthogonal elasticity E_ortho(A) = 0.5 * kappa_ortho * V * ||A^T A - I||_F^2.
     fn ortho_energy_grad_hess(&self, q: &[f64; 12]) -> (f64, [f64; 12], [[f64; 12]; 12]) {
-        let a = Self::mat_a(q);
-        let g = a.transpose().mul_mat(a) - Mat3::IDENTITY;
-        let coeff = self.kappa_ortho * self.volume;
-        let energy = 0.5 * coeff * g.frobenius_sq();
-        let da = a.mul_mat(g) * (2.0 * coeff);
-
-        let mut grad = [0.0; 12];
-        for c in 0..3 {
-            let col = da.col(c);
-            grad[3 + c * 3..6 + c * 3].copy_from_slice(&col.0);
-        }
-
-        // Exact 9x9 Hessian wrt A columns, projected to PSD for guaranteed Newton descent
-        let mut h9 = [[0.0; 9]; 9];
-        for col_idx in 0..9 {
-            let mut da_basis = [[0.0; 3]; 3];
-            da_basis[col_idx % 3][col_idx / 3] = 1.0;
-            let da_m = Mat3(da_basis);
-            let dg = da_m.transpose().mul_mat(a) + a.transpose().mul_mat(da_m);
-            let d_grad = (da_m.mul_mat(g) + a.mul_mat(dg)) * (2.0 * coeff);
-            for row_idx in 0..9 {
-                h9[row_idx][col_idx] = d_grad.0[row_idx % 3][row_idx / 3];
-            }
-        }
-        let h9_psd = project_sym_psd(&h9, 0.0);
-        let mut h12 = [[0.0; 12]; 12];
-        for i in 0..9 {
-            for j in 0..9 {
-                h12[3 + i][3 + j] = h9_psd[i][j];
-            }
-        }
-        (energy, grad, h12)
+        ortho_energy_grad_hess(q, self.kappa_ortho * self.volume)
     }
 
     /// Compute minimum signed distance across all sample points and geometries.
@@ -345,3 +314,39 @@ impl AffineBody {
         min_clearance
     }
 }
+
+/// Orthogonal elasticity (PSD-projected Hessian), with coeff = kappa_ortho * volume: E_ortho(A) = 0.5 * kappa_ortho * V * ||A^T A - I||_F^2.
+pub fn ortho_energy_grad_hess(q: &[f64; 12], coeff: f64) -> (f64, [f64; 12], [[f64; 12]; 12]) {
+    let a = AffineBody::mat_a(q);
+    let g = a.transpose().mul_mat(a) - Mat3::IDENTITY;
+    let energy = 0.5 * coeff * g.frobenius_sq();
+    let da = a.mul_mat(g) * (2.0 * coeff);
+
+    let mut grad = [0.0; 12];
+    for c in 0..3 {
+        let col = da.col(c);
+        grad[3 + c * 3..6 + c * 3].copy_from_slice(&col.0);
+    }
+
+    // Exact 9x9 Hessian wrt A columns, projected to PSD for guaranteed Newton descent
+    let mut h9 = [[0.0; 9]; 9];
+    for col_idx in 0..9 {
+        let mut da_basis = [[0.0; 3]; 3];
+        da_basis[col_idx % 3][col_idx / 3] = 1.0;
+        let da_m = Mat3(da_basis);
+        let dg = da_m.transpose().mul_mat(a) + a.transpose().mul_mat(da_m);
+        let d_grad = (da_m.mul_mat(g) + a.mul_mat(dg)) * (2.0 * coeff);
+        for row_idx in 0..9 {
+            h9[row_idx][col_idx] = d_grad.0[row_idx % 3][row_idx / 3];
+        }
+    }
+    let h9_psd = project_sym_psd(&h9, 0.0);
+    let mut h12 = [[0.0; 12]; 12];
+    for i in 0..9 {
+        for j in 0..9 {
+            h12[3 + i][3 + j] = h9_psd[i][j];
+        }
+    }
+    (energy, grad, h12)
+}
+
