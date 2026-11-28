@@ -1,0 +1,804 @@
+//! Batched multi-environment, multi-camera RGB + linear depth renderer (wgpu; Metal on macOS).
+//!
+//! The scene is a baked triangle soup (benchmarks/export_render_scene.py: geometry and poses from the
+//! organisers' rc_engine MuJoCo model). Each environment has its own body poses; every (environment,
+//! camera) pair is one tile of an atlas texture. `Mode::Instanced` draws the whole batch with one
+//! instanced draw call per atlas; `Mode::ViewportPerTile` issues one draw per tile with a viewport
+//! (same pass); `Mode::SubmitPerTile` renders, copies and waits per tile, the way a one-camera-at-a-time
+//! renderer works. All three produce the same images up to rasterisation rounding.
+
+use std::path::Path;
+
+use bytemuck::{Pod, Zeroable};
+use serde::Deserialize;
+use wgpu::util::DeviceExt;
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct GeomDesc {
+    pub name: String,
+    pub body: usize,
+    pub pos: [f64; 3],
+    pub quat: [f64; 4],
+    pub tri_offset: usize,
+    pub n_tri: usize,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct CamDesc {
+    pub body: usize,
+    pub pos: [f64; 3],
+    pub quat: [f64; 4],
+    pub fovy: f64,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct SceneDesc {
+    pub n_bodies: usize,
+    pub geoms: Vec<GeomDesc>,
+    pub cameras: std::collections::BTreeMap<String, CamDesc>,
+    pub znear: f64,
+    pub zfar: f64,
+    /// Per frame: n_bodies x (x, y, z, qw, qx, qy, qz) world poses.
+    pub frames: Vec<Vec<f64>>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug)]
+pub struct Vertex {
+    pub pos: [f32; 3],
+    pub nrm: [f32; 3],
+    pub col: [f32; 3],
+    pub geom: u32,
+}
+
+pub struct Scene {
+    pub desc: SceneDesc,
+    pub vertices: Vec<Vertex>,
+    /// Camera names in render order.
+    pub cam_names: Vec<String>,
+}
+
+/// Camera order of the policy (rc_engine cameras.py three_view).
+pub const CAMERAS: [&str; 3] = ["wrist", "left", "right"];
+
+impl Scene {
+    pub fn load(dir: &Path) -> Result<Self, String> {
+        let json = std::fs::read_to_string(dir.join("scene.json")).map_err(|e| format!("scene.json: {e}"))?;
+        let desc: SceneDesc = serde_json::from_str(&json).map_err(|e| format!("scene.json: {e}"))?;
+        let raw = std::fs::read(dir.join("tris.bin")).map_err(|e| format!("tris.bin: {e}"))?;
+        let floats: &[f32] = bytemuck::try_cast_slice(&raw).map_err(|e| format!("tris.bin: {e:?}"))?;
+        let mut vertices = Vec::with_capacity(floats.len() / 9);
+        for (gi, g) in desc.geoms.iter().enumerate() {
+            for v in g.tri_offset * 3..(g.tri_offset + g.n_tri) * 3 {
+                let f = &floats[v * 9..v * 9 + 9];
+                vertices.push(Vertex {
+                    pos: [f[0], f[1], f[2]],
+                    nrm: [f[3], f[4], f[5]],
+                    col: [f[6], f[7], f[8]],
+                    geom: gi as u32,
+                });
+            }
+        }
+        if vertices.len() * 9 != floats.len() {
+            return Err(format!("tris.bin has {} vertices, geoms cover {}", floats.len() / 9, vertices.len()));
+        }
+        for f in &desc.frames {
+            if f.len() != desc.n_bodies * 7 {
+                return Err(format!("frame has {} values, expected {}", f.len(), desc.n_bodies * 7));
+            }
+        }
+        let cam_names = CAMERAS.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for c in &cam_names {
+            if !desc.cameras.contains_key(c) {
+                return Err(format!("scene has no camera {c}"));
+            }
+        }
+        Ok(Self { desc, vertices, cam_names })
+    }
+}
+
+/// Deduplicate bit-identical vertices of a triangle soup: (unique vertices, index list).
+pub fn index_soup(soup: &[Vertex]) -> (Vec<Vertex>, Vec<u32>) {
+    let mut map = std::collections::HashMap::with_capacity(soup.len());
+    let mut verts = Vec::new();
+    let idx = soup
+        .iter()
+        .map(|v| {
+            let key: [u32; 10] = bytemuck::cast(*v);
+            *map.entry(key).or_insert_with(|| {
+                verts.push(*v);
+                (verts.len() - 1) as u32
+            })
+        })
+        .collect();
+    (verts, idx)
+}
+
+/// Vertex-clustering decimation: per geom, snap vertices to a `cell`-metre grid in the geom frame,
+/// replace each cluster by its mean (normal renormalised, colour averaged), drop collapsed triangles.
+pub fn decimate(soup: &[Vertex], cell: f32) -> Vec<Vertex> {
+    use std::collections::HashMap;
+    let key = |v: &Vertex| -> (u32, [i32; 3]) {
+        (v.geom, [(v.pos[0] / cell).floor() as i32, (v.pos[1] / cell).floor() as i32, (v.pos[2] / cell).floor() as i32])
+    };
+    let mut acc: HashMap<(u32, [i32; 3]), ([f32; 9], f32)> = HashMap::new();
+    for v in soup {
+        let e = acc.entry(key(v)).or_insert(([0.0; 9], 0.0));
+        for i in 0..3 {
+            e.0[i] += v.pos[i];
+            e.0[3 + i] += v.nrm[i];
+            e.0[6 + i] += v.col[i];
+        }
+        e.1 += 1.0;
+    }
+    let rep = |v: &Vertex| -> Vertex {
+        let (s, n) = acc[&key(v)];
+        let nl = (s[3] * s[3] + s[4] * s[4] + s[5] * s[5]).sqrt().max(1e-12);
+        Vertex {
+            pos: [s[0] / n, s[1] / n, s[2] / n],
+            nrm: [s[3] / nl, s[4] / nl, s[5] / nl],
+            col: [s[6] / n, s[7] / n, s[8] / n],
+            geom: v.geom,
+        }
+    };
+    let mut out = Vec::new();
+    for t in soup.chunks_exact(3) {
+        let (a, b, c) = (key(&t[0]), key(&t[1]), key(&t[2]));
+        if a != b && b != c && a != c {
+            out.extend([rep(&t[0]), rep(&t[1]), rep(&t[2])]);
+        }
+    }
+    out
+}
+
+// ---------- small f64 rigid-transform math (row-major 4x4) ----------
+
+pub type M4 = [[f64; 4]; 4];
+
+pub fn quat_mat(q: [f64; 4]) -> [[f64; 3]; 3] {
+    let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
+    let (w, x, y, z) = (q[0] / n, q[1] / n, q[2] / n, q[3] / n);
+    [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+        [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+        [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+    ]
+}
+
+pub fn pose(p: [f64; 3], q: [f64; 4]) -> M4 {
+    let r = quat_mat(q);
+    let mut m = [[0.0; 4]; 4];
+    for i in 0..3 {
+        m[i][..3].copy_from_slice(&r[i]);
+        m[i][3] = p[i];
+    }
+    m[3][3] = 1.0;
+    m
+}
+
+pub fn mul(a: &M4, b: &M4) -> M4 {
+    let mut c = [[0.0; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            c[i][j] = (0..4).map(|k| a[i][k] * b[k][j]).sum();
+        }
+    }
+    c
+}
+
+/// Inverse of a rigid transform.
+pub fn rigid_inv(m: &M4) -> M4 {
+    let mut r = [[0.0; 4]; 4];
+    for i in 0..3 {
+        for j in 0..3 {
+            r[i][j] = m[j][i];
+        }
+        r[i][3] = -(0..3).map(|k| m[k][i] * m[k][3]).sum::<f64>();
+    }
+    r[3][3] = 1.0;
+    r
+}
+
+/// Right-handed perspective looking down -z (MuJoCo / OpenGL camera frame), wgpu depth range [0, 1].
+pub fn perspective(fovy_deg: f64, aspect: f64, near: f64, far: f64) -> M4 {
+    let f = 1.0 / (fovy_deg.to_radians() * 0.5).tan();
+    [
+        [f / aspect, 0.0, 0.0, 0.0],
+        [0.0, f, 0.0, 0.0],
+        [0.0, 0.0, far / (near - far), near * far / (near - far)],
+        [0.0, 0.0, -1.0, 0.0],
+    ]
+}
+
+/// Column-major f32 for WGSL mat4x4.
+fn gpu_mat(m: &M4) -> [[f32; 4]; 4] {
+    let mut o = [[0.0f32; 4]; 4];
+    for c in 0..4 {
+        for r in 0..4 {
+            o[c][r] = m[r][c] as f32;
+        }
+    }
+    o
+}
+
+fn body_pose(frame: &[f64], b: usize) -> M4 {
+    let v = &frame[b * 7..b * 7 + 7];
+    pose([v[0], v[1], v[2]], [v[3], v[4], v[5], v[6]])
+}
+
+/// World pose of a camera in a frame (camera looks along its -z, y up).
+pub fn camera_world(frame: &[f64], cam: &CamDesc) -> M4 {
+    mul(&body_pose(frame, cam.body), &pose(cam.pos, cam.quat))
+}
+
+// ---------- GPU renderer ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Instanced,
+    ViewportPerTile,
+    SubmitPerTile,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RenderConfig {
+    pub width: u32,
+    pub height: u32,
+    pub mode: Mode,
+    /// Also render and read back linear depth (metres along the camera axis).
+    pub depth: bool,
+    /// Read images back to host memory (tile-major RGB u8 and depth f32); off measures GPU-only cost.
+    pub readback: bool,
+    /// Largest atlas side in pixels; bigger batches are split into several atlases.
+    pub max_atlas: u32,
+    /// Draw deduplicated indexed vertices (post-transform vertex reuse) instead of a triangle soup.
+    pub indexed: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct TileGpu {
+    vp: [[f32; 4]; 4],
+    view_z: [f32; 4],
+    rect: [f32; 4],
+    eye: [f32; 4],
+    pix: [f32; 4],
+}
+
+/// Host images for one batch: tile t = env * n_cams + cam.
+pub struct Images {
+    pub n_tiles: usize,
+    pub width: usize,
+    pub height: usize,
+    pub rgb: Vec<u8>,
+    pub depth: Vec<f32>,
+}
+
+impl Images {
+    pub fn rgb_tile(&self, t: usize) -> &[u8] {
+        let n = self.width * self.height * 3;
+        &self.rgb[t * n..(t + 1) * n]
+    }
+    pub fn depth_tile(&self, t: usize) -> &[f32] {
+        let n = self.width * self.height;
+        &self.depth[t * n..(t + 1) * n]
+    }
+}
+
+pub struct Renderer {
+    pub cfg: RenderConfig,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    vbuf: wgpu::Buffer,
+    ibuf: Option<wgpu::Buffer>,
+    /// Vertices (soup) or indices (indexed) per draw.
+    n_vertices: u32,
+    n_geoms: usize,
+    params: wgpu::Buffer,
+    pub adapter_name: String,
+}
+
+const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+const DEPTH_OUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+const ZBUF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+struct Atlas {
+    tiles_x: u32,
+    tiles_y: u32,
+    color: wgpu::Texture,
+    depth_out: wgpu::Texture,
+    zbuf: wgpu::Texture,
+    color_buf: wgpu::Buffer,
+    depth_buf: wgpu::Buffer,
+    row_bytes: u32,
+}
+
+impl Renderer {
+    pub fn new(scene: &Scene, cfg: RenderConfig) -> Result<Self, String> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::PRIMARY,
+            ..Default::default()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+        }))
+        .ok_or("no GPU adapter")?;
+        let adapter_name = format!("{} ({:?})", adapter.get_info().name, adapter.get_info().backend);
+        let limits = adapter.limits();
+        let (device, queue) = pollster::block_on(adapter.request_device(
+            &wgpu::DeviceDescriptor {
+                label: None,
+                required_features: wgpu::Features::empty(),
+                required_limits: limits,
+                memory_hints: wgpu::MemoryHints::Performance,
+            },
+            None,
+        ))
+        .map_err(|e| format!("request_device: {e}"))?;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("batch"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+        });
+        let storage = |b: u32| wgpu::BindGroupLayoutEntry {
+            binding: b,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                storage(0),
+                storage(1),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("batch"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Vertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Uint32],
+                }],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: COLOR_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                    Some(wgpu::ColorTargetState {
+                        format: DEPTH_OUT_FORMAT,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    }),
+                ],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: ZBUF_FORMAT,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+        let (verts, indices) = if cfg.indexed {
+            let (v, i) = index_soup(&scene.vertices);
+            (v, Some(i))
+        } else {
+            (scene.vertices.clone(), None)
+        };
+        let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("vertices"),
+            contents: bytemuck::cast_slice(&verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let ibuf = indices.as_ref().map(|i| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("indices"),
+                contents: bytemuck::cast_slice(i),
+                usage: wgpu::BufferUsages::INDEX,
+            })
+        });
+        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("params"),
+            contents: bytemuck::cast_slice(&[scene.desc.geoms.len() as u32, scene.cam_names.len() as u32, 0, 0]),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        Ok(Self {
+            cfg,
+            device,
+            queue,
+            pipeline,
+            layout,
+            vbuf,
+            ibuf,
+            n_vertices: scene.vertices.len() as u32,
+            n_geoms: scene.desc.geoms.len(),
+            params,
+            adapter_name,
+        })
+    }
+
+    fn atlas(&self, n_tiles: u32) -> Atlas {
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        let max_x = (self.cfg.max_atlas / w).max(1);
+        let max_y = (self.cfg.max_atlas / h).max(1);
+        let tiles_x = n_tiles.min(max_x);
+        let tiles_y = n_tiles.div_ceil(tiles_x).min(max_y);
+        let size = wgpu::Extent3d { width: tiles_x * w, height: tiles_y * h, depth_or_array_layers: 1 };
+        let tex = |format, usage| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let out_usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        let row_bytes = (size.width * 4).div_ceil(256) * 256;
+        let buf = |label| {
+            self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: (row_bytes * size.height) as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
+        };
+        Atlas {
+            tiles_x,
+            tiles_y,
+            color: tex(COLOR_FORMAT, out_usage),
+            depth_out: tex(DEPTH_OUT_FORMAT, out_usage),
+            zbuf: tex(ZBUF_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT),
+            color_buf: buf("color readback"),
+            depth_buf: buf("depth readback"),
+            row_bytes,
+        }
+    }
+
+    /// Render every camera of every environment; environment e uses scene frame `frames[e]`.
+    pub fn render(&self, scene: &Scene, frames: &[usize]) -> Images {
+        let (w, h) = (self.cfg.width, self.cfg.height);
+        let n_cams = scene.cam_names.len();
+        let n_tiles = frames.len() * n_cams;
+        // Per (env, geom) model matrices and per tile camera data.
+        let mut models = Vec::with_capacity(frames.len() * self.n_geoms);
+        let mut cams = Vec::with_capacity(n_tiles);
+        let geom_local: Vec<M4> = scene.desc.geoms.iter().map(|g| pose(g.pos, g.quat)).collect();
+        for &f in frames {
+            let frame = &scene.desc.frames[f];
+            for (g, local) in scene.desc.geoms.iter().zip(&geom_local) {
+                models.push(gpu_mat(&mul(&body_pose(frame, g.body), local)));
+            }
+            for name in &scene.cam_names {
+                let cam = &scene.desc.cameras[name];
+                let world = camera_world(frame, cam);
+                let view = rigid_inv(&world);
+                let p = perspective(cam.fovy, w as f64 / h as f64, scene.desc.znear, scene.desc.zfar);
+                cams.push((mul(&p, &view), view[2], [world[0][3], world[1][3], world[2][3]]));
+            }
+        }
+        let atlas = self.atlas(n_tiles as u32);
+        let per_atlas = (atlas.tiles_x * atlas.tiles_y) as usize;
+        let instanced = self.cfg.mode == Mode::Instanced;
+        let per_tile_submit = self.cfg.mode == Mode::SubmitPerTile;
+        // Atlas cell of tile t (SubmitPerTile renders every tile alone at the origin).
+        let cell = |t: usize| -> (u32, u32) {
+            if per_tile_submit {
+                return (0, 0);
+            }
+            let local = (t % per_atlas) as u32;
+            (local % atlas.tiles_x, local / atlas.tiles_x)
+        };
+        let tiles: Vec<TileGpu> = cams
+            .iter()
+            .enumerate()
+            .map(|(t, (vp, vz, eye))| {
+                let (tx, ty) = cell(t);
+                let (aw, ah) = ((atlas.tiles_x * w) as f32, (atlas.tiles_y * h) as f32);
+                let (x0, y0) = ((tx * w) as f32, (ty * h) as f32);
+                let rect = if instanced {
+                    let (sx, sy) = (w as f32 / aw, h as f32 / ah);
+                    // tile centre in NDC (y up)
+                    [sx, sy, (x0 + 0.5 * w as f32) / aw * 2.0 - 1.0, 1.0 - (y0 + 0.5 * h as f32) / ah * 2.0]
+                } else {
+                    [1.0, 1.0, 0.0, 0.0]
+                };
+                TileGpu {
+                    vp: gpu_mat(vp),
+                    view_z: [vz[0] as f32, vz[1] as f32, vz[2] as f32, vz[3] as f32],
+                    rect,
+                    eye: [eye[0] as f32, eye[1] as f32, eye[2] as f32, 1.0],
+                    pix: [x0, y0, x0 + w as f32, y0 + h as f32],
+                }
+            })
+            .collect();
+        let mbuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("models"),
+            contents: bytemuck::cast_slice(&models),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let tbuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("tiles"),
+            contents: bytemuck::cast_slice(&tiles),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: mbuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: tbuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 2, resource: self.params.as_entire_binding() },
+            ],
+        });
+
+        let mut out = Images {
+            n_tiles,
+            width: w as usize,
+            height: h as usize,
+            rgb: if self.cfg.readback { vec![0; n_tiles * (w * h * 3) as usize] } else { Vec::new() },
+            depth: if self.cfg.readback && self.cfg.depth { vec![0.0; n_tiles * (w * h) as usize] } else { Vec::new() },
+        };
+        // Work units: (first tile, tile count, atlas-local tiles drawn by one pass).
+        let units: Vec<(usize, usize)> = match self.cfg.mode {
+            Mode::SubmitPerTile => (0..n_tiles).map(|t| (t, 1)).collect(),
+            _ => (0..n_tiles).step_by(per_atlas).map(|t| (t, per_atlas.min(n_tiles - t))).collect(),
+        };
+        for (first, count) in units {
+            let mut enc = self.device.create_command_encoder(&Default::default());
+            {
+                let cv = atlas.color.create_view(&Default::default());
+                let dv = atlas.depth_out.create_view(&Default::default());
+                let zv = atlas.zbuf.create_view(&Default::default());
+                let mut color_targets = vec![Some(wgpu::RenderPassColorAttachment {
+                    view: &cv,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })];
+                color_targets.push(Some(wgpu::RenderPassColorAttachment {
+                    view: &dv,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }),
+                        store: if self.cfg.depth { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard },
+                    },
+                }));
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: None,
+                    color_attachments: &color_targets,
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &zv,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &bind, &[]);
+                pass.set_vertex_buffer(0, self.vbuf.slice(..));
+                if let Some(ib) = &self.ibuf {
+                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                }
+                let nv = self.n_vertices;
+                let indexed = self.ibuf.is_some();
+                let draw = |pass: &mut wgpu::RenderPass, inst: std::ops::Range<u32>| {
+                    if indexed {
+                        pass.draw_indexed(0..nv, 0, inst);
+                    } else {
+                        pass.draw(0..nv, inst);
+                    }
+                };
+                match self.cfg.mode {
+                    Mode::Instanced => draw(&mut pass, first as u32..(first + count) as u32),
+                    Mode::ViewportPerTile | Mode::SubmitPerTile => {
+                        for t in first..first + count {
+                            let p = &tiles[t].pix;
+                            pass.set_viewport(p[0], p[1], w as f32, h as f32, 0.0, 1.0);
+                            draw(&mut pass, t as u32..t as u32 + 1);
+                        }
+                    }
+                }
+            }
+            if self.cfg.readback {
+                let rows = if per_tile_submit { h } else { atlas.tiles_y * h };
+                let copy = |enc: &mut wgpu::CommandEncoder, tex: &wgpu::Texture, buf: &wgpu::Buffer| {
+                    enc.copy_texture_to_buffer(
+                        wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                        wgpu::TexelCopyBufferInfo {
+                            buffer: buf,
+                            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(atlas.row_bytes), rows_per_image: Some(rows) },
+                        },
+                        wgpu::Extent3d { width: atlas.tiles_x * w, height: rows, depth_or_array_layers: 1 },
+                    );
+                };
+                copy(&mut enc, &atlas.color, &atlas.color_buf);
+                if self.cfg.depth {
+                    copy(&mut enc, &atlas.depth_out, &atlas.depth_buf);
+                }
+            }
+            self.queue.submit([enc.finish()]);
+            if !self.cfg.readback {
+                continue;
+            }
+            let bufs: Vec<&wgpu::Buffer> =
+                if self.cfg.depth { vec![&atlas.color_buf, &atlas.depth_buf] } else { vec![&atlas.color_buf] };
+            for b in &bufs {
+                b.slice(..).map_async(wgpu::MapMode::Read, |r| r.expect("readback map failed"));
+            }
+            self.device.poll(wgpu::Maintain::Wait);
+            let cdata = atlas.color_buf.slice(..).get_mapped_range();
+            let ddata = if self.cfg.depth { Some(atlas.depth_buf.slice(..).get_mapped_range()) } else { None };
+            let (wu, hu) = (w as usize, h as usize);
+            for t in first..first + count {
+                let (tx, ty) = cell(t);
+                for y in 0..hu {
+                    let row = (ty as usize * hu + y) * atlas.row_bytes as usize + (tx as usize * wu) * 4;
+                    let dst = (t * hu + y) * wu * 3;
+                    for x in 0..wu {
+                        out.rgb[dst + x * 3..dst + x * 3 + 3].copy_from_slice(&cdata[row + x * 4..row + x * 4 + 3]);
+                    }
+                    if let Some(d) = &ddata {
+                        let src: &[f32] = bytemuck::cast_slice(&d[row..row + wu * 4]);
+                        out.depth[(t * hu + y) * wu..(t * hu + y + 1) * wu].copy_from_slice(src);
+                    }
+                }
+            }
+            drop(cdata);
+            drop(ddata);
+            for b in bufs {
+                b.unmap();
+            }
+        }
+        if !self.cfg.readback {
+            self.device.poll(wgpu::Maintain::Wait);
+        }
+        out
+    }
+}
+
+pub fn write_png(path: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<(), String> {
+    let f = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w as u32, h as u32);
+    enc.set_color(png::ColorType::Rgb);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.write_header().and_then(|mut wr| wr.write_image_data(rgb)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Indexing is lossless; clustering with a cell far below the feature size changes nothing, and a
+    /// coarse cell removes triangles.
+    #[test]
+    fn indexing_and_decimation() {
+        let mut soup = Vec::new();
+        for k in 0..20 {
+            let z = k as f32 * 0.01;
+            for p in [[0.0, 0.0, z], [0.01, 0.0, z], [0.0, 0.01, z], [0.01, 0.0, z], [0.01, 0.01, z], [0.0, 0.01, z]] {
+                soup.push(Vertex { pos: p, nrm: [0.0, 0.0, 1.0], col: [0.5; 3], geom: (k % 2) as u32 });
+            }
+        }
+        let (v, idx) = index_soup(&soup);
+        assert!(v.len() < soup.len());
+        let back: Vec<[f32; 3]> = idx.iter().map(|&i| v[i as usize].pos).collect();
+        assert_eq!(back, soup.iter().map(|x| x.pos).collect::<Vec<_>>());
+        assert_eq!(decimate(&soup, 1e-5).len(), soup.len());
+        let coarse = decimate(&soup, 0.05);
+        assert!(coarse.len() < soup.len() / 2, "{} of {}", coarse.len(), soup.len());
+        assert!(coarse.iter().all(|x| x.geom < 2));
+    }
+
+    /// A point straight ahead of a posed camera lands at the image centre with its true distance.
+    #[test]
+    fn camera_projection_centre_and_depth() {
+        for (q, d) in [([1.0, 0.0, 0.0, 0.0], 0.7), ([0.33919, 0.30810, 0.58864, 0.66596], 1.9)] {
+            let cam = pose([0.3, -0.2, 0.5], q);
+            let fwd = [-cam[0][2], -cam[1][2], -cam[2][2]];
+            let p = [cam[0][3] + d * fwd[0], cam[1][3] + d * fwd[1], cam[2][3] + d * fwd[2], 1.0];
+            let view = rigid_inv(&cam);
+            let clip: Vec<f64> = mul(&perspective(54.9, 16.0 / 9.0, 0.02, 99.0), &view)
+                .iter()
+                .map(|r| (0..4).map(|k| r[k] * p[k]).sum())
+                .collect();
+            assert!((clip[0] / clip[3]).abs() < 1e-9 && (clip[1] / clip[3]).abs() < 1e-9);
+            let vz: f64 = (0..4).map(|k| view[2][k] * p[k]).sum();
+            assert!((-vz - d).abs() < 1e-9, "depth {} vs {d}", -vz);
+        }
+    }
+
+    /// The instanced single-draw atlas gives the same images as one viewport draw per tile and one
+    /// submit per tile, on a small synthetic scene with two environments.
+    #[test]
+    fn batching_modes_agree() {
+        let mut vertices = Vec::new();
+        // a unit-ish box as 12 triangles, geom 0
+        let c = [[-1., -1., -1.], [1., -1., -1.], [1., 1., -1.], [-1., 1., -1.], [-1., -1., 1.], [1., -1., 1.], [1., 1., 1.], [-1., 1., 1.]];
+        let faces = [[0, 1, 2], [0, 2, 3], [4, 6, 5], [4, 7, 6], [0, 4, 5], [0, 5, 1], [1, 5, 6], [1, 6, 2], [2, 6, 7], [2, 7, 3], [3, 7, 4], [3, 4, 0]];
+        for f in faces {
+            for &i in &f {
+                let p: [f32; 3] = [c[i][0] * 0.1, c[i][1] * 0.1, c[i][2] * 0.1];
+                vertices.push(Vertex { pos: p, nrm: [c[i][0] as f32, c[i][1] as f32, c[i][2] as f32], col: [0.8, 0.5, 0.2], geom: 0 });
+            }
+        }
+        let cam = |p: [f64; 3]| CamDesc { body: 0, pos: p, quat: [1.0, 0.0, 0.0, 0.0], fovy: 50.0 };
+        let mut cameras = std::collections::BTreeMap::new();
+        cameras.insert("wrist".into(), cam([0.0, 0.0, 0.6]));
+        cameras.insert("left".into(), cam([0.05, 0.0, 0.8]));
+        cameras.insert("right".into(), cam([-0.05, 0.03, 0.5]));
+        let frame = |x: f64| vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, x, 0.0, 0.0, 0.92, 0.2, 0.3, 0.1];
+        let desc = SceneDesc {
+            n_bodies: 2,
+            geoms: vec![GeomDesc { name: "box".into(), body: 1, pos: [0.0; 3], quat: [1.0, 0.0, 0.0, 0.0], tri_offset: 0, n_tri: 12 }],
+            cameras,
+            znear: 0.02,
+            zfar: 10.0,
+            frames: vec![frame(0.0), frame(0.08)],
+        };
+        let scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect() };
+        let render = |(mode, indexed)| {
+            let cfg = RenderConfig { width: 48, height: 40, mode, depth: true, readback: true, max_atlas: 100, indexed };
+            Renderer::new(&scene, cfg).unwrap().render(&scene, &[0, 1, 1])
+        };
+        let a = render((Mode::Instanced, false));
+        let lit = a.rgb.iter().filter(|&&v| v > 0).count();
+        assert!(lit > a.rgb.len() / 20, "box barely visible: {lit} lit channels");
+        for mode in [(Mode::ViewportPerTile, false), (Mode::SubmitPerTile, false), (Mode::ViewportPerTile, true)] {
+            let b = render(mode);
+            let diff = a.rgb.iter().zip(&b.rgb).filter(|(x, y)| x != y).count();
+            assert!(diff * 1000 < a.rgb.len(), "{mode:?}: {diff} of {} channels differ", a.rgb.len());
+            let ddiff = a.depth.iter().zip(&b.depth).filter(|(x, y)| (*x - *y).abs() > 1e-4).count();
+            assert!(ddiff * 1000 < a.depth.len(), "{mode:?}: {ddiff} depth pixels differ");
+        }
+        // env 1 and env 2 share frame 1: identical tiles
+        assert_eq!(a.rgb_tile(3), a.rgb_tile(6));
+        // depth at the wrist tile centre of env 0 is camera distance to the box's near face (0.6 - ~0.1)
+        let d = a.depth_tile(0)[20 * 48 + 24];
+        assert!(d > 0.4 && d < 0.55, "centre depth {d}");
+    }
+}
