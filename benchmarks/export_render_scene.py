@@ -254,7 +254,9 @@ def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, in
         blob.append(np.hstack([pos, nrm, col]).astype("<f4"))
         n_tri = len(pos) // 3
         geoms.append({"name": m.geom(g).name, "body": int(m.geom_bodyid[g]), "pos": m.geom_pos[g].tolist(),
-                      "quat": m.geom_quat[g].tolist(), "rgba": rgba, "tri_offset": tri_offset, "n_tri": n_tri})
+                      "quat": m.geom_quat[g].tolist(), "rgba": rgba, "tri_offset": tri_offset, "n_tri": n_tri,
+                      "specular": float(m.mat_specular[mat]) if mat >= 0 else 0.5,
+                      "shininess": float(m.mat_shininess[mat]) if mat >= 0 else 0.5})
         tri_offset += n_tri
     (out / "tris.bin").write_bytes(np.concatenate(blob).tobytes())
     cams = {}
@@ -273,8 +275,24 @@ def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, in
            "bodies": [m.body(b).id for b in ARM_BODIES],
            "qpos_adr": [int(m.jnt_qposadr[m.joint(j).id]) for j in ARM_JOINTS],
            "gripper_base": m.body("gripper/base").id}
+    # Active lights as rc_engine leaves them for this room (world-fixed, directional in this model), the
+    # headlight, and MuJoCo's shadow settings.
+    lights = []
+    for i in range(m.nlight):
+        if not m.light_active[i]:
+            continue
+        assert m.light_bodyid[i] == 0 and int(m.light_type[i]) == int(mujoco.mjtLightType.mjLIGHT_DIRECTIONAL), \
+            f"light {i}: only world-fixed directional lights are exported"
+        lights.append({"dir": d.light_xdir[i].tolist(), "pos": d.light_xpos[i].tolist(),
+                       "ambient": m.light_ambient[i].tolist(), "diffuse": m.light_diffuse[i].tolist(),
+                       "specular": m.light_specular[i].tolist(), "castshadow": bool(m.light_castshadow[i])})
+    hl = m.vis.headlight
+    lighting = {"lights": lights, "headlight": {"ambient": hl.ambient.tolist(), "diffuse": hl.diffuse.tolist(),
+                                                "specular": hl.specular.tolist(), "active": bool(hl.active)},
+                "center": m.stat.center.tolist(), "extent": float(m.stat.extent),
+                "shadowclip": float(m.vis.map.shadowclip), "shadowsize": int(m.vis.quality.shadowsize)}
     scene = {
-        "task": PUBLIC_IDS[0], "seed": 0, "room": ROOM, "n_bodies": int(m.nbody), "geoms": geoms, "cameras": cams,
+        "task": PUBLIC_IDS[0], "lighting": lighting, "seed": 0, "room": ROOM, "n_bodies": int(m.nbody), "geoms": geoms, "cameras": cams,
         "body_names": [m.body(b).name for b in range(m.nbody)],
         "body_parent": [int(m.body_parentid[b]) for b in range(m.nbody)], "arm": arm,
         "znear": float(m.vis.map.znear * m.stat.extent), "zfar": float(m.vis.map.zfar * m.stat.extent),

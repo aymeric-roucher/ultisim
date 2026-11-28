@@ -4,6 +4,7 @@
 //!   ultisim_render dump <scene_dir> <out_dir> <w> <h> <frames> [mode] [decimate_cell_m]   PNG + raw f32 depth per tile
 //!   ultisim_render bench <scene_dir>                           JSON: scaling with N and ablation
 //!   ultisim_render check_arm <scene_dir>                       JSON: ultisim arm poses vs MuJoCo's baked poses
+//!   ultisim_render loop <scene_dir> <n_envs> <w> <h> <steps> <hole|leaning>   JSON: physics + 3 cameras every 50 ms
 //!
 //! Every render poses the arm with ultisim's kinematics (`Scene::ultisim_frame`); MuJoCo's baked poses are
 //! used only for the non-arm bodies and as the reference in `check_arm`.
@@ -11,7 +12,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use ultisim_render::{decimate, write_png, Images, Mode, RenderConfig, Renderer, Scene};
+use ultisim_render::{decimate, write_png, Images, Lighting, Mode, RenderConfig, Renderer, Scene};
 
 fn parse_mode(s: &str) -> Mode {
     match s {
@@ -22,8 +23,19 @@ fn parse_mode(s: &str) -> Mode {
     }
 }
 
+/// Default lighting: MuJoCo's lights with 2048 px shadow maps (`ULTISIM_LIGHTING=legacy|mujoco`,
+/// `ULTISIM_SHADOW=<px>` with 0 = off override it, for ablations).
 fn cfg(width: u32, height: u32, mode: Mode, depth: bool, readback: bool) -> RenderConfig {
-    RenderConfig { width, height, mode, depth, readback, max_atlas: 4096, indexed: true }
+    let lighting = match std::env::var("ULTISIM_LIGHTING").as_deref() {
+        Ok("legacy") => Lighting::Legacy,
+        Ok("mujoco") | Err(std::env::VarError::NotPresent) => Lighting::MuJoCo,
+        other => panic!("ULTISIM_LIGHTING must be legacy or mujoco, got {other:?}"),
+    };
+    let shadow_size = match std::env::var("ULTISIM_SHADOW") {
+        Ok(v) => v.parse().expect("ULTISIM_SHADOW must be an integer"),
+        Err(_) => 2048,
+    };
+    RenderConfig { width, height, mode, depth, readback, max_atlas: 4096, indexed: true, lighting, shadow_size }
 }
 
 /// The scene, decimated by vertex clustering when `cell_m > 0`.
@@ -78,6 +90,13 @@ fn main() {
         }
         "bench" => bench(scene_dir),
         "check_arm" => check_arm(scene_dir),
+        "loop" => {
+            let n: usize = args[3].parse().unwrap();
+            let (w, h): (u32, u32) = (args[4].parse().unwrap(), args[5].parse().unwrap());
+            let steps: usize = args[6].parse().unwrap();
+            let physics = args[7].as_str();
+            run_loop(scene_dir, n, w, h, steps, physics);
+        }
         other => panic!("unknown mode {other}"),
     }
 }
@@ -268,5 +287,80 @@ fn check_arm(scene_dir: &Path) {
     println!(
         "{{\"frames\": {}, \"what\": \"ultisim arm kinematics vs MuJoCo mj_kinematics poses baked into scene.json (rounded to 1e-7)\", {}}}",
         scene.desc.frames.len(), rows.join(", ")
+    );
+}
+
+/// One loop for physics and cameras: N World environments (`hole`: part dropped 4.5 mm off-centre into
+/// the chamfered hole, the same start for every env, since jittered starts fail in the World about one
+/// time in five; `leaning`: bolt leaning on a wall, 5..11 deg past tip-over) on the
+/// persistent pool, the arm following a scripted joint motion posed by ultisim's kinematics, and every
+/// 50 ms of simulated time the 3 policy cameras of every environment rendered and read back (RGB +
+/// depth). The World part is drawn as the scene's `part_bolt`, placed at its baked position.
+fn run_loop(scene_dir: &Path, n: usize, w: u32, h: u32, steps: usize, physics: &str) {
+    use ultisim::batch::WorldBatch;
+    use ultisim::scene::{hole_insertion_world, leaning_bolt_world};
+    use ultisim::world::SolverOptions;
+    use ultisim_render::{body_pose, mul, pose, write_pose};
+    const CONTROL_DT: f64 = 0.05;
+    let scene = Scene::load(scene_dir).unwrap();
+    let r = Renderer::new(&scene, cfg(w, h, Mode::ViewportPerTile, true, true)).unwrap();
+    let opts = SolverOptions::fast();
+    let frac = |e: usize| ((e * 7919) % 1000) as f64 / 999.0 * 2.0 - 1.0;
+    let make = |e: usize| match physics {
+        "hole" => hole_insertion_world(false, [0.0, 0.0], opts),
+        "leaning" => leaning_bolt_world(8.0 + 3.0 * frac(e), opts),
+        other => panic!("unknown physics {other} (hole | leaning)"),
+    };
+    let threads = std::thread::available_parallelism().map(|v| v.get()).unwrap_or(1);
+    let mut batch = WorldBatch::new(make(0), (0..n).map(|e| make(e).snapshot()).collect(), threads, 1, true);
+    let part = scene.desc.body_names.iter().position(|s| s == "part_bolt").expect("scene has no part_bolt");
+    let base = &scene.desc.frames[0];
+    let place = body_pose(base, part);
+    let world_origin = pose([place[0][3], place[1][3], place[2][3] - 0.04], [1.0, 0.0, 0.0, 0.0]);
+    let q0 = scene.arm_q(0);
+    // Warm-up: pipeline and atlas allocation happen on the first render, not in the loop.
+    let warm: Vec<&[f64]> = (0..n).map(|_| base.as_slice()).collect();
+    r.render(&scene, &warm);
+    let (mut phys_s, mut pose_s, mut render_s) = (0.0, 0.0, 0.0);
+    let mut lit = 0usize;
+    let t_all = Instant::now();
+    for k in 1..=steps {
+        let t0 = Instant::now();
+        batch.advance_to(k as f64 * CONTROL_DT);
+        let t1 = Instant::now();
+        let frames: Vec<Vec<f64>> = (0..n)
+            .map(|e| {
+                let phase = std::f64::consts::TAU * (k as f64 / 40.0 + e as f64 / n as f64);
+                let q: [f64; 6] = std::array::from_fn(|j| q0[j] + 0.2 * (phase + j as f64).sin());
+                let mut f = scene.pose_arm(base, &q);
+                let x = &batch.states[e].x;
+                let mut m = [[0.0; 4]; 4];
+                for i in 0..3 {
+                    for c in 0..3 {
+                        m[i][c] = x[1 + c].0[i];
+                    }
+                    m[i][3] = x[0].0[i];
+                }
+                m[3][3] = 1.0;
+                write_pose(&mut f, part, &mul(&world_origin, &m));
+                f
+            })
+            .collect();
+        let t2 = Instant::now();
+        let img = r.render(&scene, &frames.iter().map(Vec::as_slice).collect::<Vec<_>>());
+        let t3 = Instant::now();
+        lit += img.rgb.iter().filter(|&&v| v > 0).count().min(1);
+        phys_s += (t1 - t0).as_secs_f64();
+        pose_s += (t2 - t1).as_secs_f64();
+        render_s += (t3 - t2).as_secs_f64();
+    }
+    let wall = t_all.elapsed().as_secs_f64();
+    assert_eq!(lit, steps, "a batch rendered black");
+    let world_steps: usize = batch.states.iter().map(|s| s.stats.steps).sum();
+    let newton: usize = batch.states.iter().map(|s| s.stats.newton_iters).sum();
+    let images = n * steps * scene.cam_names.len();
+    println!(
+        "{{\"physics\": \"{physics}\", \"n_envs\": {n}, \"width\": {w}, \"height\": {h}, \"control_steps\": {steps}, \"sim_s\": {:.2}, \"threads\": {threads}, \"images\": {images}, \"wall_s\": {wall:.4}, \"images_per_s\": {:.1}, \"env_control_steps_per_s\": {:.1}, \"physics_s\": {phys_s:.4}, \"pose_s\": {pose_s:.4}, \"render_s\": {render_s:.4}, \"world_steps\": {world_steps}, \"newton_iters\": {newton}, \"bytes_per_env\": {}, \"adapter\": \"{}\"}}",
+        steps as f64 * CONTROL_DT, images as f64 / wall, (n * steps) as f64 / wall, batch.bytes_per_env(), r.adapter_name
     );
 }
