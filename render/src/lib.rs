@@ -39,6 +39,14 @@ pub struct LightDesc {
     pub castshadow: bool,
 }
 
+/// c = gain * (Y + saturation (lin - Y)) + black on linear light (Y: Rec.709 luma), clamped, then sRGB encoded.
+#[derive(Deserialize, Clone, Debug)]
+pub struct ResponseDesc {
+    pub gain: [f64; 3],
+    pub saturation: f64,
+    pub black: [f64; 3],
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub struct HeadlightDesc {
     pub ambient: [f64; 3],
@@ -84,6 +92,10 @@ pub struct ArmDesc {
 pub struct SceneDesc {
     pub n_bodies: usize,
     pub lighting: LightingDesc,
+    /// Fitted camera response per camera name (benchmarks/real_fidelity.py). Absent: the renderer writes its
+    /// linear light values directly, as MuJoCo does.
+    #[serde(default)]
+    pub camera_response: Option<std::collections::BTreeMap<String, ResponseDesc>>,
     pub body_names: Vec<String>,
     pub body_parent: Vec<usize>,
     pub arm: ArmDesc,
@@ -393,6 +405,17 @@ pub struct RenderConfig {
     pub lighting: Lighting,
     /// Shadow map side in pixels, one map per (environment, shadow-casting light); 0 turns shadows off.
     pub shadow_size: u32,
+    /// Render every light term (All) or one only, for fitting light intensities (images are linear in them).
+    pub solo: Solo,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Solo {
+    All,
+    /// The ambient terms only.
+    Ambient,
+    /// The direct term of light i (0 = headlight when active, then the scene lights in order).
+    Light(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -495,6 +518,7 @@ pub struct Renderer {
     shadow_params: wgpu::Buffer,
     /// Shadow-casting lights.
     n_shadow: u32,
+    response: wgpu::Buffer,
 }
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -588,6 +612,7 @@ impl Renderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                storage(4),
             ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -686,7 +711,34 @@ impl Renderer {
         if shadow_vps.is_empty() {
             shadow_vps.push([[0.0; 4]; 4]);
         }
-        let flags = u32::from(cfg.lighting == Lighting::MuJoCo) | (u32::from(cfg.shadow_size > 0 && n_shadow > 0) << 1);
+        let solo_bits = match cfg.solo {
+            Solo::All => 0,
+            Solo::Ambient => 4 | (255 << 8),
+            Solo::Light(i) => {
+                assert!(i < 255, "solo light index {i}");
+                4 | (i << 8)
+            }
+        };
+        let responses: Vec<[f32; 8]> = match &scene.desc.camera_response {
+            Some(map) => scene
+                .cam_names
+                .iter()
+                .map(|c| {
+                    let r = map.get(c).unwrap_or_else(|| panic!("camera_response has no camera {c}"));
+                    let g = r.gain.map(|v| v as f32);
+                    let b = r.black.map(|v| v as f32);
+                    [g[0], g[1], g[2], r.saturation as f32, b[0], b[1], b[2], 0.0]
+                })
+                .collect(),
+            None => vec![[0.0; 8]],
+        };
+        let response_bit = if scene.desc.camera_response.is_some() && cfg.solo == Solo::All { 8 } else { 0 };
+        let flags = u32::from(cfg.lighting == Lighting::MuJoCo) | (u32::from(cfg.shadow_size > 0 && n_shadow > 0) << 1) | solo_bits | response_bit;
+        let response_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("response"),
+            contents: bytemuck::cast_slice(&responses),
+            usage: wgpu::BufferUsages::STORAGE,
+        });
         let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("params"),
             contents: bytemuck::cast_slice(&[scene.desc.geoms.len() as u32, scene.cam_names.len() as u32, n_lights, flags]),
@@ -796,6 +848,7 @@ impl Renderer {
             shadow_vp,
             shadow_params,
             n_shadow,
+            response: response_buf,
         })
     }
 
@@ -981,6 +1034,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 1, resource: self.lights.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(shadow_view.as_ref().unwrap_or(&self.no_shadow)) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.shadow_cmp) },
+                wgpu::BindGroupEntry { binding: 4, resource: self.response.as_entire_binding() },
             ],
         });
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1122,6 +1176,96 @@ impl Renderer {
     }
 }
 
+/// photoreal's scene export directory (read only; owned by another session).
+pub const PHOTOREAL_SCENE_DIR: &str = "/Users/aymeric/Documents/Code/DAVE/photoreal/web/assets/scene";
+
+/// Readers and a writer for photoreal's formats (photoreal/export_scene.py, replay_real.py). Same world frame as
+/// ours: MuJoCo world, z up, metres, table top at z = 0, quaternions (w, x, y, z), UR base at z = base_z.
+pub mod photoreal {
+    use serde::Deserialize;
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    #[derive(Deserialize, Debug)]
+    pub struct Camera {
+        pub body: usize,
+        pub fovy: f64,
+        pub pos: [f64; 3],
+        pub quat: [f64; 4],
+        pub size: [u32; 2],
+    }
+
+    #[derive(Deserialize, Debug)]
+    pub struct Geom {
+        pub name: String,
+        pub body: usize,
+    }
+
+    #[derive(Deserialize, Debug)]
+    pub struct Cell {
+        pub base_z: f64,
+    }
+
+    #[derive(Deserialize, Debug)]
+    pub struct SceneExport {
+        /// MuJoCo body id (as a string) -> name.
+        pub bodies: BTreeMap<String, String>,
+        /// Body ids whose poses states files carry, in order.
+        pub moving: Vec<usize>,
+        pub geoms: Vec<Geom>,
+        pub cameras: BTreeMap<String, Camera>,
+        pub cell: Cell,
+    }
+
+    impl SceneExport {
+        pub fn load(dir: &Path) -> Result<Self, String> {
+            let text = std::fs::read_to_string(dir.join("scene.json")).map_err(|e| format!("photoreal scene.json: {e}"))?;
+            serde_json::from_str(&text).map_err(|e| format!("photoreal scene.json: {e}"))
+        }
+
+        pub fn body_id(&self, name: &str) -> Option<usize> {
+            self.bodies.iter().find(|(_, n)| n.as_str() == name).map(|(id, _)| id.parse().expect("body id"))
+        }
+    }
+
+    #[derive(Deserialize, Debug)]
+    pub struct Source {
+        #[serde(default)]
+        pub state: Vec<f64>,
+    }
+
+    /// states*.json: per frame, (x, y, z, qw, qx, qy, qz) of every body in `bodies`.
+    #[derive(Deserialize, Debug)]
+    pub struct States {
+        pub bodies: Vec<usize>,
+        pub frames: Vec<Vec<f64>>,
+        #[serde(default)]
+        pub source: Vec<Source>,
+    }
+
+    impl States {
+        pub fn load(path: &Path) -> Result<Self, String> {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+        }
+    }
+
+    /// Our frames (all scene bodies, our ids; `names[b]` = MuJoCo name of our body b) as a photoreal states
+    /// file: photoreal's `moving` bodies, matched by name, so its viewer plays ultisim episodes.
+    pub fn states_json(p: &SceneExport, names: &[String], frames: &[&[f64]], source: &[serde_json::Value]) -> String {
+        let ours: Vec<usize> = p
+            .moving
+            .iter()
+            .map(|id| {
+                let name = &p.bodies[&id.to_string()];
+                names.iter().position(|n| n == name).unwrap_or_else(|| panic!("ultisim scene has no body {name}"))
+            })
+            .collect();
+        let out: Vec<Vec<f64>> = frames.iter().map(|f| ours.iter().flat_map(|&b| f[b * 7..b * 7 + 7].to_vec()).collect()).collect();
+        serde_json::json!({"bodies": p.moving, "frames": out, "source": source}).to_string()
+    }
+}
+
 pub fn write_png(path: &Path, w: usize, h: usize, rgb: &[u8]) -> Result<(), String> {
     let f = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut enc = png::Encoder::new(std::io::BufWriter::new(f), w as u32, h as u32);
@@ -1203,6 +1347,7 @@ mod tests {
                 shadowclip: 1.0,
                 shadowsize: 256,
             },
+            camera_response: None,
             body_names: vec!["world".into(), "box".into()],
             body_parent: vec![0, 0],
             arm: ArmDesc { base_body: 0, base_world: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], bodies: Vec::new(), qpos_adr: Vec::new(), gripper_base: 0 },
@@ -1216,7 +1361,7 @@ mod tests {
         let scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect(), linkage: Vec::new() };
         let poses: Vec<&[f64]> = [0, 1, 1].iter().map(|&f| scene.desc.frames[f].as_slice()).collect();
         let render = |(mode, indexed)| {
-            let cfg = RenderConfig { width: 48, height: 40, mode, depth: true, readback: true, max_atlas: 100, indexed, lighting: Lighting::MuJoCo, shadow_size: 256 };
+            let cfg = RenderConfig { width: 48, height: 40, mode, depth: true, readback: true, max_atlas: 100, indexed, lighting: Lighting::MuJoCo, shadow_size: 256, solo: Solo::All };
             Renderer::new(&scene, cfg).unwrap().render(&scene, &poses)
         };
         let a = render((Mode::Instanced, false));
@@ -1237,9 +1382,10 @@ mod tests {
     }
 
     /// A shadow map removes exactly the shadow light's diffuse share from the floor in the shadow of a
-    /// raised square lit at 45 deg, and changes neither the open floor nor the square itself.
+    /// raised square lit at 45 deg, and changes neither the open floor nor the square itself; the solo terms
+    /// add up to the full image; the camera response maps a known value as specified.
     #[test]
-    fn shadow_map_darkens_only_the_occluded_floor() {
+    fn shadow_map_solo_terms_and_camera_response() {
         let quad = |z: f32, h: f32, n: f32| -> Vec<[f32; 3]> {
             let c = [[-h, -h, z], [h, -h, z], [h, h, z], [-h, h, z]];
             let t = if n > 0.0 { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] };
@@ -1269,6 +1415,7 @@ mod tests {
                 shadowclip: 1.2,
                 shadowsize: 512,
             },
+            camera_response: None,
             body_names: vec!["world".into()],
             body_parent: vec![0],
             arm: ArmDesc { base_body: 0, base_world: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], bodies: Vec::new(), qpos_adr: Vec::new(), gripper_base: 0 },
@@ -1279,12 +1426,13 @@ mod tests {
             zfar: 10.0,
             frames: vec![vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]],
         };
-        let scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect(), linkage: Vec::new() };
+        let mut scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect(), linkage: Vec::new() };
         let frame = scene.desc.frames[0].clone();
-        let render = |shadow_size| {
-            let cfg = RenderConfig { width: 64, height: 64, mode: Mode::ViewportPerTile, depth: true, readback: true, max_atlas: 256, indexed: true, lighting: Lighting::MuJoCo, shadow_size };
-            Renderer::new(&scene, cfg).unwrap().render(&scene, &[&frame])
+        let render_with = |scene: &Scene, shadow_size, solo| {
+            let cfg = RenderConfig { width: 64, height: 64, mode: Mode::ViewportPerTile, depth: true, readback: true, max_atlas: 256, indexed: true, lighting: Lighting::MuJoCo, shadow_size, solo };
+            Renderer::new(scene, cfg).unwrap().render(scene, &[&frame])
         };
+        let render = |shadow_size| render_with(&scene, shadow_size, Solo::All);
         let (off, on) = (render(0), render(512));
         // Camera at z = 2 looking down (60 deg): the square (half width 0.1 at z = 0.3) images to pixels
         // 29..35; its shadow falls on the floor at x in [0.2, 0.4], pixel column 37..43.
@@ -1296,5 +1444,57 @@ mod tests {
         assert!((px(&on, 40, 32) - dark).abs() <= 1, "shadowed floor {} vs {dark}", px(&on, 40, 32));
         assert_eq!(px(&on, 4, 32), px(&off, 4, 32), "shadow leaked onto the open floor");
         assert_eq!(px(&on, 32, 32), px(&off, 32, 32), "the square itself is lit in both");
+        // Light fitting relies on linearity: ambient + each light rendered alone sum to the full image.
+        let parts = [Solo::Ambient, Solo::Light(0), Solo::Light(1)].map(|solo| render_with(&scene, 512, solo));
+        for (x, y) in [(40, 32), (4, 32), (32, 32)] {
+            let sum: i32 = parts.iter().map(|p| px(p, x, y)).sum();
+            assert!((sum - px(&on, x, y)).abs() <= 2, "solo terms sum {sum} vs {} at ({x}, {y})", px(&on, x, y));
+        }
+        // Camera response: c = gain (Y + s (lin - Y)) + black, then sRGB encoding (grey floor: Y = lin).
+        let resp = ResponseDesc { gain: [0.5, 0.5, 0.5], saturation: 1.0, black: [0.01, 0.01, 0.01] };
+        scene.desc.camera_response = Some(CAMERAS.iter().map(|c| (c.to_string(), resp.clone())).collect());
+        let mapped = render_with(&scene, 512, Solo::All);
+        let srgb = |c: f32| if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+        let want = level(srgb(0.5 * (0.8 * 0.2) + 0.01));
+        assert!((px(&mapped, 40, 32) - want).abs() <= 1, "response {} vs {want}", px(&mapped, 40, 32));
+    }
+
+    /// photoreal (/Users/aymeric/Documents/Code/DAVE/photoreal, read only) shares our world frame: its scene
+    /// export loads, has the organisers' 54 visible geoms and 3 policy cameras, its right camera is the
+    /// organisers' (rc_engine) pose, and ultisim's arm kinematics at the joint state of its first real replay
+    /// frame reproduce its MuJoCo body poses; states written by ultisim read back in its format.
+    #[test]
+    fn photoreal_scene_export_agrees_with_ultisim() {
+        let dir = Path::new(PHOTOREAL_SCENE_DIR);
+        let p = photoreal::SceneExport::load(dir).unwrap();
+        assert_eq!(p.geoms.len(), 54);
+        assert_eq!(p.cameras.keys().map(String::as_str).collect::<Vec<_>>(), ["left", "right", "wrist"]);
+        let right = &p.cameras["right"];
+        assert_eq!((right.body, right.fovy, right.size), (0, 54.9, [640, 360]));
+        let want_pos = [1.1099891336610497, -0.21210731081305226, 0.5683986049329177];
+        let want_quat = [0.7735647015730857, 0.3323849171247205, 0.23855644186330444, 0.4839511787294826];
+        for k in 0..3 {
+            assert!((right.pos[k] - want_pos[k]).abs() < 1e-12 && (right.quat[k] - want_quat[k]).abs() < 1e-12);
+        }
+        let states = photoreal::States::load(&dir.join("states_real.json")).unwrap();
+        let q: [f64; 6] = std::array::from_fn(|j| states.source[0].state[j]);
+        let base = pose([0.0, 0.0, p.cell.base_z], [1.0, 0.0, 0.0, 0.0]);
+        let mut worst: f64 = 0.0;
+        for (name, bp) in ultisim::arm::ARM_BODIES.iter().zip(ultisim::arm::arm_body_poses(&q)) {
+            let Some(id) = p.body_id(name) else { continue };
+            let Some(slot) = states.bodies.iter().position(|&b| b == id) else { continue };
+            let m = mul(&base, &arm_m4(&bp));
+            for k in 0..3 {
+                worst = worst.max((m[k][3] - states.frames[0][slot * 7 + k]).abs());
+            }
+        }
+        assert!(worst < 2e-5, "ultisim arm vs photoreal replay: {worst} m");
+        // ultisim states in photoreal's format: same body list, poses read back exactly.
+        let frame: Vec<f64> = (0..29 * 7).map(|i| i as f64 * 1e-3).collect();
+        let names: Vec<String> = (0..29).map(|b| p.bodies.get(&b.to_string()).cloned().unwrap_or_default()).collect();
+        let json = photoreal::states_json(&p, &names, &[frame.as_slice()], &[serde_json::json!({"simulator": "ultisim"})]);
+        let back: photoreal::States = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.bodies, states.bodies);
+        assert_eq!(back.frames[0][7..14], frame[4 * 7..5 * 7]);
     }
 }

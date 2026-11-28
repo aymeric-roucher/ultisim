@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use ultisim_render::{decimate, write_png, Images, Lighting, Mode, RenderConfig, Renderer, Scene};
+use ultisim_render::{decimate, write_png, Images, Lighting, Mode, RenderConfig, Renderer, Scene, Solo};
 
 fn parse_mode(s: &str) -> Mode {
     match s {
@@ -24,7 +24,8 @@ fn parse_mode(s: &str) -> Mode {
 }
 
 /// Default lighting: MuJoCo's lights with 2048 px shadow maps (`ULTISIM_LIGHTING=legacy|mujoco`,
-/// `ULTISIM_SHADOW=<px>` with 0 = off override it, for ablations).
+/// `ULTISIM_SHADOW=<px>` with 0 = off override it, for ablations; `ULTISIM_LIGHT_SOLO=ambient|<i>` renders one
+/// light term for fitting).
 fn cfg(width: u32, height: u32, mode: Mode, depth: bool, readback: bool) -> RenderConfig {
     let lighting = match std::env::var("ULTISIM_LIGHTING").as_deref() {
         Ok("legacy") => Lighting::Legacy,
@@ -35,7 +36,13 @@ fn cfg(width: u32, height: u32, mode: Mode, depth: bool, readback: bool) -> Rend
         Ok(v) => v.parse().expect("ULTISIM_SHADOW must be an integer"),
         Err(_) => 2048,
     };
-    RenderConfig { width, height, mode, depth, readback, max_atlas: 4096, indexed: true, lighting, shadow_size }
+    let solo = match std::env::var("ULTISIM_LIGHT_SOLO").as_deref() {
+        Err(std::env::VarError::NotPresent) => Solo::All,
+        Ok("ambient") => Solo::Ambient,
+        Ok(i) => Solo::Light(i.parse().expect("ULTISIM_LIGHT_SOLO must be ambient or a light index")),
+        Err(e) => panic!("ULTISIM_LIGHT_SOLO: {e}"),
+    };
+    RenderConfig { width, height, mode, depth, readback, max_atlas: 4096, indexed: true, lighting, shadow_size, solo }
 }
 
 /// The scene, decimated by vertex clustering when `cell_m > 0`.
@@ -75,15 +82,19 @@ fn main() {
             let cell: f32 = args.get(8).map(|s| s.parse().unwrap()).unwrap_or(0.0);
             std::fs::create_dir_all(out).unwrap();
             let scene = load_scene(scene_dir, cell);
-            let r = Renderer::new(&scene, cfg(w, h, m, true, true)).unwrap();
+            // ULTISIM_SUPERSAMPLE=k renders k x k samples per pixel and box-filters them (anti-aliasing).
+            let k: u32 = std::env::var("ULTISIM_SUPERSAMPLE").map(|v| v.parse().expect("ULTISIM_SUPERSAMPLE")).unwrap_or(1);
+            let r = Renderer::new(&scene, cfg(w * k, h * k, m, true, true)).unwrap();
             let posed: Vec<Vec<f64>> = frames.iter().map(|&f| scene.ultisim_frame(f)).collect();
             let img = r.render(&scene, &posed.iter().map(Vec::as_slice).collect::<Vec<_>>());
+            let rgb = if k > 1 { downsample(&img, k as usize) } else { img.rgb.clone() };
+            let (wu, hu) = (w as usize, h as usize);
             for (e, f) in frames.iter().enumerate() {
                 for (c, name) in scene.cam_names.iter().enumerate() {
                     let t = e * scene.cam_names.len() + c;
-                    write_png(&out.join(format!("us_{f}_{name}.png")), w as usize, h as usize, img.rgb_tile(t)).unwrap();
-                    let bytes: &[u8] = bytemuck::cast_slice(img.depth_tile(t));
-                    std::fs::write(out.join(format!("us_{f}_{name}.depth.f32")), bytes).unwrap();
+                    write_png(&out.join(format!("us_{f}_{name}.png")), wu, hu, &rgb[t * wu * hu * 3..(t + 1) * wu * hu * 3]).unwrap();
+                    let depth: Vec<f32> = (0..wu * hu).map(|i| img.depth_tile(t)[(i / wu) * k as usize * img.width + (i % wu) * k as usize]).collect();
+                    std::fs::write(out.join(format!("us_{f}_{name}.depth.f32")), bytemuck::cast_slice::<f32, u8>(&depth)).unwrap();
                 }
             }
             println!("{} tiles {w}x{h} -> {}", img.n_tiles, out.display());
@@ -323,6 +334,9 @@ fn run_loop(scene_dir: &Path, n: usize, w: u32, h: u32, steps: usize, physics: &
     r.render(&scene, &warm);
     let (mut phys_s, mut pose_s, mut render_s) = (0.0, 0.0, 0.0);
     let mut lit = 0usize;
+    // ULTISIM_STATES_OUT=<path>: environment 0's episode in photoreal's states*.json format (its viewer plays it).
+    let states_out = std::env::var("ULTISIM_STATES_OUT").ok();
+    let mut env0: Vec<Vec<f64>> = Vec::new();
     let t_all = Instant::now();
     for k in 1..=steps {
         let t0 = Instant::now();
@@ -350,12 +364,24 @@ fn run_loop(scene_dir: &Path, n: usize, w: u32, h: u32, steps: usize, physics: &
         let img = r.render(&scene, &frames.iter().map(Vec::as_slice).collect::<Vec<_>>());
         let t3 = Instant::now();
         lit += img.rgb.iter().filter(|&&v| v > 0).count().min(1);
+        if states_out.is_some() {
+            env0.push(frames[0].clone());
+        }
         phys_s += (t1 - t0).as_secs_f64();
         pose_s += (t2 - t1).as_secs_f64();
         render_s += (t3 - t2).as_secs_f64();
     }
     let wall = t_all.elapsed().as_secs_f64();
     assert_eq!(lit, steps, "a batch rendered black");
+    if let Some(path) = states_out {
+        use ultisim_render::{photoreal, PHOTOREAL_SCENE_DIR};
+        let p = photoreal::SceneExport::load(Path::new(PHOTOREAL_SCENE_DIR)).unwrap();
+        let src: Vec<serde_json::Value> = (1..=steps)
+            .map(|k| serde_json::json!({"simulator": "ultisim", "physics": physics, "env": 0, "t_s": k as f64 * CONTROL_DT}))
+            .collect();
+        let json = photoreal::states_json(&p, &scene.desc.body_names, &env0.iter().map(Vec::as_slice).collect::<Vec<_>>(), &src);
+        std::fs::write(&path, json).unwrap();
+    }
     let world_steps: usize = batch.states.iter().map(|s| s.stats.steps).sum();
     let newton: usize = batch.states.iter().map(|s| s.stats.newton_iters).sum();
     let images = n * steps * scene.cam_names.len();

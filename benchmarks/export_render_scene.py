@@ -241,7 +241,55 @@ def real_frames(env, dataset: Path, picks: list[tuple[int, int]], out: Path) -> 
     return frames, info
 
 
-def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, int]]) -> None:
+def table_from_photoreal(photoreal_scene: Path, base_rgb: np.ndarray, cell_m: float = 0.005) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The real tabletop as a grid of quads on z = 0.3 mm, coloured from photoreal's back-projected real views
+    (table_left.png / table_right.png, mean where both saw a point) with its tape decal (table_decal.png) on top.
+    Pixel (row r, column c) of those images is world x = x0 + (c + 0.5) * 2 mm, y = y1 - (r + 0.5) * 2 mm
+    (project_table.py writes rows north up), bounds from table_decal.json. The colours are camera display values,
+    so they are sRGB-decoded and scaled to the luminance of the organisers' table colour `base_rgb`: they carry
+    the pattern (wood, tape, marks), the lighting and camera response stay the renderer's. Points no camera saw
+    get no quad (the organisers' table shows there), nor do cyan fixture pixels projected onto the plane."""
+    from PIL import Image
+
+    x0, y0, x1, y1 = json.loads((photoreal_scene / "table_decal.json").read_text())["bounds_xy"]
+    rgba = [np.asarray(Image.open(photoreal_scene / f"table_{n}.png"), np.float64) for n in ("left", "right", "decal")]
+    seen = [im[..., 3] > 0 for im in rgba[:2]]
+    n_seen = (seen[0].astype(float) + seen[1])[..., None]
+    col = (rgba[0][..., :3] * seen[0][..., None] + rgba[1][..., :3] * seen[1][..., None]) / np.maximum(n_seen, 1)
+    dec = rgba[2][..., 3:4] / 255.0
+    col = col * (1 - dec) + rgba[2][..., :3] * dec
+    # The fixture (cyan, standing on the table) projects onto the table plane in the median views: not table.
+    # The wood is red >= blue everywhere; bluer texels are fixture (or sky reflections), dropped.
+    cyan = col[..., 2] > col[..., 0] + 8
+    ok = ((n_seen[..., 0] > 0) & ~cyan) | (dec[..., 0] > 0)
+    v = col / 255.0
+    lin = np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+    lum = lambda c: c @ np.array([0.2126, 0.7152, 0.0722])
+    lin *= lum(base_rgb) / np.median(lum(lin[ok]))
+    h, w = ok.shape
+    step = max(1, int(round(cell_m / 0.002)))
+    rows, cols = np.arange(0, h - step, step), np.arange(0, w - step, step)
+    pos, nrm, rgb = [], [], []
+    for r in rows:
+        for c in cols:
+            if not ok[r:r + step + 1, c:c + step + 1].all():
+                continue
+            corners = [(r, c), (r, c + step), (r + step, c + step), (r + step, c)]
+            P = [[x0 + (cc + 0.5) * 0.002, y1 - (rr + 0.5) * 0.002, 0.0003] for rr, cc in corners]
+            for k in (0, 2, 1, 0, 3, 2):  # counter-clockwise seen from +z
+                pos.append(P[k]); nrm.append([0.0, 0.0, 1.0]); rgb.append(lin[corners[k]])
+    return np.array(pos), np.array(nrm), np.array(rgb)
+
+
+def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, int]],
+           photoreal_scene: Path | None = None, real_fit: Path | None = None) -> None:
+    """real_fit: benchmarks/real_fit.json (appearance fitted on real frames): calibrated side cameras, fitted light
+    intensities and camera response, and the real tabletop when its `table` lever is on."""
+    fit = json.loads(real_fit.read_text()) if real_fit is not None else None
+    if fit is not None and fit["levers"]["table"]:
+        assert photoreal_scene is not None, "real_fit wants the real tabletop: pass --photoreal-table"
+    elif fit is not None:
+        photoreal_scene = None
     out.mkdir(parents=True, exist_ok=True)
     env = make_env()
     m, d = env.model, env.data
@@ -258,6 +306,14 @@ def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, in
                       "specular": float(m.mat_specular[mat]) if mat >= 0 else 0.5,
                       "shininess": float(m.mat_shininess[mat]) if mat >= 0 else 0.5})
         tri_offset += n_tri
+    if photoreal_scene is not None:
+        table = next(g for g in visible_geoms(m) if m.geom(g).name == "table")
+        pos, nrm, col = table_from_photoreal(photoreal_scene, vertex_colors(m, table, None)[0])
+        blob.append(np.hstack([pos, nrm, col]).astype("<f4"))
+        geoms.append({"name": "table_top_real", "body": 0, "pos": [0.0, 0.0, 0.0], "quat": [1.0, 0.0, 0.0, 0.0],
+                      "rgba": [1.0, 1.0, 1.0, 1.0], "tri_offset": tri_offset, "n_tri": len(pos) // 3,
+                      "specular": float(m.mat_specular[m.geom_matid[table]]), "shininess": float(m.mat_shininess[m.geom_matid[table]])})
+        tri_offset += len(pos) // 3
     (out / "tris.bin").write_bytes(np.concatenate(blob).tobytes())
     cams = {}
     for name in CAMERAS:
@@ -292,12 +348,18 @@ def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, in
                 "center": m.stat.center.tolist(), "extent": float(m.stat.extent),
                 "shadowclip": float(m.vis.map.shadowclip), "shadowsize": int(m.vis.quality.shadowsize)}
     scene = {
-        "task": PUBLIC_IDS[0], "lighting": lighting, "seed": 0, "room": ROOM, "n_bodies": int(m.nbody), "geoms": geoms, "cameras": cams,
+        "task": PUBLIC_IDS[0], "lighting": lighting, "real_fit": str(real_fit) if real_fit else None, "seed": 0, "room": ROOM, "n_bodies": int(m.nbody), "geoms": geoms, "cameras": cams,
         "body_names": [m.body(b).name for b in range(m.nbody)],
         "body_parent": [int(m.body_parentid[b]) for b in range(m.nbody)], "arm": arm,
         "znear": float(m.vis.map.znear * m.stat.extent), "zfar": float(m.vis.map.zfar * m.stat.extent),
         "frames": frames, "qpos": QPOS, "frame_source": source,
     }
+    if fit is not None:
+        from real_fidelity import apply_fit, calibrate_cameras
+        if fit["levers"]["cameras"] == "calibrated":
+            calibrate_cameras(scene)
+        apply_fit(scene, fit["light_weights"] if fit["levers"]["fit_lights"] else [1.0] * len(fit["light_weights"]),
+                  fit["camera_response"] if fit["levers"]["response"] else None)
     (out / "scene.json").write_text(json.dumps(scene))
     print(f"{len(geoms)} geoms, {tri_offset} triangles, {len(frames)} frames -> {out}")
 
@@ -308,5 +370,11 @@ if __name__ == "__main__":
     ap.add_argument("--demo", type=int, default=64)
     ap.add_argument("--real", type=Path, default=None)
     ap.add_argument("--picks", default="0:40,0:120,10:60,30:100")
+    ap.add_argument("--photoreal-table", type=Path, default=None,
+                    help="photoreal web/assets/scene: add the real tabletop texture (read only)")
+    ap.add_argument("--real-fit", type=Path, default=Path(__file__).resolve().parent / "real_fit.json",
+                    help="appearance fitted on real frames (default benchmarks/real_fit.json)")
+    ap.add_argument("--no-real-fit", action="store_true", help="MuJoCo's cameras, lights and linear output")
     a = ap.parse_args()
-    export(a.out, a.demo, a.real, [tuple(int(x) for x in p.split(":")) for p in a.picks.split(",")])
+    export(a.out, a.demo, a.real, [tuple(int(x) for x in p.split(":")) for p in a.picks.split(",")], a.photoreal_table,
+           None if a.no_real_fit else a.real_fit)
