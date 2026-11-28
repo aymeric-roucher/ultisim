@@ -21,6 +21,7 @@ import importlib
 import json
 import math
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -118,6 +119,15 @@ def matched_speed(case: Case, out: dict) -> dict:
             "mujoco_fastest_matching": best, "n_mujoco_settings_tried": len(tried)}
 
 
+def run_named_case(name: str, split: Split, ultisim_options: dict) -> dict:
+    case = next(c for c in load_cases() if c.name == name)
+    print(f"[ultibench] {name} ...", flush=True)
+    t0 = time.perf_counter()
+    out = run_case(case, split, ultisim_options)
+    print(f"[ultibench] {name} done in {time.perf_counter() - t0:.0f} s", flush=True)
+    return out
+
+
 def fmt(v: object) -> str:
     if isinstance(v, float):
         if not math.isfinite(v):
@@ -162,6 +172,7 @@ def main() -> None:
     ap.add_argument("--cases", default="", help="comma-separated case names (default: all)")
     ap.add_argument("--ultisim-options", default="{}", help="JSON dict forwarded to every ultisim runner")
     ap.add_argument("--out", default=str(RESULTS_JSON))
+    ap.add_argument("--jobs", type=int, default=6, help="cases run in parallel processes")
     ap.add_argument("--make-splits", action="store_true", help="create missing fixed splits, then exit")
     args = ap.parse_args()
     if args.make_splits:
@@ -177,10 +188,10 @@ def main() -> None:
         cases = [c for c in cases if c.name in wanted]
     splits = load_splits()
 
-    results: dict[str, dict] = {}
-    for case in cases:
-        print(f"[ultibench] {case.name} ...", flush=True)
-        results[case.name] = run_case(case, splits[case.name], ultisim_options)
+    # Cases are independent: run them in parallel processes (each one is single-threaded).
+    with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+        futures = {c.name: pool.submit(run_named_case, c.name, splits[c.name], ultisim_options) for c in cases}
+        results = {name: f.result() for name, f in futures.items()}
     report = {"seed": SEED, "ultisim_options": ultisim_options, "cases": results}
     out = Path(args.out)
     out.write_text(json.dumps(report, indent=2) + "\n")
