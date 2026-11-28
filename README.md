@@ -38,6 +38,7 @@ cargo test --release -- --nocapture
 cargo build --release --bin ultisim_bench
 env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --make-pack   # pack from data/ (once)
 env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --self-test   # ultisim options interface
+env -u PYTHONPATH .venv/bin/python -m pytest benchmarks/test_benchmarks.py -q   # Python benchmark tests, under a minute
 env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --ultisim vanilla --subset 2   # local smoke
 env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --ultisim vanilla              # local full (no Isaac)
 modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla   # CPU container + one A10G for Isaac
