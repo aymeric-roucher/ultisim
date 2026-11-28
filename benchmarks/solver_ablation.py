@@ -16,13 +16,12 @@ ground truth:
   * FEM pad pinch (no ground truth): grip force and slip deviation from the reference.
 
 Usage:
-  env -u PYTHONPATH .venv/bin/python benchmarks/solver_ablation.py --ultibench PATH_TO_ultibench.py
+  env -u PYTHONPATH .venv/bin/python benchmarks/solver_ablation.py
 Writes benchmarks/results_solver_ablation.json.
 """
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import math
 import subprocess
@@ -32,6 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
+
+from ultibench_v3 import load_mit_push_unsubsampled, se2_similarity_pct
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "release" / "ultisim_bench"
@@ -68,14 +69,6 @@ def hardware(cores_used: int) -> dict:
     return {"machine": machine, "cpu_count": os.cpu_count(), "cores_used": cores_used, "load_avg_1_5_15": list(os.getloadavg())}
 
 
-def load_ultibench(path: Path):
-    spec = importlib.util.spec_from_file_location("ultibench", path)
-    mod = importlib.util.module_from_spec(spec)
-    sys.path.insert(0, str(ROOT / "benchmarks"))
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def run_world(scene: str, opts: list[str], stdin: str | None = None) -> str:
     return subprocess.check_output([str(BIN), "world", scene, *opts], input=stdin, text=True)
 
@@ -98,7 +91,7 @@ def push_lines(trials: list[dict], mu_t: float, mu_p: float) -> list[str]:
     return lines
 
 
-def run_push(ub, trials: list[dict], mu: tuple[float, float], opts: list[str]) -> list[dict]:
+def run_push(trials: list[dict], mu: tuple[float, float], opts: list[str]) -> list[dict]:
     lines = push_lines(trials, *mu)
     chunks = [lines[i::N_PROC] for i in range(N_PROC)]
     with ThreadPoolExecutor(N_PROC) as ex:
@@ -110,17 +103,17 @@ def run_push(ub, trials: list[dict], mu: tuple[float, float], opts: list[str]) -
     res = []
     for tr, ln in zip(trials, rows):
         fx, fy, fth, gap, _sps, wall_ms, newton, steps = [float(x) for x in ln.split()]
-        sim, pos_mm, yaw_deg = ub.se2_similarity_pct(tr["obj_init"], tr["obj_final"], (fx, fy), fth)
+        sim, pos_mm, yaw_deg = se2_similarity_pct(tr["obj_init"], tr["obj_final"], (fx, fy), fth)
         res.append({"x": fx, "y": fy, "th": fth, "sim": sim, "pos_mm": pos_mm, "yaw_deg": yaw_deg,
                     "min_gap_m": gap, "wall_ms": wall_ms, "newton": newton, "steps": steps})
     return res
 
 
-def fit_push_mu(ub, train: list[dict]) -> tuple[tuple[float, float], list[dict]]:
+def fit_push_mu(train: list[dict]) -> tuple[tuple[float, float], list[dict]]:
     grid = []
     for mu_t in (0.20, 0.30, 0.45):
         for mu_p in (0.08, 0.15, 0.25, 0.40):
-            r = run_push(ub, train, (mu_t, mu_p), ["base=fast"])
+            r = run_push(train, (mu_t, mu_p), ["base=fast"])
             grid.append({"mu_table": mu_t, "mu_pusher": mu_p, "train_similarity_pct": float(np.mean([p["sim"] for p in r]))})
             print(f"  fit mu_t={mu_t} mu_p={mu_p}: train sim {grid[-1]['train_similarity_pct']:.2f}", flush=True)
     best = max(grid, key=lambda g: g["train_similarity_pct"])
@@ -135,23 +128,21 @@ def run_lean(opts: list[str]) -> list[dict]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ultibench", type=Path, required=True, help="path to UltiBench (benchmarks/ultibench.py on main)")
     ap.add_argument("--max-test", type=int, default=0, help="limit held-out pushes (0 = all)")
     args = ap.parse_args()
-    ub = load_ultibench(args.ultibench)
     hw_start = hardware(N_PROC)
-    train, test = ub.load_mit_push_unsubsampled()
+    train, test = load_mit_push_unsubsampled()
     if args.max_test:
         test = test[: args.max_test]
     print(f"MIT Push: {len(train)} train, {len(test)} held-out test pushes", flush=True)
-    mu, grid = fit_push_mu(ub, train)
+    mu, grid = fit_push_mu(train)
     print(f"fitted mu (table, pusher) = {mu}", flush=True)
 
     results = []
     ref = None
     for name, opts in CONFIGS:
         t0 = time.time()
-        push = run_push(ub, test, mu, opts)
+        push = run_push(test, mu, opts)
         lean = run_lean(opts)
         drop = run_world_json("drop", opts)
         pinch = run_world_json("pinch:0.8:0.4", opts)
