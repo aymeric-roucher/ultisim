@@ -176,11 +176,13 @@ def run_mj_biaxial(specs: list[dict], e_by_mat: dict[str, float], prof: str) -> 
                 d.qpos[3 * i] = (sx - 1.0) * x0[i, 0]
                 d.qpos[3 * i + 1] = (sy - 1.0) * x0[i, 1]
                 d.qpos[3 * i + 2] = (sz - 1.0) * x0[i, 2]
-            # Relax free z-thickness under fixed x,y boundary clamps
+            # Relax free z-thickness under fixed x,y boundary clamps with stiffness-scaled step
+            step_z = min(1e-5, 0.08 * h / max(e_mod, 1e4))
             for _ in range(relax_steps):
                 mujoco.mj_forward(m, d)
                 for i in range(m.nflexvert):
-                    d.qpos[3 * i + 2] += 1e-5 * d.qfrc_passive[3 * i + 2]
+                    dz = max(-0.25 * h, min(0.25 * h, step_z * d.qfrc_passive[3 * i + 2]))
+                    d.qpos[3 * i + 2] += dz
             mujoco.mj_forward(m, d)
             fx_p[k] = sum(-float(d.qfrc_passive[3 * i]) for i in x_pos)
             fy_p[k] = sum(-float(d.qfrc_passive[3 * i + 1]) for i in y_pos)
