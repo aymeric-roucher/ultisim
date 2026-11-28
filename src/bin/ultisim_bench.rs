@@ -2,7 +2,9 @@ use std::io::{self, BufRead};
 use std::time::Instant;
 
 use ultisim::batch::{AbdBatch, AbdScene, BatchConfig, Layout, SceneKind};
-use ultisim::{PrecisionProfile, SimWorld};
+use ultisim::scene;
+use ultisim::world::SolverOptions;
+use ultisim::{Mat3, PrecisionProfile, SimWorld, Vec3};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -240,6 +242,116 @@ fn main() {
                     out.push(format!("{:.6} {:.6} {:.6} {:.4}", p[0], p[1], p[2], fz));
                 }
                 println!("{}", out.join(" "));
+            }
+        }
+        "world" => {
+            // ultisim_bench world <scene> [key=value solver options...]
+            // scenes: lean:<deg>, hole, hex, drop, pinch:<mu>:<squeeze_mm>, push (stdin like mit_push), push_grad,
+            // leaning_body (rigid part given by surface samples on a table against a wall)
+            let scene = args.get(2).expect("world needs a scene name").as_str();
+            let opts = SolverOptions::from_kv(&args[3..]);
+            match scene {
+                s if s.starts_with("lean:") => {
+                    let parts: Vec<f64> = s[5..].split(':').map(|v| v.parse().expect("lean:<deg>[:<seconds>]")).collect();
+                    let r = scene::world_leaning_bolt(parts[0], *parts.get(1).unwrap_or(&60.0), opts);
+                    println!(
+                        "{{\"initial_tilt_deg\": {:e}, \"drift_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"steps\": {}, \"newton_iters\": {}, \"wall_s\": {:e}}}",
+                        r.initial_tilt_deg, r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.steps, r.newton_iters, r.wall_s
+                    );
+                }
+                "hole" | "hex" => {
+                    let r = scene::world_hole_insertion(scene == "hex", opts);
+                    println!(
+                        "{{\"depth_mm\": {:e}, \"radial_err_mm\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"wall_s\": {:e}}}",
+                        r.depth_mm, r.radial_err_mm, r.rest_gap_max_m, r.min_gap_m, r.wall_s
+                    );
+                }
+                "drop" => {
+                    let r = scene::world_drop_episode(opts);
+                    let pts: Vec<String> = r.samples.iter().map(|p| format!("[{:e},{:e},{:e}]", p[0], p[1], p[2])).collect();
+                    println!(
+                        "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"samples\": [{}]}}",
+                        r.wall_s, r.steps, r.coarse_steps, pts.join(",")
+                    );
+                }
+                s if s.starts_with("pinch") => {
+                    let parts: Vec<f64> = s.split(':').skip(1).map(|v| v.parse().expect("pinch:<mu>:<squeeze_mm>")).collect();
+                    let r = scene::world_pinch(parts[0], parts[1] * 1e-3, opts);
+                    println!(
+                        "{{\"normal_force_n\": {:e}, \"bolt_slip_mm\": {:e}, \"bolt_tilt_deg\": {:e}, \"max_pad_compression_mm\": {:e}, \"min_gap_m\": {:e}, \"min_tet_volume\": {:e}, \"wall_s\": {:e}}}",
+                        r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume, r.wall_s
+                    );
+                }
+                "push" => {
+                    // Same stdin protocol and output columns as `mit_push`, plus newton iterations and steps.
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let line = line.unwrap();
+                        let nums: Vec<f64> = line.split_whitespace().map(|s| s.parse::<f64>().unwrap()).collect();
+                        if nums.len() < 9 {
+                            continue;
+                        }
+                        let n = nums[6] as usize;
+                        let tips: Vec<[f64; 2]> = (0..n).map(|k| [nums[7 + 2 * k], nums[8 + 2 * k]]).collect();
+                        let t0 = Instant::now();
+                        let (res, stats) = scene::world_planar_push(
+                            [nums[0], nums[1]], nums[2], &tips, nums[3], [0.045, 0.045], 0.837, 0.00475, nums[4], nums[5], opts,
+                        );
+                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                        println!(
+                            "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {}",
+                            res.final_xy[0], res.final_xy[1], res.final_theta, res.min_gap_m, res.steps_per_sec, wall_ms,
+                            stats.newton_iters, stats.steps
+                        );
+                    }
+                }
+                "push_grad" => {
+                    // stdin: x0 y0 th0 dt mu_t mu_p kappa gx gy gth d_norm n tips...; options as for push.
+                    // Prints: e de/dmu_t de/dmu_p x y th newton steps wall_ms (e = 1 - similarity).
+                    let mode = match std::env::var("LAG_MODE").as_deref() {
+                        Ok("frozen") => ultisim::world::LagMode::Frozen,
+                        Ok("differentiated") | Err(_) => ultisim::world::LagMode::Differentiated,
+                        Ok(other) => panic!("unknown LAG_MODE {other:?}"),
+                    };
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let line = line.unwrap();
+                        let nums: Vec<f64> = line.split_whitespace().map(|s| s.parse::<f64>().unwrap()).collect();
+                        if nums.len() < 14 {
+                            continue;
+                        }
+                        let n = nums[11] as usize;
+                        let tips: Vec<[f64; 2]> = (0..n).map(|k| [nums[12 + 2 * k], nums[13 + 2 * k]]).collect();
+                        let t0 = Instant::now();
+                        let (e, g, f, stats) = scene::world_push_grad(
+                            [nums[0], nums[1]], nums[2], &tips, nums[3], nums[4], nums[5], nums[6], [nums[7], nums[8], nums[9]], nums[10], opts, mode,
+                        );
+                        println!(
+                            "{:.10e} {:.10e} {:.10e} {:.8} {:.8} {:.8} {} {} {:.2}",
+                            e, g[0], g[1], f[0], f[1], f[2], stats.newton_iters, stats.steps, t0.elapsed().as_secs_f64() * 1e3
+                        );
+                    }
+                }
+                "leaning_body" => {
+                    // Stdin line (table z = 0, wall x = 0; body frame at the centre of mass, j = second moments):
+                    // px py pz r00..r22 mass jx jy jz mu_s mu_k dt duration_s settle_steps N x0 y0 z0 ...
+                    // The World adapts its own steps; dt only sets the settle time.
+                    // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12)
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let v: Vec<f64> = line.unwrap().split_whitespace().map(|s| s.parse::<f64>().unwrap()).collect();
+                        let rot = Mat3([[v[3], v[4], v[5]], [v[6], v[7], v[8]], [v[9], v[10], v[11]]]);
+                        let n = v[21] as usize;
+                        let pts: Vec<Vec3> = (0..n).map(|k| Vec3::new(v[22 + 3 * k], v[23 + 3 * k], v[24 + 3 * k])).collect();
+                        let settle_s = v[20] * v[18];
+                        let t0 = Instant::now();
+                        let r = scene::world_leaning_body(Vec3::new(v[0], v[1], v[2]), rot, v[12], [v[13], v[14], v[15]], v[16], v[17], settle_s, v[19], pts, opts);
+                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                        let fmt = |q: &[f64; 12]| q.iter().map(|x| format!("{x:.10e}")).collect::<Vec<_>>().join(" ");
+                        println!("{wall_ms:.4} {:.8e} {} {}", r.2, fmt(&r.0), fmt(&r.1));
+                    }
+                }
+                other => panic!("unknown world scene {other:?}"),
             }
         }
         "throughput_batch" => throughput_batch(),
