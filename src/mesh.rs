@@ -1113,6 +1113,7 @@ mod tests {
                 max_straight / mm, max_lead / mm, mean_lead / n_lead as f64 / mm
             );
             assert!(max_straight < 0.01 * mm, "{name}: mesh and analytic differ by {} mm in the straight section", max_straight / mm);
+            assert!(max_lead < 0.01 * mm, "{name}: mesh and analytic differ by {} mm in the lead-in zone", max_lead / mm);
         }
     }
 
