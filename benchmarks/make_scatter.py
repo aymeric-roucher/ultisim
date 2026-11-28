@@ -5,7 +5,7 @@ Measures per-trial wall duration (ms) vs physical accuracy error for:
   - MuJoCo 4.0.1 (live local runs)
   - Isaac Sim / PhysX 5 (explicitly marked pending NVIDIA GPU run via benchmarks/compare_vs_isaac.py)
 
-Saves crisp vector SVG + PNG under assets/ and raw per-trial points under benchmarks/scatter_points.json.
+Saves SVG + PNG under assets/ (theme: chart_theme.py) and raw per-trial points under benchmarks/scatter_points.json.
 """
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ import subprocess
 import time
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
+
+from chart_theme import ANNOT_SIZE, INK, LABEL_SIZE, MUJOCO, MUTED, ULTISIM, add_title, clean_axis, save, style_axes
 
 from compare_vs_mujoco import (
     BIN,
@@ -30,8 +30,6 @@ from compare_vs_mujoco import (
     wrap_angle,
 )
 
-ASSETS = ROOT / "assets"
-ASSETS.mkdir(exist_ok=True)
 
 
 def collect_mit_push_points(test_trials: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -165,150 +163,52 @@ def plot_scatter(
     pinch_ul: list[dict],
     pinch_mj: list[dict],
 ) -> None:
-    plt.rcParams.update(
-        {
-            "font.family": "sans-serif",
-            "font.sans-serif": ["DejaVu Sans", "Helvetica", "Arial"],
-            "axes.edgecolor": "#d1d5db",
-            "axes.linewidth": 0.9,
-            "grid.color": "#e5e7eb",
-            "grid.linestyle": "-",
-            "grid.linewidth": 0.7,
-        }
-    )
+    fig, axes = plt.subplots(1, 3, figsize=(17, 6.6), gridspec_kw={"wspace": 0.32})
 
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 5.2), dpi=180)
-    fig.patch.set_facecolor("#ffffff")
+    def panel(ax: plt.Axes, ul: list[dict], mj: list[dict], key: str, title: str, ylabel: str, mean: bool) -> None:
+        style_axes(ax)
+        for pts, color, marker, z in ((mj, MUJOCO, "s", 3), (ul, ULTISIM, "o", 4)):
+            ax.scatter([p["wall_ms"] for p in pts], [p[key] for p in pts], c=color, marker=marker,
+                       alpha=0.6 if mean else 0.9, s=46, edgecolors="white", linewidths=0.6, zorder=z, clip_on=False)
+            if mean:
+                ax.scatter([np.mean([p["wall_ms"] for p in pts])], [np.mean([p[key] for p in pts])], c=color,
+                           marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=6, clip_on=False)
+        clean_axis(ax, "x", [p["wall_ms"] for p in ul + mj], scale="log", unit=" ms")
+        clean_axis(ax, "y", [0.0] + [p[key] for p in ul + mj], max_intervals=6)
+        ax.set_title(title, fontsize=LABEL_SIZE + 0.5, color=INK, loc="left", pad=12)
+        ax.set_xlabel("Wall time per episode (log scale)")
+        ax.set_ylabel(ylabel)
 
-    c_ul = "#2563eb"  # Ultisim blue
-    c_mj = "#dc2626"  # MuJoCo red
-    c_is = "#16a34a"  # Isaac Sim green (placeholder legend only)
+    panel(axes[0], mit_ul, mit_mj, "pos_err_mm", f"Real MIT push ({len(mit_ul)} unseen trials)",
+          "Final position error vs real (mm)", True)
+    panel(axes[1], lean_ul, lean_mj, "drift_deg", f"Leaning M24 bolt, 60 s idle ({len(lean_ul)} tilts)",
+          "Friction angle drift (deg; real is 0)", False)
+    panel(axes[2], pinch_ul, pinch_mj, "tilt_deg", f"2F-140 edge pinch ({len(pinch_ul)} forces, 10 to 50 N)",
+          "Pad tilt error (deg; real is below 0.5)", False)
 
-    # Panel 1: Real MIT Push (40 held-out real pushes)
-    ax = axes[0]
-    ax.set_xscale("log")
-    ax.grid(True, which="major", zorder=0)
-    ax.scatter(
-        [p["wall_ms"] for p in mit_mj],
-        [p["pos_err_mm"] for p in mit_mj],
-        c=c_mj, alpha=0.55, s=34, edgecolors="white", linewidths=0.4, label="MuJoCo 4.0.1 (trials)", zorder=3
+    top = add_title(
+        fig,
+        "Ultisim has lower error than MuJoCo 4.0.1 in all three regimes; it is faster on push and bolt, "
+        "slower on pinch",
+        "Lower is better on every axis. Each point is one episode; diamonds are means. Both measured on Apple M4.",
+        x=0.015,
     )
-    ax.scatter(
-        [p["wall_ms"] for p in mit_ul],
-        [p["pos_err_mm"] for p in mit_ul],
-        c=c_ul, alpha=0.65, s=34, edgecolors="white", linewidths=0.4, label="Ultisim Rust (trials)", zorder=4
+    fig.legend(
+        handles=[
+            plt.Line2D([0], [0], marker="o", ls="", markerfacecolor=ULTISIM, markeredgecolor="white", markersize=11,
+                       label="Ultisim (Rust)"),
+            plt.Line2D([0], [0], marker="s", ls="", markerfacecolor=MUJOCO, markeredgecolor="white", markersize=10,
+                       label="MuJoCo 4.0.1"),
+            plt.Line2D([0], [0], marker="D", ls="", markerfacecolor="white", markeredgecolor=INK, markersize=10,
+                       label="Mean"),
+        ],
+        loc="upper left", bbox_to_anchor=(0.015, top), ncol=3, frameon=False, fontsize=ANNOT_SIZE,
+        borderaxespad=0, handletextpad=0.3, columnspacing=1.6,
     )
-    # Means
-    ax.scatter(
-        [np.mean([p["wall_ms"] for p in mit_mj])],
-        [np.mean([p["pos_err_mm"] for p in mit_mj])],
-        c=c_mj, marker="D", s=110, edgecolors="#111827", linewidths=1.1, zorder=5
-    )
-    ax.scatter(
-        [np.mean([p["wall_ms"] for p in mit_ul])],
-        [np.mean([p["pos_err_mm"] for p in mit_ul])],
-        c=c_ul, marker="D", s=110, edgecolors="#111827", linewidths=1.1, zorder=6
-    )
-    ax.set_title("1. Real MIT Push (40 unseen real trials)", fontsize=11.5, fontweight="bold", pad=10, color="#111827")
-    ax.set_xlabel("Episode wall duration (ms, log scale)", fontsize=10, color="#374151")
-    ax.set_ylabel("Final position error vs real robot (mm)", fontsize=10, color="#374151")
-    ax.set_ylim(bottom=0.0)
-    ax.annotate(
-        "Better (faster & lower error)",
-        xy=(0.04, 0.05), xycoords="axes fraction",
-        fontsize=8.5, color="#065f46", fontweight="bold",
-        bbox=dict(boxstyle="round,pad=0.25", fc="#ecfdf5", ec="#a7f3d0", lw=0.8),
-    )
-
-    # Panel 2: Leaning M24x70 Bolt 60s Idle Creep
-    ax = axes[1]
-    ax.set_xscale("log")
-    ax.grid(True, which="major", zorder=0)
-    ax.scatter(
-        [p["wall_ms"] for p in lean_mj],
-        [p["drift_deg"] for p in lean_mj],
-        c=c_mj, alpha=0.85, s=55, edgecolors="#111827", linewidths=0.6, zorder=3
-    )
-    ax.scatter(
-        [p["wall_ms"] for p in lean_ul],
-        [p["drift_deg"] for p in lean_ul],
-        c=c_ul, alpha=0.90, s=55, edgecolors="#111827", linewidths=0.6, zorder=4
-    )
-    for p in lean_mj:
-        if p["lean_deg"] in (3.0, 8.0, 20.0):
-            dx = -42 if p["lean_deg"] == 8.0 else 6
-            dy = 8 if p["lean_deg"] == 8.0 else 3
-            ax.annotate(f"+{int(p['lean_deg'])} deg", (p["wall_ms"], p["drift_deg"]),
-                        xytext=(dx, dy), textcoords="offset points", fontsize=8, color="#991b1b")
-    for p in lean_ul:
-        if p["lean_deg"] in (8.0, 20.0):
-            ax.annotate(f"+{int(p['lean_deg'])} deg", (p["wall_ms"], p["drift_deg"]),
-                        xytext=(6, 7 if p["lean_deg"] == 8.0 else 10), textcoords="offset points",
-                        fontsize=8, color="#1d4ed8")
-    ax.axhline(0.0, color="#6b7280", lw=0.9, ls="--", zorder=2)
-    ax.set_title("2. Leaning M24 Bolt (60 s idle, 6 tilts)", fontsize=11.5, fontweight="bold", pad=10, color="#111827")
-    ax.set_xlabel("60 s sim wall duration (ms, log scale)", fontsize=10, color="#374151")
-    ax.set_ylabel("Static friction angle drift (deg, real = 0)", fontsize=10, color="#374151")
-    ax.set_xlim(min(p["wall_ms"] for p in lean_ul) * 0.7, max(p["wall_ms"] for p in lean_mj) * 1.6)
-    ax.set_ylim(-0.6, max(p["drift_deg"] for p in lean_mj) * 1.15)
-
-    # Panel 3: Asymmetric Edge Pinch (10..50 N, Robotiq 2F-140)
-    ax = axes[2]
-    ax.set_xscale("log")
-    ax.grid(True, which="major", zorder=0)
-    ax.scatter(
-        [p["wall_ms"] for p in pinch_mj],
-        [p["tilt_deg"] for p in pinch_mj],
-        c=c_mj, alpha=0.85, s=55, edgecolors="#111827", linewidths=0.6, zorder=3
-    )
-    ax.scatter(
-        [p["wall_ms"] for p in pinch_ul],
-        [p["tilt_deg"] for p in pinch_ul],
-        c=c_ul, alpha=0.90, s=55, edgecolors="#111827", linewidths=0.6, zorder=4
-    )
-    for p in pinch_mj:
-        if p["force_n"] in (10.0, 50.0):
-            ax.annotate(f"{int(p['force_n'])} N (rigid)", (p["wall_ms"], p["tilt_deg"]),
-                        xytext=(6, 2), textcoords="offset points", fontsize=8, color="#991b1b")
-    for p in pinch_ul:
-        if p["force_n"] in (10.0, 50.0):
-            ax.annotate(f"{int(p['force_n'])} N\n(72-tet FEM {p['compression_mm']:.2f}mm)",
-                        (p["wall_ms"], p["tilt_deg"]),
-                        xytext=(-78 if p["force_n"] == 50.0 else -30, 18 if p["force_n"] == 50.0 else 44),
-                        textcoords="offset points", fontsize=7.5, color="#1d4ed8",
-                        arrowprops=dict(arrowstyle="-", color="#93c5fd", lw=0.7))
-    ax.axhline(0.0, color="#6b7280", lw=0.9, ls="--", zorder=2)
-    ax.set_title("3. 2F-140 Edge Pinch (10-50 N + 3D FEM pad)", fontsize=11.5, fontweight="bold", pad=10, color="#111827")
-    ax.set_xlabel("Episode wall duration (ms, log scale)", fontsize=10, color="#374151")
-    ax.set_ylabel("Parallel-pad tilt error (deg, real < 0.5)", fontsize=10, color="#374151")
-    ax.set_xlim(min(p["wall_ms"] for p in pinch_mj) * 0.7, max(p["wall_ms"] for p in pinch_ul) * 1.45)
-    ax.set_ylim(-0.15, max(p["tilt_deg"] for p in pinch_mj) * 1.25)
-
-    # Shared legend (including honest Isaac Sim pending slot)
-    handles = [
-        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=c_ul, markeredgecolor="#111827",
-                   markersize=8, label="Ultisim (Rust, measured on Apple M4; diamond = mean)"),
-        plt.Line2D([0], [0], marker="o", color="w", markerfacecolor=c_mj, markeredgecolor="#111827",
-                   markersize=8, label="MuJoCo 4.0.1 (measured on Apple M4; diamond = mean)"),
-        plt.Line2D([0], [0], marker="s", color="w", markerfacecolor="none", markeredgecolor=c_is,
-                   markeredgewidth=1.6, markersize=8,
-                   label="Isaac Sim / PhysX 5 (no NVIDIA GPU on macOS; run benchmarks/compare_vs_isaac.py on Linux GPU)"),
-    ]
-    fig.suptitle(
-        "Ultisim vs MuJoCo 4.0.1: Wall Duration vs Physical Error by Category (bottom-left is faster and more accurate)",
-        fontsize=13, fontweight="bold", y=0.98, color="#111827",
-    )
-    fig.legend(handles=handles, loc="lower center", ncol=1, frameon=True, facecolor="#f9fafb",
-               edgecolor="#e5e7eb", fontsize=9, bbox_to_anchor=(0.5, 0.01))
-    plt.tight_layout(rect=[0.0, 0.16, 1.0, 0.93])
-
-    svg_path = ASSETS / "scatter_duration_vs_perf.svg"
-    png_path = ASSETS / "scatter_duration_vs_perf.png"
-    fig.savefig(svg_path, format="svg")
-    fig.savefig(png_path, format="png", dpi=180)
-    plt.close(fig)
-    print(f"Saved: {svg_path}")
-    print(f"Saved: {png_path}")
+    fig.text(0.015, 0.015, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.",
+             fontsize=ANNOT_SIZE - 1.5, color=MUTED, ha="left", va="bottom")
+    fig.subplots_adjust(left=0.05, right=0.97, top=top - 0.15, bottom=0.16)
+    save(fig, "scatter_duration_vs_perf")
 
 
 def main() -> None:
