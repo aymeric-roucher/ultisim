@@ -11,7 +11,7 @@ pub struct AffineBody {
     pub q: [f64; 12],
     pub q_dot: [f64; 12],
     pub mass: f64,
-    pub inertia_diag: [f64; 3],
+    pub second_moments: [f64; 3],
     pub volume: f64,
     pub kappa_ortho: f64,
     pub sample_points: Vec<Vec3>,
@@ -29,7 +29,7 @@ impl AffineBody {
         pos: Vec3,
         rot: Mat3,
         mass: f64,
-        inertia_diag: [f64; 3],
+        second_moments: [f64; 3],
         volume: f64,
         kappa_ortho: f64,
         sample_points: Vec<Vec3>,
@@ -44,7 +44,7 @@ impl AffineBody {
             q,
             q_dot: [0.0; 12],
             mass,
-            inertia_diag,
+            second_moments,
             volume,
             kappa_ortho,
             sample_points,
@@ -75,14 +75,15 @@ impl AffineBody {
         Self::pos(q) + Self::mat_a(q).mul_vec(local)
     }
 
-    /// Block diagonal weights of the 12x12 ABD mass matrix M = diag(m I3, Ixx I3, Iyy I3, Izz I3).
+    /// Block diagonal weights of the 12x12 ABD mass matrix M = diag(m I3, Sx I3, Sy I3, Sz I3), with S the
+    /// second moments of mass along the body axes (NOT the moments of inertia: Ix = Sy + Sz).
     #[inline]
     pub fn mass_weights(&self) -> [f64; 4] {
         [
             self.mass,
-            self.inertia_diag[0],
-            self.inertia_diag[1],
-            self.inertia_diag[2],
+            self.second_moments[0],
+            self.second_moments[1],
+            self.second_moments[2],
         ]
     }
 
@@ -345,6 +346,15 @@ impl AffineBody {
     }
 }
 
+/// Second moments of mass along the principal axes from the principal moments of inertia
+/// (Ix = Sy + Sz and cyclic), the weights the affine body mass matrix needs.
+pub fn second_moments_from_inertia(inertia: [f64; 3]) -> [f64; 3] {
+    let [ix, iy, iz] = inertia;
+    let s = [0.5 * (iy + iz - ix), 0.5 * (ix + iz - iy), 0.5 * (ix + iy - iz)];
+    assert!(s.iter().all(|&v| v > 0.0), "inertia {inertia:?} violates the triangle inequality");
+    s
+}
+
 /// Orthogonal elasticity with coeff = kappa_ortho * volume: E_ortho(A) = 0.5 * coeff * ||A^T A - I||_F^2, its gradient
 /// and its 9x9 Hessian in A projected to PSD by `project` (vanilla `project_sym_psd`, World `project_sym_psd_rel`).
 pub fn ortho_energy_grad_hess(
@@ -383,4 +393,30 @@ pub fn ortho_energy_grad_hess(
         }
     }
     (energy, grad, h12)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A free body under a constant torque about a principal axis must spin up at torque / inertia.
+    #[test]
+    fn torque_spins_body_at_torque_over_inertia() {
+        let inertia = [4.0e-5, 4.0e-5, 6.0e-6];
+        for (axis, tau) in [(0usize, 1.0e-4), (2usize, 1.0e-5)] {
+            let mut body = AffineBody::new(Vec3::ZERO, Mat3::IDENTITY, 0.035, second_moments_from_inertia(inertia), 3.0e-5, 2.0e9, Vec::new());
+            body.ext_torque.0[axis] = tau;
+            let (dt, steps) = (1.0e-3, 20);
+            let ipc = IpcParams { d_hat: 1.0e-4, kappa: 1.0 };
+            let fr = FrictionParams { mu_static: 0.0, mu_kinetic: 0.0, v_stribeck: 0.01, eps_v: 1.0e-6 };
+            for _ in 0..steps {
+                body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 20);
+            }
+            // omega from A_dot = [omega]x A: with a small rotation about `axis`, the off-diagonal rate.
+            let (r, c) = [(2, 1), (0, 2), (1, 0)][axis];
+            let omega = body.q_dot[3 + c * 3 + r];
+            let expected = tau * dt * steps as f64 / inertia[axis];
+            assert!((omega - expected).abs() < 0.02 * expected, "axis {axis}: omega {omega} vs {expected}");
+        }
+    }
 }
