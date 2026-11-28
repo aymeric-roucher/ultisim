@@ -184,6 +184,40 @@ pub fn cholesky_solve(l: &[f64], b: &[f64], n: usize) -> Vec<f64> {
     x
 }
 
+/// Dense LU solve with partial pivoting of a general n x n system. Panics on a singular matrix.
+pub fn solve_dense_lu(a: &[f64], b: &[f64], n: usize) -> Vec<f64> {
+    let mut m = a.to_vec();
+    let mut x = b.to_vec();
+    let scale = m.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
+    for k in 0..n {
+        let piv = (k..n).max_by(|&i, &j| m[i * n + k].abs().partial_cmp(&m[j * n + k].abs()).expect("finite")).expect("rows");
+        assert!(m[piv * n + k].abs() > 1e-14 * scale, "solve_dense_lu: singular matrix at column {k}");
+        if piv != k {
+            for c in 0..n {
+                m.swap(k * n + c, piv * n + c);
+            }
+            x.swap(k, piv);
+        }
+        for i in k + 1..n {
+            let f = m[i * n + k] / m[k * n + k];
+            if f != 0.0 {
+                for c in k..n {
+                    m[i * n + c] -= f * m[k * n + c];
+                }
+                x[i] -= f * x[k];
+            }
+        }
+    }
+    for k in (0..n).rev() {
+        let mut s = x[k];
+        for c in k + 1..n {
+            s -= m[k * n + c] * x[c];
+        }
+        x[k] = s / m[k * n + k];
+    }
+    x
+}
+
 /// Symmetric block-sparse matrix of 3x3 blocks in compressed sparse row form.
 /// Assembled from (row block, col block, 3x3) triplets; duplicates are summed.
 #[derive(Clone, Debug, Default)]

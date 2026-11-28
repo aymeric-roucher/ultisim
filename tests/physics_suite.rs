@@ -245,3 +245,112 @@ fn test_world_leaning_bolt_rest_does_not_depend_on_newton_start() {
     let spread = finals.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - finals.iter().cloned().fold(f64::INFINITY, f64::min);
     assert!(spread < 0.05, "final tilt depends on the Newton start: {finals:?}");
 }
+
+// ----- Discrete adjoint through contact trajectories -----
+use ultisim::math::{Mat3 as M3, Vec3 as V3};
+use ultisim::scene::{drive_push, push_world, sliding_block_world};
+use ultisim::world::{LagMode, Param, ShapeSrc, World};
+
+/// Differentiable configuration: fixed 1 ms steps, fixed kappa, dense solve, tight Newton.
+fn diff_opts() -> SolverOptions {
+    SolverOptions::from_kv(&["base=reference", "friction_passes=1", "adaptive_kappa=0", "newton_tol_v=1e-8", "max_newton=200", "max_kin_rounds=1000"])
+}
+
+/// Final pose error of body 0: |p - p*|^2 + r^2 sum_k |a_k - a_k*|^2 with the height error
+/// weighted 1e6 so the micrometre contact gap (set by the barrier stiffness) counts; and dL/dx.
+fn pose_loss(w: &World, target: &[V3; 4], r: f64) -> (f64, Vec<V3>) {
+    let mut dl = vec![V3::ZERO; w.x.len()];
+    let mut l = 0.0;
+    for k in 0..4 {
+        let d = w.x[k] - target[k];
+        for c in 0..3 {
+            let wk = if k > 0 { r * r } else if c == 2 { 1e6 } else { 1.0 };
+            l += wk * d.0[c] * d.0[c];
+            dl[k].0[c] = 2.0 * wk * d.0[c];
+        }
+    }
+    (l, dl)
+}
+
+#[test]
+fn test_world_adjoint_matches_finite_differences_through_contact() {
+    // Off-centre push: pusher 1 mm behind the block's -x face, 10 mm off-axis, 50 mm/s for 0.3 s.
+    let push_tips: Vec<[f64; 2]> = (0..76).map(|s| [-0.045 - 0.00475 - 0.001 + 0.05 * 0.004 * s as f64, 0.01]).collect();
+    type Build = Box<dyn Fn(&[(Param, f64)], Option<(ultisim::world::LagTape, LagMode)>, bool) -> World>;
+    let scenes: Vec<(&str, Vec<Param>, Build)> = vec![
+        (
+            "sliding block",
+            vec![Param::Friction(ShapeSrc::Static(0)), Param::Kappa, Param::Mass(0)],
+            Box::new(|ps, replay, tape| {
+                let mut w = sliding_block_world(diff_opts());
+                for &(p, v) in ps {
+                    w.set_param(p, v);
+                }
+                if tape {
+                    w.record_tape();
+                }
+                if let Some((t, m)) = replay {
+                    w.replay_lag(t, m);
+                }
+                w.advance_to(0.15);
+                w
+            }),
+        ),
+        (
+            "MIT push",
+            vec![Param::Friction(ShapeSrc::Static(0)), Param::Friction(ShapeSrc::Body(0)), Param::Kappa, Param::Mass(0)],
+            Box::new(move |ps, replay, tape| {
+                let (mut w, k) = push_world([0.0, 0.0], 0.0, push_tips[0], [0.045, 0.045], 0.837, 0.00475, 0.3, 0.2, diff_opts());
+                // Stiff enough that the pusher's resting gap (about kappa d_hat^2 / F) stays near d_hat / 2.
+                w.set_param(Param::Kappa, 5e4);
+                for &(p, v) in ps {
+                    w.set_param(p, v);
+                }
+                if tape {
+                    w.record_tape();
+                }
+                if let Some((t, m)) = replay {
+                    w.replay_lag(t, m);
+                }
+                drive_push(&mut w, k, &push_tips, 0.004);
+                w
+            }),
+        ),
+    ];
+    for (name, params, build) in &scenes {
+        let base = build(&[], None, true);
+        let r = base.bodies[0].radius;
+        let a_rot = M3::rot_z(0.1);
+        let target = [
+            base.x[0] + V3::new(0.01, 0.005, 2.0e-6),
+            a_rot.mul_vec(base.x[1]),
+            a_rot.mul_vec(base.x[2]),
+            a_rot.mul_vec(base.x[3]),
+        ];
+        let (_, dl) = pose_loss(&base, &target, r);
+        let zero = vec![V3::ZERO; dl.len()];
+        let tape = base.lag_tape();
+        let fd = |p: Param, replay: Option<LagMode>| -> f64 {
+            let v0 = base.param_value(p);
+            let d = 1e-3 * v0;
+            let l = |v: f64| pose_loss(&build(&[(p, v)], replay.map(|m| (tape.clone(), m)), false), &target, r).0;
+            (l(v0 + d) - l(v0 - d)) / (2.0 * d)
+        };
+        let t0 = std::time::Instant::now();
+        let frozen = base.adjoint(&dl, &zero, params, LagMode::Frozen);
+        let t1 = std::time::Instant::now();
+        let diff = base.adjoint(&dl, &zero, params, LagMode::Differentiated);
+        println!("ADJ {name}: {} steps, adjoint wall frozen {:.2}s differentiated {:.2}s", base.stats.steps, (t1 - t0).as_secs_f64(), t1.elapsed().as_secs_f64());
+        for (i, &p) in params.iter().enumerate() {
+            let fd_full = fd(p, None);
+            let fd_frozen = fd(p, Some(LagMode::Frozen));
+            let rel = |a: f64, b: f64| (a - b).abs() / b.abs().max(1e-300);
+            println!(
+                "ADJ {name} {p:?}: differentiated {:.6e} vs fd {fd_full:.6e} (rel {:.2e}); frozen-lag adjoint {:.6e} vs fd of frozen-lag model {fd_frozen:.6e} (rel {:.2e}), vs fd {:.2e}",
+                diff[i], rel(diff[i], fd_full), frozen[i], rel(frozen[i], fd_frozen), rel(frozen[i], fd_full)
+            );
+            assert!(rel(diff[i], fd_full) < 1e-3, "{name} {p:?}: adjoint {} vs finite difference {fd_full}", diff[i]);
+            assert!(rel(frozen[i], fd_frozen) < 1e-3, "{name} {p:?}: frozen-lag adjoint {} vs finite difference {fd_frozen}", frozen[i]);
+        }
+    }
+}

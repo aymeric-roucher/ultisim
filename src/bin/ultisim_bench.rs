@@ -224,6 +224,33 @@ fn main() {
                         );
                     }
                 }
+                "push_grad" => {
+                    // stdin: x0 y0 th0 dt mu_t mu_p kappa gx gy gth d_norm n tips...; options as for push.
+                    // Prints: e de/dmu_t de/dmu_p x y th newton steps wall_ms (e = 1 - similarity).
+                    let mode = match std::env::var("LAG_MODE").as_deref() {
+                        Ok("frozen") => ultisim::world::LagMode::Frozen,
+                        Ok("differentiated") | Err(_) => ultisim::world::LagMode::Differentiated,
+                        Ok(other) => panic!("unknown LAG_MODE {other:?}"),
+                    };
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let line = line.unwrap();
+                        let nums: Vec<f64> = line.split_whitespace().map(|s| s.parse::<f64>().unwrap()).collect();
+                        if nums.len() < 14 {
+                            continue;
+                        }
+                        let n = nums[11] as usize;
+                        let tips: Vec<[f64; 2]> = (0..n).map(|k| [nums[12 + 2 * k], nums[13 + 2 * k]]).collect();
+                        let t0 = Instant::now();
+                        let (e, g, f, stats) = scene::world_push_grad(
+                            [nums[0], nums[1]], nums[2], &tips, nums[3], nums[4], nums[5], nums[6], [nums[7], nums[8], nums[9]], nums[10], opts, mode,
+                        );
+                        println!(
+                            "{:.10e} {:.10e} {:.10e} {:.8} {:.8} {:.8} {} {} {:.2}",
+                            e, g[0], g[1], f[0], f[1], f[2], stats.newton_iters, stats.steps, t0.elapsed().as_secs_f64() * 1e3
+                        );
+                    }
+                }
                 other => panic!("unknown world scene {other:?}"),
             }
         }
