@@ -1,8 +1,11 @@
 pub mod abd;
+pub mod arm;
 pub mod fem;
+pub mod gripper;
 pub mod ipc;
 pub mod math;
 pub mod mesh;
+pub mod replay;
 pub mod scene;
 pub mod solver;
 pub mod thread;

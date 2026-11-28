@@ -1,0 +1,1325 @@
+{
+ "case": "reality_check_gripper_replay",
+ "split": {
+  "train": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   9,
+   10,
+   11,
+   12
+  ],
+  "test": [
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43
+  ],
+  "holdout": [
+   8,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66,
+   67,
+   68,
+   69,
+   70,
+   71,
+   76,
+   77,
+   78,
+   79,
+   80,
+   81,
+   82,
+   83,
+   84,
+   85
+  ]
+ },
+ "split_rule": "train = episodes of UltiBench regime 3's 15 train recordings; test = its test recordings; holdout = remaining episodes (policy MCAPs, JSONs UltiBench skips) not overlapping train in time",
+ "ultibench_recordings": {
+  "train": [
+   "ep_20261128_074944.json",
+   "ep_20261128_075030.json",
+   "ep_20261128_075157.json",
+   "ep_20261128_075301.json",
+   "ep_20261128_075359.json",
+   "ep_20261128_075454.json",
+   "ep_20261128_075549.json",
+   "ep_20261128_075644.json",
+   "ep_20261128_075839.json",
+   "ep_20261128_080456.json",
+   "ep_20261128_080546.json",
+   "ep_20261128_080932.json",
+   "ep_20261128_081059.json",
+   "ep_20261128_081457.json",
+   "ep_20261128_081847.json"
+  ],
+  "test": [
+   "ep_20261128_082006.json",
+   "ep_20261128_082048.json",
+   "ep_20261128_082440.json",
+   "ep_20261128_082754.json",
+   "ep_20261128_082839.json",
+   "ep_20261128_082918.json",
+   "ep_20261128_082943.json",
+   "ep_20261128_083018.json",
+   "ep_20261128_083104.json",
+   "ep_20261128_083226.json",
+   "ep_20261128_083309.json",
+   "ep_20261128_083421.json",
+   "ep_20261128_083502.json",
+   "ep_20261128_083546.json",
+   "ep_20261128_083636.json",
+   "ep_20261128_083814.json",
+   "ep_20261128_083938.json",
+   "ep_20261128_084028.json",
+   "ep_20261128_084115.json",
+   "ep_20261128_084214.json",
+   "ep_20261128_084307.json",
+   "ep_20261128_084334.json",
+   "ep_20261128_084420.json",
+   "ep_20261128_084503.json",
+   "ep_20261128_084540.json",
+   "ep_20261128_084633.json",
+   "ep_20261128_084708.json",
+   "ep_20261128_084756.json",
+   "ep_20261128_084858.json",
+   "ep_20261128_084931.json",
+   "ep_20261128_084949.json",
+   "ep_20261128_085031.json",
+   "ep_20261128_085139.json",
+   "ep_20261128_085311.json",
+   "ep_20261128_085334.json",
+   "ep_20261128_085420.json",
+   "ep_20261128_085508.json",
+   "ep_20261128_085545.json",
+   "ep_20261128_085829.json",
+   "ep_20261128_090046.json",
+   "ep_20261128_090303.json",
+   "ep_20261128_090453.json",
+   "ep_20261128_090523.json",
+   "ep_20261128_090622.json",
+   "ep_20261128_090645.json",
+   "ep_20261128_090756.json"
+  ]
+ },
+ "results": {
+  "ultisim": {
+   "train": {
+    "opening_rmse": 0.009461290248190072,
+    "opening_rmse_mm": 1.3245806347466103,
+    "stop_width_mae_mm": 0.321951276793163,
+    "stop_width_bias_mm": 0.07855701791064135,
+    "close_timing_mae_ms": 26.344521922968024,
+    "open_timing_mae_ms": 25.34340989643239,
+    "timing_missing": 0,
+    "grasp_held_agreement": 1.0,
+    "n_episodes": 12,
+    "n_frames": 2733,
+    "n_grasps": 12
+   },
+   "test": {
+    "opening_rmse": 0.018266951483432263,
+    "opening_rmse_mm": 2.5573732076805173,
+    "stop_width_mae_mm": 0.9000750411295466,
+    "stop_width_bias_mm": 0.8115680378995387,
+    "close_timing_mae_ms": 40.650694800139426,
+    "open_timing_mae_ms": 40.15773505099157,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.9545454545454546,
+    "n_episodes": 23,
+    "n_frames": 5050,
+    "n_grasps": 22
+   },
+   "holdout": {
+    "opening_rmse": 0.030730264703404408,
+    "opening_rmse_mm": 4.302237058476617,
+    "stop_width_mae_mm": 2.338542278128086,
+    "stop_width_bias_mm": -1.267490481623607,
+    "close_timing_mae_ms": 112.08958628139544,
+    "open_timing_mae_ms": 199.52435869054108,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.9565217391304348,
+    "n_episodes": 24,
+    "n_frames": 5806,
+    "n_grasps": 23
+   },
+   "fitted": {
+    "delay_s": 0.1,
+    "v_close": 0.10999999999999997,
+    "v_open": 0.1,
+    "accel": 2.0,
+    "squeeze_m": 0.0015
+   },
+   "wall_s_fit_and_eval": 10.023079416998371
+  },
+  "mujoco_default": {
+   "train": {
+    "opening_rmse": 0.058217480364115004,
+    "opening_rmse_mm": 8.1504472509761,
+    "stop_width_mae_mm": 7.180049718508656,
+    "stop_width_bias_mm": 7.1800497185086565,
+    "close_timing_mae_ms": 156.5875427121056,
+    "open_timing_mae_ms": 114.24237716399209,
+    "timing_missing": 0,
+    "grasp_held_agreement": 1.0,
+    "n_episodes": 12,
+    "n_frames": 2733,
+    "n_grasps": 12
+   },
+   "test": {
+    "opening_rmse": 0.07299006195926236,
+    "opening_rmse_mm": 10.218608674296732,
+    "stop_width_mae_mm": 9.00124224743518,
+    "stop_width_bias_mm": 2.7070351968821003,
+    "close_timing_mae_ms": 209.49554390748878,
+    "open_timing_mae_ms": 652.1739527265258,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.8636363636363636,
+    "n_episodes": 23,
+    "n_frames": 5050,
+    "n_grasps": 22
+   },
+   "holdout": {
+    "opening_rmse": 0.06613605675768909,
+    "opening_rmse_mm": 9.259047946076473,
+    "stop_width_mae_mm": 8.595823886120984,
+    "stop_width_bias_mm": 2.735821734421232,
+    "close_timing_mae_ms": 242.81216359056495,
+    "open_timing_mae_ms": 500.9598923087014,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.8260869565217391,
+    "n_episodes": 24,
+    "n_frames": 5806,
+    "n_grasps": 23
+   },
+   "wall_s_fit_and_eval": 4.651727584001492
+  },
+  "mujoco_tuned": {
+   "train": {
+    "opening_rmse": 0.027462861925989627,
+    "opening_rmse_mm": 3.844800669638548,
+    "stop_width_mae_mm": 0.2763017679169721,
+    "stop_width_bias_mm": -0.03931876857536372,
+    "close_timing_mae_ms": 79.05366972301094,
+    "open_timing_mae_ms": 106.8043088687151,
+    "timing_missing": 0,
+    "grasp_held_agreement": 1.0,
+    "n_episodes": 12,
+    "n_frames": 2733,
+    "n_grasps": 12
+   },
+   "test": {
+    "opening_rmse": 0.041092345884258905,
+    "opening_rmse_mm": 5.752928423796248,
+    "stop_width_mae_mm": 2.077641673590026,
+    "stop_width_bias_mm": -0.7537920661669999,
+    "close_timing_mae_ms": 138.88169176242874,
+    "open_timing_mae_ms": 335.2578829395768,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.9545454545454546,
+    "n_episodes": 23,
+    "n_frames": 5050,
+    "n_grasps": 22
+   },
+   "holdout": {
+    "opening_rmse": 0.05023406283982756,
+    "opening_rmse_mm": 7.032768797575859,
+    "stop_width_mae_mm": 3.6815901327701908,
+    "stop_width_bias_mm": -2.905617648031542,
+    "close_timing_mae_ms": 184.5667466771439,
+    "open_timing_mae_ms": 477.4824478891379,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.8695652173913043,
+    "n_episodes": 24,
+    "n_frames": 5806,
+    "n_grasps": 23
+   },
+   "fitted": {
+    "delay_s": 0.15,
+    "damping": 6.0
+   },
+   "wall_s_fit_and_eval": 20.50914187500166
+  }
+ },
+ "ultibench_regime": {
+  "ultisim": {
+   "mean_similarity_pct": 96.06816372342455,
+   "median_wall_ms": 0.4822,
+   "points": [
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082006.json",
+     "episode_index": 13,
+     "group": "tray_bolt",
+     "wall_ms": 0.6061,
+     "similarity_pct": 98.15729342874022,
+     "opening_rmse_mm": 0.9701289320865084,
+     "stop_err_mm": [
+      0.12995206660843084
+     ],
+     "close_err_ms": [
+      -2.483867156103159
+     ],
+     "open_err_ms": [
+      -23.378873223014907
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082048.json",
+     "episode_index": 14,
+     "group": "tray_bolt",
+     "wall_ms": 0.5024,
+     "similarity_pct": 97.33129919073045,
+     "opening_rmse_mm": 1.369592111222119,
+     "stop_err_mm": [
+      0.12995206660843084
+     ],
+     "close_err_ms": [
+      -9.69471098658481
+     ],
+     "open_err_ms": [
+      34.357130417108195
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082440.json",
+     "episode_index": 15,
+     "group": "tray_bolt",
+     "wall_ms": 0.4822,
+     "similarity_pct": 94.59423174474983,
+     "opening_rmse_mm": 2.590256715826403,
+     "stop_err_mm": [
+      0.12995206660843084
+     ],
+     "close_err_ms": [
+      -135.22720309577085
+     ],
+     "open_err_ms": [
+      1.508578862711829
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082754.json",
+     "episode_index": 16,
+     "group": "tray_bolt",
+     "wall_ms": 0.6129,
+     "similarity_pct": 98.7628866517712,
+     "opening_rmse_mm": 0.670944671914763,
+     "stop_err_mm": [
+      0.12995206660843084
+     ],
+     "close_err_ms": [
+      -6.778042232370218
+     ],
+     "open_err_ms": [
+      34.96016621884834
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082839.json",
+     "episode_index": 17,
+     "group": "tray_bolt",
+     "wall_ms": 0.5326,
+     "similarity_pct": 97.84286614992678,
+     "opening_rmse_mm": 1.033981745134669,
+     "stop_err_mm": [
+      0.7466926509819051
+     ],
+     "close_err_ms": [
+      -38.45620274145123
+     ],
+     "open_err_ms": [
+      35.40728268882276
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082918.json",
+     "episode_index": 18,
+     "group": "tray_bolt",
+     "wall_ms": 0.6427,
+     "similarity_pct": 85.37181048637862,
+     "opening_rmse_mm": 8.354945679949083,
+     "stop_err_mm": [
+      1.363431149192812,
+      0.7466926509819051
+     ],
+     "close_err_ms": [
+      -81.35309851577244,
+      -15.944716271842907
+     ],
+     "open_err_ms": [
+      -252.0000238187956,
+      8.249987245008583
+     ],
+     "grasp_held_agree": [
+      false,
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082943.json",
+     "episode_index": 19,
+     "group": "tray_bolt",
+     "wall_ms": 0.4114,
+     "similarity_pct": 95.15315526683699,
+     "opening_rmse_mm": 2.302630825743038,
+     "stop_err_mm": [
+      -0.48678851776504334
+     ],
+     "close_err_ms": [
+      -124.03630880499338
+     ],
+     "open_err_ms": [
+      -0.5000217516730743
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_083018.json",
+     "episode_index": 20,
+     "group": "tray_bolt",
+     "wall_ms": 0.3982,
+     "similarity_pct": 96.51006579757305,
+     "opening_rmse_mm": 1.6716594402458498,
+     "stop_err_mm": [
+      -0.48678851776504334
+     ],
+     "close_err_ms": [
+      36.44363562244468
+     ],
+     "open_err_ms": [
+      34.79997930443979
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_083104.json",
+     "episode_index": 21,
+     "group": "tray_bolt",
+     "wall_ms": 0.5004,
+     "similarity_pct": 97.4991222862747,
+     "opening_rmse_mm": 1.353391567627527,
+     "stop_err_mm": [
+      0.7466926509819051
+     ],
+     "close_err_ms": [
+      15.493231889108117
+     ],
+     "open_err_ms": [
+      47.09997805288957
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084028.json",
+     "episode_index": 30,
+     "group": "nut",
+     "wall_ms": 0.4756,
+     "similarity_pct": 97.51041630301063,
+     "opening_rmse_mm": 1.138602704308087,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      -26.783353379398633
+     ],
+     "open_err_ms": [
+      25.567690505795326
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084115.json",
+     "episode_index": 31,
+     "group": "nut",
+     "wall_ms": 0.4062,
+     "similarity_pct": 96.67419429146393,
+     "opening_rmse_mm": 1.5230649160697023,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      -92.52754821876152
+     ],
+     "open_err_ms": [
+      25.125983985086364
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084214.json",
+     "episode_index": 32,
+     "group": "nut",
+     "wall_ms": 0.3365,
+     "similarity_pct": 96.82532335023252,
+     "opening_rmse_mm": 1.4225261368784048,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      -27.227079572018198
+     ],
+     "open_err_ms": [
+      1.2100983817227018
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084307.json",
+     "episode_index": 33,
+     "group": "nut",
+     "wall_ms": 0.195,
+     "similarity_pct": 95.0223805106996,
+     "opening_rmse_mm": 1.7775184683014482,
+     "stop_err_mm": [],
+     "close_err_ms": [],
+     "open_err_ms": [],
+     "grasp_held_agree": []
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084334.json",
+     "episode_index": 34,
+     "group": "nut",
+     "wall_ms": 0.5092,
+     "similarity_pct": 96.82335547978236,
+     "opening_rmse_mm": 1.5200064317263187,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      -65.35863126906705
+     ],
+     "open_err_ms": [
+      43.149633160638245
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084420.json",
+     "episode_index": 35,
+     "group": "nut",
+     "wall_ms": 0.5076,
+     "similarity_pct": 95.44816195681297,
+     "opening_rmse_mm": 2.0404528052528668,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      -108.60438522898441
+     ],
+     "open_err_ms": [
+      23.18764537342588
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084503.json",
+     "episode_index": 36,
+     "group": "nut",
+     "wall_ms": 0.4979,
+     "similarity_pct": 97.63122472217188,
+     "opening_rmse_mm": 1.071816497215298,
+     "stop_err_mm": [
+      0.7114458880844122
+     ],
+     "close_err_ms": [
+      42.410537601526244
+     ],
+     "open_err_ms": [
+      33.51080922220717
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084540.json",
+     "episode_index": 37,
+     "group": "nut",
+     "wall_ms": 0.6396,
+     "similarity_pct": 97.08381169431914,
+     "opening_rmse_mm": 1.2365699780127688,
+     "stop_err_mm": [
+      0.7114458880844122
+     ],
+     "close_err_ms": [
+      -8.67197807774911
+     ],
+     "open_err_ms": [
+      65.03359004254428
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084633.json",
+     "episode_index": 38,
+     "group": "nut",
+     "wall_ms": 0.4962,
+     "similarity_pct": 95.52517037023102,
+     "opening_rmse_mm": 1.8971026728555263,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      29.633278141822927
+     ],
+     "open_err_ms": [
+      -62.75798925459064
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084708.json",
+     "episode_index": 39,
+     "group": "nut",
+     "wall_ms": 0.354,
+     "similarity_pct": 95.77138026222784,
+     "opening_rmse_mm": 1.8353169919295198,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      -20.84314470297155
+     ],
+     "open_err_ms": [
+      27.21426637106017
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084756.json",
+     "episode_index": 40,
+     "group": "nut",
+     "wall_ms": 0.379,
+     "similarity_pct": 96.61725214703594,
+     "opening_rmse_mm": 1.5014544527102842,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      0.24667049242488304
+     ],
+     "open_err_ms": [
+      -12.900052119553251
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084858.json",
+     "episode_index": 41,
+     "group": "nut",
+     "wall_ms": 0.3737,
+     "similarity_pct": 96.39396141232665,
+     "opening_rmse_mm": 1.683828351758193,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      -3.0488308009504195
+     ],
+     "open_err_ms": [
+      48.608857846968334
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084931.json",
+     "episode_index": 42,
+     "group": "nut",
+     "wall_ms": 0.2121,
+     "similarity_pct": 93.89334040290683,
+     "opening_rmse_mm": 2.0028672449932636,
+     "stop_err_mm": [],
+     "close_err_ms": [],
+     "open_err_ms": [],
+     "grasp_held_agree": []
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084949.json",
+     "episode_index": 43,
+     "group": "nut",
+     "wall_ms": 0.4119,
+     "similarity_pct": 97.12506173256138,
+     "opening_rmse_mm": 1.2321406172201004,
+     "stop_err_mm": [
+      1.3281864724578862
+     ],
+     "close_err_ms": [
+      -3.0488308009504195
+     ],
+     "open_err_ms": [
+      42.94153327490946
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    }
+   ]
+  },
+  "mujoco_tuned": {
+   "mean_similarity_pct": 89.11121151922676,
+   "median_wall_ms": 75.80874999985099,
+   "points": [
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082006.json",
+     "episode_index": 13,
+     "group": "tray_bolt",
+     "wall_ms": 85.42037500592414,
+     "similarity_pct": 94.02003043353527,
+     "opening_rmse_mm": 3.1482719928969045,
+     "stop_err_mm": [
+      0.0802417963796831
+     ],
+     "close_err_ms": [
+      -24.42227811611808
+     ],
+     "open_err_ms": [
+      32.33068581050347
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082048.json",
+     "episode_index": 14,
+     "group": "tray_bolt",
+     "wall_ms": 70.98541600134922,
+     "similarity_pct": 90.08469697478814,
+     "opening_rmse_mm": 5.088588708235114,
+     "stop_err_mm": [
+      0.12348210045752539
+     ],
+     "close_err_ms": [
+      -142.06250470387795
+     ],
+     "open_err_ms": [
+      101.18863791437782
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082440.json",
+     "episode_index": 15,
+     "group": "tray_bolt",
+     "wall_ms": 72.15033300599316,
+     "similarity_pct": 85.44707962828514,
+     "opening_rmse_mm": 6.973254854406786,
+     "stop_err_mm": [
+      0.09572310742747782
+     ],
+     "close_err_ms": [
+      -183.7857116625008
+     ],
+     "open_err_ms": [
+      88.19510570819577
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082754.json",
+     "episode_index": 16,
+     "group": "tray_bolt",
+     "wall_ms": 97.36049999628449,
+     "similarity_pct": 94.87431700397771,
+     "opening_rmse_mm": 2.7798986253191775,
+     "stop_err_mm": [
+      0.11979159440462907
+     ],
+     "close_err_ms": [
+      -49.690957875492714
+     ],
+     "open_err_ms": [
+      120.57230391347673
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082839.json",
+     "episode_index": 17,
+     "group": "tray_bolt",
+     "wall_ms": 75.97933299985016,
+     "similarity_pct": 91.23262407376774,
+     "opening_rmse_mm": 4.202477588560214,
+     "stop_err_mm": [
+      0.7353980667203148
+     ],
+     "close_err_ms": [
+      -42.40023923044056
+     ],
+     "open_err_ms": [
+      105.08713312037088
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082918.json",
+     "episode_index": 18,
+     "group": "tray_bolt",
+     "wall_ms": 109.17845800577197,
+     "similarity_pct": 88.68363891169754,
+     "opening_rmse_mm": 6.4633823686394205,
+     "stop_err_mm": [
+      -2.402218451105304,
+      0.6987527192710165
+     ],
+     "close_err_ms": [
+      286.8192287936182,
+      -148.31250998913424
+     ],
+     "open_err_ms": [
+      11.502462510234679,
+      77.57196063082539
+     ],
+     "grasp_held_agree": [
+      true,
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_082943.json",
+     "episode_index": 19,
+     "group": "tray_bolt",
+     "wall_ms": 89.08325000084005,
+     "similarity_pct": 84.43405744668779,
+     "opening_rmse_mm": 7.395041749482938,
+     "stop_err_mm": [
+      -0.43357288334353766
+     ],
+     "close_err_ms": [
+      -171.6249988372436
+     ],
+     "open_err_ms": [
+      69.50832047412092
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_083018.json",
+     "episode_index": 20,
+     "group": "tray_bolt",
+     "wall_ms": 86.84129199536983,
+     "similarity_pct": 88.61402546468591,
+     "opening_rmse_mm": 5.453819675202058,
+     "stop_err_mm": [
+      -0.44179216879522426
+     ],
+     "close_err_ms": [
+      43.04676523509521
+     ],
+     "open_err_ms": [
+      96.6007153838806
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_083104.json",
+     "episode_index": 21,
+     "group": "tray_bolt",
+     "wall_ms": 109.57599999528611,
+     "similarity_pct": 73.68445633451621,
+     "opening_rmse_mm": 14.241094116252235,
+     "stop_err_mm": [
+      -27.868187634083224
+     ],
+     "close_err_ms": [
+      963.2645154472241
+     ],
+     "open_err_ms": [
+      -4755.400000947117
+     ],
+     "grasp_held_agree": [
+      false
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084028.json",
+     "episode_index": 30,
+     "group": "nut",
+     "wall_ms": 117.46237500483403,
+     "similarity_pct": 92.83526403277098,
+     "opening_rmse_mm": 3.2767678217870317,
+     "stop_err_mm": [
+      1.1427302150556875
+     ],
+     "close_err_ms": [
+      -101.94759886042792
+     ],
+     "open_err_ms": [
+      328.98707416979
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084115.json",
+     "episode_index": 31,
+     "group": "nut",
+     "wall_ms": 82.66091599944048,
+     "similarity_pct": 88.88602902312745,
+     "opening_rmse_mm": 5.089683750811299,
+     "stop_err_mm": [
+      1.167922380008175
+     ],
+     "close_err_ms": [
+      -112.42943146433237
+     ],
+     "open_err_ms": [
+      109.98450803358928
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084214.json",
+     "episode_index": 32,
+     "group": "nut",
+     "wall_ms": 67.3277500027325,
+     "similarity_pct": 89.52430956710329,
+     "opening_rmse_mm": 4.694003543237738,
+     "stop_err_mm": [
+      1.1601451777172336
+     ],
+     "close_err_ms": [
+      -55.17917782272619
+     ],
+     "open_err_ms": [
+      80.33068731417004
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084307.json",
+     "episode_index": 33,
+     "group": "nut",
+     "wall_ms": 46.288666999316774,
+     "similarity_pct": 87.53861588885835,
+     "opening_rmse_mm": 4.449986674506873,
+     "stop_err_mm": [],
+     "close_err_ms": [],
+     "open_err_ms": [],
+     "grasp_held_agree": []
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084334.json",
+     "episode_index": 34,
+     "group": "nut",
+     "wall_ms": 78.49308300501434,
+     "similarity_pct": 89.67826007030963,
+     "opening_rmse_mm": 4.938894163285505,
+     "stop_err_mm": [
+      1.1649614546921674
+     ],
+     "close_err_ms": [
+      -120.02444285562319
+     ],
+     "open_err_ms": [
+      359.99273643470883
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084420.json",
+     "episode_index": 35,
+     "group": "nut",
+     "wall_ms": 75.80874999985099,
+     "similarity_pct": 88.45834095792512,
+     "opening_rmse_mm": 5.173780425892487,
+     "stop_err_mm": [
+      1.1682491798371997
+     ],
+     "close_err_ms": [
+      -150.955711378149
+     ],
+     "open_err_ms": [
+      284.38849591320724
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084503.json",
+     "episode_index": 36,
+     "group": "nut",
+     "wall_ms": 68.46433299506316,
+     "similarity_pct": 93.29301960135284,
+     "opening_rmse_mm": 3.0347548393703208,
+     "stop_err_mm": [
+      0.5630428477854799
+     ],
+     "close_err_ms": [
+      31.34655888958804
+     ],
+     "open_err_ms": [
+      113.31523313494074
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084540.json",
+     "episode_index": 37,
+     "group": "nut",
+     "wall_ms": 91.26245899824426,
+     "similarity_pct": 91.0930857294442,
+     "opening_rmse_mm": 3.776855823146604,
+     "stop_err_mm": [
+      0.5732244038190183
+     ],
+     "close_err_ms": [
+      16.346334989111533
+     ],
+     "open_err_ms": [
+      164.23117902846585
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084633.json",
+     "episode_index": 38,
+     "group": "nut",
+     "wall_ms": 68.95950000034645,
+     "similarity_pct": 91.17080654411727,
+     "opening_rmse_mm": 3.743133904559043,
+     "stop_err_mm": [
+      1.1643383814135746
+     ],
+     "close_err_ms": [
+      34.70232138005436
+     ],
+     "open_err_ms": [
+      6.77273322010663
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084708.json",
+     "episode_index": 39,
+     "group": "nut",
+     "wall_ms": 65.42120799713302,
+     "similarity_pct": 87.99940110972383,
+     "opening_rmse_mm": 5.208532434334741,
+     "stop_err_mm": [
+      1.1512943627764338
+     ],
+     "close_err_ms": [
+      -13.705364290785838
+     ],
+     "open_err_ms": [
+      80.55486234803944
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084756.json",
+     "episode_index": 40,
+     "group": "nut",
+     "wall_ms": 70.14233300287742,
+     "similarity_pct": 90.19979399732188,
+     "opening_rmse_mm": 4.349884644019753,
+     "stop_err_mm": [
+      1.1738505201993323
+     ],
+     "close_err_ms": [
+      -177.29998755215883
+     ],
+     "open_err_ms": [
+      53.94520304889028
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084858.json",
+     "episode_index": 41,
+     "group": "nut",
+     "wall_ms": 69.79349999892293,
+     "similarity_pct": 89.26842964309213,
+     "opening_rmse_mm": 5.011072950694139,
+     "stop_err_mm": [
+      1.145236762602866
+     ],
+     "close_err_ms": [
+      -137.38888955704988
+     ],
+     "open_err_ms": [
+      160.62497971016754
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084931.json",
+     "episode_index": 42,
+     "group": "nut",
+     "wall_ms": 44.66379099903861,
+     "similarity_pct": 87.68902990856516,
+     "opening_rmse_mm": 4.0377621117056615,
+     "stop_err_mm": [],
+     "close_err_ms": [],
+     "open_err_ms": [],
+     "grasp_held_agree": []
+    },
+    {
+     "category": "rc_cell_replay",
+     "id": "ep_20261128_084949.json",
+     "episode_index": 43,
+     "group": "nut",
+     "wall_ms": 73.68883400340565,
+     "similarity_pct": 90.84855259656179,
+     "opening_rmse_mm": 3.9221259739172485,
+     "stop_err_mm": [
+      1.133960611085476
+     ],
+     "close_err_ms": [
+      -48.6416898426798
+     ],
+     "open_err_ms": [
+      174.58840590151146
+     ],
+     "grasp_held_agree": [
+      true
+     ]
+    }
+   ]
+  }
+ },
+ "estimated_not_measured": [
+  "part identity per task group (rc_engine task files: tray bolt M30x100 shank 30 mm, nut M30 across flats 46 mm)",
+  "part pose: pad midpoint from forward kinematics at the real stop frame",
+  "table support: until the fingertip rises 5 mm above its stop height",
+  "register to pad gap: linear, Robotiq 2F-140 datasheet stroke 140 mm",
+  "ultisim friction mu 0.5 and grip force 46.0 N per pad (not identifiable from this data)"
+ ],
+ "measured": [
+  "arm joints (prescribed)",
+  "gripper command",
+  "gripper opening register (ground truth)"
+ ],
+ "excluded_groups": {
+  "tray_small_part": {
+   "reason": "annotated washer_or_small_nut: part identity and size undocumented",
+   "episodes": [
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    73,
+    74,
+    75
+   ]
+  },
+  "fixture_bolt": {
+   "reason": "bolt size undocumented (real stops at 39-50 mm fit no single kit bolt)",
+   "episodes": [
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    86,
+    87,
+    88,
+    89
+   ]
+  },
+  "tray_bolt_inconsistent": {
+   "reason": "a real stall more than 6 mm from the assumed 30 mm shank (e.g. gripped by the head)",
+   "episodes": [
+    72
+   ]
+  },
+  "nut_inconsistent": {
+   "reason": "a real stall more than 6 mm from the assumed 46 mm across flats",
+   "episodes": [
+    44
+   ]
+  }
+ },
+ "estimated_part_centre_above_table_mm": {
+  "tray_bolt": {
+   "median": 45.98300221661813,
+   "min": 34.18507462111342,
+   "max": 57.824233743926534
+  },
+  "nut": {
+   "median": 46.98750198216115,
+   "min": 39.116051577303494,
+   "max": 58.08270327633952
+  }
+ },
+ "real_grasps_dropped": [
+  [
+   18,
+   0
+  ]
+ ],
+ "mujoco_stock_loop_closure_violation_mm": 0.5393796731340376,
+ "pad_tip_min_above_table_mm": 1.3016412806502453,
+ "mujoco_arm_tracking_err_mrad_max": 12.91711030944942,
+ "units": {
+  "opening_rmse": "register (0 closed, 1 open)",
+  "*_mm": "pad gap mm (register x 140 mm)",
+  "*_ms": "milliseconds",
+  "grasp_held_agreement": "fraction of real grasps"
+ }
+}
