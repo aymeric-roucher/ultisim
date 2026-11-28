@@ -179,7 +179,7 @@ def plot_scatter(
                         xytext=(0, 22), textcoords="offset points", ha="center", fontsize=ANNOT_SIZE - 1,
                         color=ULTISIM, fontweight="bold")
         ax.set_title(title, fontsize=LABEL_SIZE + 0.5, color=INK, loc="left", pad=12)
-        ax.set_xlabel("Wall time per trial (log scale)")
+        ax.set_xlabel("Wall time per trial (log; left is faster)")
         ax.set_ylabel(ylabel)
 
     panel(axes[0], mit_ul, mit_mj, "pos_err_mm", f"Real MIT push ({len(mit_ul)} trials)",
