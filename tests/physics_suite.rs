@@ -1250,3 +1250,167 @@ fn test_v3_real_modeling_fixes_corner_gripper_and_incompressible_fem() {
         f_theory
     );
 }
+
+/// Every energy term's analytic gradient (and exact Hessian where one is exposed) must match central finite
+/// differences of the energy (of the gradient), at random states: barrier, friction in stick and slip, the
+/// affine body's orthogonality energy, and the finite-element pad energy.
+#[test]
+fn test_energy_terms_match_finite_differences() {
+    use ultisim::abd::ortho_energy_grad_hess;
+    use ultisim::ipc::{ipc_barrier, ipc_friction, ipc_friction_majorized};
+    use ultisim::math::project_sym_psd_rel;
+    use ultisim::{FemMesh, FrictionParams, Vec3};
+    let mut seed = 2026u64;
+    let mut rnd = || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+    };
+    let close = |a: f64, b: f64, what: &str| {
+        assert!((a - b).abs() <= 1e-5 * (a.abs() + b.abs()) + 1e-9, "{what}: analytic {a:e} vs finite difference {b:e}");
+    };
+
+    // Barrier: dE/dd and d2E/dd2 over the active range.
+    for k in 0..40 {
+        let (d_hat, kappa) = (8.0e-4, 5.0e4);
+        let d = d_hat * (0.02 + 0.97 * (k as f64 + 0.5) / 40.0);
+        let h = 1e-6 * d;
+        let (_, de, d2e) = ipc_barrier(d, d_hat, kappa);
+        let (ep, dep, _) = ipc_barrier(d + h, d_hat, kappa);
+        let (em, dem, _) = ipc_barrier(d - h, d_hat, kappa);
+        close(de, (ep - em) / (2.0 * h), "barrier gradient");
+        close(d2e, (dep - dem) / (2.0 * h), "barrier Hessian");
+    }
+
+    // Friction with a constant coefficient (mu_static = mu_kinetic): gradient everywhere, exact Hessian away
+    // from the stick boundary; the majorized variant must return the same energy and gradient.
+    let fr = FrictionParams { mu_static: 0.5, mu_kinetic: 0.5, v_stribeck: 0.01, eps_v: 1.0e-3 };
+    let (dt, lambda) = (0.01, 30.0);
+    let eps_u = fr.eps_v * dt;
+    let n = Vec3::new(0.0, 0.0, 1.0);
+    for k in 0..40 {
+        let r = eps_u * [0.05, 0.4, 0.9, 1.5, 20.0][k % 5];
+        let ang = rnd() * 3.0;
+        let u = Vec3::new(r * ang.cos(), r * ang.sin(), 0.0);
+        let (e, g, hess) = ipc_friction(u, n, lambda, dt, fr);
+        let (em, gm, _) = ipc_friction_majorized(u, n, lambda, dt, fr);
+        close(e, em, "majorized friction energy");
+        let h = 1e-6 * r;
+        for a in 0..2 {
+            let mut du = Vec3::ZERO;
+            du.0[a] = h;
+            let (ep, gp, _) = ipc_friction(u + du, n, lambda, dt, fr);
+            let (emn, gmn, _) = ipc_friction(u - du, n, lambda, dt, fr);
+            close(g.0[a], (ep - emn) / (2.0 * h), "friction gradient");
+            close(gm.0[a], g.0[a], "majorized friction gradient");
+            for b in 0..2 {
+                close(hess.0[b][a], (gp.0[b] - gmn.0[b]) / (2.0 * h), "friction Hessian");
+            }
+        }
+    }
+
+    // Orthogonality energy of the affine body: gradient at random affine matrices near and far from a rotation.
+    for k in 0..20 {
+        let mut q = [0.0; 12];
+        for (i, v) in q.iter_mut().enumerate() {
+            *v = if i >= 3 && (i - 3) % 4 == 0 { 1.0 } else { 0.0 } + [0.01, 0.3][k % 2] * rnd();
+        }
+        let coeff = 6.0e4;
+        let (_, g, _) = ortho_energy_grad_hess(&q, coeff, project_sym_psd_rel::<9>);
+        for i in 3..12 {
+            let h = 1e-6;
+            let (mut qp, mut qm) = (q, q);
+            qp[i] += h;
+            qm[i] -= h;
+            let fd = (ortho_energy_grad_hess(&qp, coeff, project_sym_psd_rel::<9>).0 - ortho_energy_grad_hess(&qm, coeff, project_sym_psd_rel::<9>).0) / (2.0 * h);
+            close(g[i], fd, "orthogonality gradient");
+        }
+    }
+
+    // Finite-element pad: nodal gradient vs energy, exact element Hessian vs gradient, at a random deformation.
+    let mat = Material { youngs_modulus: 2.0e6, poisson_ratio: 0.45, density: 1150.0 };
+    let mesh = FemMesh::box_tet_mesh(Vec3::ZERO, Vec3::new(0.02, 0.01, 0.006), [2, 1, 1], mat);
+    let x: Vec<Vec3> = mesh.rest_pos.iter().map(|p| *p + Vec3::new(rnd(), rnd(), rnd()) * 4.0e-4).collect();
+    let energy_grad = |x: &[Vec3]| {
+        let mut g = vec![Vec3::ZERO; x.len()];
+        (mesh.energy_and_grad(x, &mut g), g)
+    };
+    let (_, g) = energy_grad(&x);
+    let h = 1e-8;
+    for node in 0..x.len() {
+        for a in 0..3 {
+            let (mut xp, mut xm) = (x.clone(), x.clone());
+            xp[node].0[a] += h;
+            xm[node].0[a] -= h;
+            close(g[node].0[a], (energy_grad(&xp).0 - energy_grad(&xm).0) / (2.0 * h), "FEM gradient");
+        }
+    }
+    let single = FemMesh::box_tet_mesh(Vec3::ZERO, Vec3::new(0.01, 0.01, 0.01), [1, 1, 1], mat);
+    let xs: Vec<Vec3> = single.rest_pos.iter().map(|p| *p + Vec3::new(rnd(), rnd(), rnd()) * 5.0e-4).collect();
+    for ti in 0..single.tets.len() {
+        let hess = single.tet_hessian(&xs, ti, false);
+        let mut only = single.clone();
+        only.tets = vec![single.tets[ti]];
+        only.precomp = vec![single.precomp[ti].clone()];
+        let grad_of = |x: &[Vec3]| {
+            let mut g = vec![Vec3::ZERO; x.len()];
+            only.energy_and_grad(x, &mut g);
+            g
+        };
+        for (cb, &nb) in single.tets[ti].iter().enumerate() {
+            for b in 0..3 {
+                let (mut xp, mut xm) = (xs.clone(), xs.clone());
+                xp[nb].0[b] += h;
+                xm[nb].0[b] -= h;
+                let (gp, gm) = (grad_of(&xp), grad_of(&xm));
+                for (ca, &na) in single.tets[ti].iter().enumerate() {
+                    for a in 0..3 {
+                        let fd = (gp[na].0[a] - gm[na].0[a]) / (2.0 * h);
+                        let an = hess[ca * 3 + a][cb * 3 + b];
+                        assert!((an - fd).abs() <= 1e-4 * (an.abs() + fd.abs()) + 1e-3, "FEM Hessian: analytic {an:e} vs finite difference {fd:e}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Coulomb friction thresholds in the World, on a block under tilted gravity (an incline of angle theta):
+/// it must hold when tan(theta) < mu and slide at g (sin(theta) - mu cos(theta)) when tan(theta) > mu.
+#[test]
+fn test_world_block_on_incline_holds_below_and_slides_above_the_friction_angle() {
+    use std::sync::Arc;
+    use ultisim::world::{Body, Pose};
+    use ultisim::{ContactGeometry, FrictionParams};
+    let (mu, half, mass, g) = (0.4_f64, 0.01_f64, 0.1_f64, 9.81_f64);
+    // Tolerance on the effective coefficient: the reference configuration is within 0.5%; the fast one
+    // (one lagged friction pass per step) applies about 2% too little friction, bounded here at 3%.
+    for (slope, opts, tol) in [0.2, 0.3, 0.38, 0.42, 0.5, 0.8].into_iter().flat_map(|s| [(s, SolverOptions::fast(), 0.03), (s, SolverOptions::reference(), 0.005)]) {
+        let theta = f64::atan(slope);
+        let fric = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.05, eps_v: 1e-5 };
+        let mut samples = Vec::new();
+        for &sx in &[-1.0, 1.0] {
+            for &sy in &[-1.0, 1.0] {
+                for &sz in &[-1.0, 1.0] {
+                    samples.push(V3::new(sx * half, sy * half, sz * half));
+                }
+            }
+        }
+        let i = mass * (2.0 * half).powi(2) / 6.0;
+        let body = Body::from_inertia(mass, [i, i, i], (2.0 * half).powi(3), 1e8, samples, None, fric, half * 1.7321);
+        let mut w = World::new(V3::new(g * theta.sin(), 0.0, -g * theta.cos()), opts);
+        w.add_static(Arc::new(ContactGeometry::Plane { point: V3::ZERO, normal: V3::new(0.0, 0.0, 1.0) }), fric);
+        let b = w.add_body(body, Pose::new(M3::IDENTITY, V3::new(0.0, 0.0, half + 0.5 * opts.d_hat)), V3::ZERO, V3::ZERO);
+        w.advance_to(0.2); // settle onto the barrier
+        let x0 = w.body_pos(b).0[0];
+        let t = 0.5;
+        w.advance_to(0.2 + t);
+        let dx = w.body_pos(b).0[0] - x0;
+        if slope < mu {
+            assert!(dx.abs() < 2.0e-5, "slope {slope}: block must hold, moved {dx:e} m");
+        } else {
+            // It also slid during the 0.2 s of settling: x(t) - x(0.2) = a (0.2 t + t^2 / 2), a = g cos(theta) (slope - mu).
+            let mu_eff = slope - dx / (0.2 * t + 0.5 * t * t) / (g * theta.cos());
+            assert!((mu_eff - mu).abs() < tol * mu, "slope {slope}: effective friction coefficient {mu_eff:.4}, expected {mu}");
+        }
+    }
+}
