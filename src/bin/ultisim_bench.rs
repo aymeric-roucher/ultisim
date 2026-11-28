@@ -62,7 +62,7 @@ fn parse_line(line: &str) -> Vec<f64> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let mode = args.get(1).map(String::as_str).unwrap_or("summary");
+    let mode = args.get(1).expect("usage: ultisim_bench <mode> [options]").as_str();
     // These modes read their own arguments (a scene name, World SolverOptions key=value pairs, batch sizes).
     let raw_args = matches!(
         mode,
@@ -77,51 +77,6 @@ fn main() {
     let prof = PrecisionProfile::from_name(&opts.take_str("profile", "balanced"));
 
     match mode {
-        "summary" => {
-            opts.finish(mode);
-            let t0 = Instant::now();
-            let lean8 = SimWorld::run_leaning_bolt_with_profile(8.0, 60.0, 0.05, prof);
-            let lean20 = SimWorld::run_leaning_bolt_with_profile(20.0, 60.0, 0.05, prof);
-            let lean_s = t0.elapsed().as_secs_f64();
-
-            let pinch50 = SimWorld::run_parallel_pad_pinch_with_profile(50.0, prof);
-            let hole = SimWorld::run_hole_insertion_test(false);
-            let hex = SimWorld::run_hole_insertion_test(true);
-            let bench = SimWorld::benchmark_throughput(4000, 8);
-
-            println!(
-                "{{\
-                \"leaning_bolt_8deg\": {{\"drift_deg\": {:.6}, \"min_clearance_mm\": {:.4}}},\
-                \"leaning_bolt_20deg\": {{\"drift_deg\": {:.6}, \"min_clearance_mm\": {:.4}}},\
-                \"leaning_bolt_steps_per_sec\": {:.1},\
-                \"pinch_50N\": {{\"pad_tilt_deg\": {:.6}, \"compression_mm\": {:.4}, \"bulge_mm\": {:.4}, \"bolt_slip_mm\": {:.5}, \"min_gap_mm\": {:.4}}},\
-                \"chamfer_hole\": {{\"min_gap_mm\": {:.4}, \"radial_err_mm\": {:.4}, \"depth_mm\": {:.4}}},\
-                \"hex_pocket\": {{\"min_gap_mm\": {:.4}, \"radial_err_mm\": {:.4}, \"depth_mm\": {:.4}}},\
-                \"coupled_single_core_steps_per_sec\": {:.1},\
-                \"coupled_multi_core_steps_per_sec\": {:.1},\
-                \"threads\": {}\
-                }}",
-                lean8.drift_deg,
-                lean8.min_clearance_m * 1e3,
-                lean20.drift_deg,
-                lean20.min_clearance_m * 1e3,
-                2400.0 / lean_s.max(1e-9),
-                pinch50.pad_tilt_deg,
-                pinch50.max_pad_compression_mm,
-                pinch50.lateral_bulge_mm,
-                pinch50.bolt_slip_mm,
-                pinch50.min_contact_gap_m * 1e3,
-                hole.0 * 1e3,
-                hole.1,
-                hole.2,
-                hex.0 * 1e3,
-                hex.1,
-                hex.2,
-                bench.single_core_steps_per_sec,
-                bench.multi_core_steps_per_sec,
-                bench.threads_used
-            );
-        }
         "mit_push" => {
             // Reads one trajectory per stdin line:
             // obj_x obj_y obj_th dt mu_table mu_pusher N tip_x0 tip_y0 tip_x1 tip_y1 ...

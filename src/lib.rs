@@ -17,6 +17,6 @@ pub use fem::{FemMesh, Material};
 pub use ipc::{ContactGeometry, FrictionParams, IpcParams};
 pub use math::{Mat3, Vec3};
 pub use scene::{
-    AdjointResult, BenchResult, BiaxialElastomerResult, GripperReplayResult, InsertionReplayResult,
-    LeaningBoltResult, PinchResult, PlanarPushResult, PrecisionProfile, SimWorld,
+    AdjointResult, BiaxialElastomerResult, GripperReplayResult, InsertionReplayResult, PlanarPushResult,
+    PrecisionProfile, SimWorld,
 };
