@@ -1,0 +1,2138 @@
+{
+  "summary": {
+    "total_held_out_trials": 112,
+    "headline": {
+      "ultisim_macro_similarity_pct": 86.00622112921621,
+      "mujoco_macro_similarity_pct": 57.283324224945964,
+      "ultisim_macro_kinematics_only_pct": 89.0219651111462,
+      "mujoco_macro_kinematics_only_pct": 63.60134928883765,
+      "ultisim_trial_weighted_pct": 78.99256830087458,
+      "mujoco_trial_weighted_pct": 65.7409938955584,
+      "ultisim_median_wall_ms": 1.9646,
+      "mujoco_median_wall_ms": 4.691832997195888
+    },
+    "per_category": {
+      "mit_push": {
+        "n_trials": 60,
+        "ultisim_similarity_pct": 69.36873352125363,
+        "mujoco_similarity_pct": 67.72694503514793,
+        "ultisim_kinematics_only_pct": 69.36873352125363,
+        "mujoco_kinematics_only_pct": 67.72694503514793,
+        "ultisim_median_ms": 2.0256999999999996,
+        "mujoco_median_ms": 4.52658350332058
+      },
+      "ur12e_gripper": {
+        "n_trials": 30,
+        "ultisim_similarity_pct": 86.94688192333116,
+        "mujoco_similarity_pct": 78.50236624050937,
+        "ultisim_kinematics_only_pct": 86.94688192333116,
+        "mujoco_kinematics_only_pct": 78.50236624050937,
+        "ultisim_median_ms": 0.0012,
+        "mujoco_median_ms": 28.383208496961743
+      },
+      "leaning_bolt": {
+        "n_trials": 12,
+        "ultisim_similarity_pct": 99.772245,
+        "mujoco_similarity_pct": 57.63188536855978,
+        "ultisim_kinematics_only_pct": 99.772245,
+        "mujoco_kinematics_only_pct": 57.63188536855978,
+        "ultisim_median_ms": 3.6702500000000002,
+        "mujoco_median_ms": 63.09281249923515
+      },
+      "parallel_pinch": {
+        "n_trials": 10,
+        "ultisim_similarity_pct": 87.93702407228007,
+        "mujoco_similarity_pct": 25.272100255566762,
+        "ultisim_kinematics_only_pct": 100.0,
+        "mujoco_kinematics_only_pct": 50.544200511133525,
+        "ultisim_median_ms": 32.7352,
+        "mujoco_median_ms": 0.7533960015280172
+      }
+    },
+    "disjoint_train_fits": {
+      "mit_push": {
+        "ultisim_mu": [
+          0.2,
+          0.25
+        ],
+        "mujoco_mu": [
+          0.3,
+          0.08
+        ]
+      },
+      "ur12e_gripper": {
+        "ultisim_params": [
+          1.0,
+          0.8,
+          0.22,
+          0.1,
+          2
+        ],
+        "mujoco_stop": 0.21
+      }
+    },
+    "isaac_sim": null
+  },
+  "trials": {
+    "ultisim": [
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.100_rep=0001.json",
+        "wall_ms": 2.068,
+        "similarity_pct": 72.12347745691545,
+        "kinematics_pct": 72.12347745691545,
+        "pos_err_mm": 0.7904314256675553,
+        "yaw_err_deg": 2.319182874884876,
+        "min_gap_mm": 0.13184064999999998
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.400_rep=0001.json",
+        "wall_ms": 1.8576,
+        "similarity_pct": 66.70406161162012,
+        "kinematics_pct": 66.70406161162012,
+        "pos_err_mm": 2.6912048698897415,
+        "yaw_err_deg": 0.9117596560233998,
+        "min_gap_mm": 0.133813668
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.700_rep=0001.json",
+        "wall_ms": 2.0315,
+        "similarity_pct": 75.85177814533337,
+        "kinematics_pct": 75.85177814533337,
+        "pos_err_mm": 1.0354751618430302,
+        "yaw_err_deg": 1.1829693940428505,
+        "min_gap_mm": 0.12365405899999998
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.000_rep=0001.json",
+        "wall_ms": 2.1268,
+        "similarity_pct": 73.60075131344492,
+        "kinematics_pct": 73.60075131344492,
+        "pos_err_mm": 1.053551018190875,
+        "yaw_err_deg": 1.0124705110974372,
+        "min_gap_mm": 0.124888092
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.300_rep=0001.json",
+        "wall_ms": 2.5381,
+        "similarity_pct": 79.75286805378141,
+        "kinematics_pct": 79.75286805378141,
+        "pos_err_mm": 0.91723133861573,
+        "yaw_err_deg": 0.5454944441392314,
+        "min_gap_mm": 0.13170473900000002
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.000_rep=0001.json",
+        "wall_ms": 2.0878,
+        "similarity_pct": 60.3796486609965,
+        "kinematics_pct": 60.3796486609965,
+        "pos_err_mm": 1.231260395968326,
+        "yaw_err_deg": 3.1394561335350484,
+        "min_gap_mm": 0.12615573800000002
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.300_rep=0001.json",
+        "wall_ms": 3.3609,
+        "similarity_pct": 62.86061005165207,
+        "kinematics_pct": 62.86061005165207,
+        "pos_err_mm": 2.9076085944583654,
+        "yaw_err_deg": 0.9860010472170682,
+        "min_gap_mm": 0.13317612
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.600_rep=0001.json",
+        "wall_ms": 3.3811,
+        "similarity_pct": 74.94107102000159,
+        "kinematics_pct": 74.94107102000159,
+        "pos_err_mm": 0.17499210897221548,
+        "yaw_err_deg": 1.7565645767307119,
+        "min_gap_mm": 0.12418452499999999
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.900_rep=0001.json",
+        "wall_ms": 2.3988,
+        "similarity_pct": 51.964933548785595,
+        "kinematics_pct": 51.964933548785595,
+        "pos_err_mm": 1.397187858395845,
+        "yaw_err_deg": 2.4873134890194515,
+        "min_gap_mm": 0.127953128
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.200_rep=0001.json",
+        "wall_ms": 1.4848,
+        "similarity_pct": 78.29647528663467,
+        "kinematics_pct": 78.29647528663467,
+        "pos_err_mm": 0.988159423865648,
+        "yaw_err_deg": 0.5710424929153554,
+        "min_gap_mm": 0.138475695
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.500_rep=0001.json",
+        "wall_ms": 3.1091,
+        "similarity_pct": 94.1818346003516,
+        "kinematics_pct": 94.1818346003516,
+        "pos_err_mm": 0.08237798722669029,
+        "yaw_err_deg": 0.35523494823827023,
+        "min_gap_mm": 0.13840782299999999
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.300_rep=0001.json",
+        "wall_ms": 1.8272,
+        "similarity_pct": 63.826706630432106,
+        "kinematics_pct": 63.826706630432106,
+        "pos_err_mm": 1.7807847738353992,
+        "yaw_err_deg": 2.5486035902844786,
+        "min_gap_mm": 0.12707136
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.600_rep=0001.json",
+        "wall_ms": 1.8897,
+        "similarity_pct": 84.74303940829967,
+        "kinematics_pct": 84.74303940829967,
+        "pos_err_mm": 0.8204336132243211,
+        "yaw_err_deg": 1.2589793411259462,
+        "min_gap_mm": 0.133639185
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.900_rep=0001.json",
+        "wall_ms": 2.7308,
+        "similarity_pct": 87.99025444187492,
+        "kinematics_pct": 87.99025444187492,
+        "pos_err_mm": 0.6112195437614788,
+        "yaw_err_deg": 0.4430564455032921,
+        "min_gap_mm": 0.12786878899999998
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.200_rep=0001.json",
+        "wall_ms": 4.2005,
+        "similarity_pct": 56.83048467039677,
+        "kinematics_pct": 56.83048467039677,
+        "pos_err_mm": 2.0957343576109073,
+        "yaw_err_deg": 0.6578043185480504,
+        "min_gap_mm": 0.12722393
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.500_rep=0001.json",
+        "wall_ms": 2.8224,
+        "similarity_pct": 82.92961840905801,
+        "kinematics_pct": 82.92961840905801,
+        "pos_err_mm": 0.8025213822510194,
+        "yaw_err_deg": 0.3700163151418913,
+        "min_gap_mm": 0.122539776
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.200_rep=0001.json",
+        "wall_ms": 3.078,
+        "similarity_pct": 69.40889570276579,
+        "kinematics_pct": 69.40889570276579,
+        "pos_err_mm": 1.6135082033342982,
+        "yaw_err_deg": 2.4597964740695195,
+        "min_gap_mm": 0.12346522299999999
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.500_rep=0001.json",
+        "wall_ms": 1.9465,
+        "similarity_pct": 55.36949292475366,
+        "kinematics_pct": 55.36949292475366,
+        "pos_err_mm": 1.7899999913127143,
+        "yaw_err_deg": 2.890236482497667,
+        "min_gap_mm": 0.12250086199999999
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.800_rep=0001.json",
+        "wall_ms": 4.1464,
+        "similarity_pct": 71.78011745457155,
+        "kinematics_pct": 71.78011745457155,
+        "pos_err_mm": 1.700077473122953,
+        "yaw_err_deg": 1.4118711792206509,
+        "min_gap_mm": 0.134228194
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.100_rep=0001.json",
+        "wall_ms": 1.8118,
+        "similarity_pct": 81.67671625256874,
+        "kinematics_pct": 81.67671625256874,
+        "pos_err_mm": 0.6476427709523835,
+        "yaw_err_deg": 0.8250706795999037,
+        "min_gap_mm": 0.121323395
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.400_rep=0001.json",
+        "wall_ms": 0.7629,
+        "similarity_pct": 66.01099759619112,
+        "kinematics_pct": 66.01099759619112,
+        "pos_err_mm": 1.651113444027127,
+        "yaw_err_deg": 0.5123980176951152,
+        "min_gap_mm": 0.11374993400000001
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.200_rep=0001.json",
+        "wall_ms": 1.7725,
+        "similarity_pct": 73.88585988358543,
+        "kinematics_pct": 73.88585988358543,
+        "pos_err_mm": 1.8779979345053364,
+        "yaw_err_deg": 1.382936333518024,
+        "min_gap_mm": 0.113561847
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.500_rep=0001.json",
+        "wall_ms": 2.9473,
+        "similarity_pct": 77.80332716268717,
+        "kinematics_pct": 77.80332716268717,
+        "pos_err_mm": 0.8664710336104999,
+        "yaw_err_deg": 2.2411775950451265,
+        "min_gap_mm": 0.126372889
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.800_rep=0001.json",
+        "wall_ms": 1.7833,
+        "similarity_pct": 53.74110008681927,
+        "kinematics_pct": 53.74110008681927,
+        "pos_err_mm": 0.49158717570667265,
+        "yaw_err_deg": 3.952115021062015,
+        "min_gap_mm": 0.124554794
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.100_rep=0001.json",
+        "wall_ms": 1.9931,
+        "similarity_pct": 49.07999112075252,
+        "kinematics_pct": 49.07999112075252,
+        "pos_err_mm": 0.6838986167932933,
+        "yaw_err_deg": 3.1225277514329655,
+        "min_gap_mm": 0.135350112
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.400_rep=0001.json",
+        "wall_ms": 3.9198,
+        "similarity_pct": 61.85041705794486,
+        "kinematics_pct": 61.85041705794486,
+        "pos_err_mm": 1.4585690401808156,
+        "yaw_err_deg": 1.5651284100180025,
+        "min_gap_mm": 0.13639817999999998
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.100_rep=0001.json",
+        "wall_ms": 1.668,
+        "similarity_pct": 88.57370807303276,
+        "kinematics_pct": 88.57370807303276,
+        "pos_err_mm": 1.0968265277003892,
+        "yaw_err_deg": 0.3378622765237324,
+        "min_gap_mm": 0.128451796
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.400_rep=0001.json",
+        "wall_ms": 2.1812,
+        "similarity_pct": 87.47293532776774,
+        "kinematics_pct": 87.47293532776774,
+        "pos_err_mm": 0.8020358642252876,
+        "yaw_err_deg": 1.2030696504443472,
+        "min_gap_mm": 0.132044127
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.700_rep=0001.json",
+        "wall_ms": 3.1691,
+        "similarity_pct": 80.57672340534315,
+        "kinematics_pct": 80.57672340534315,
+        "pos_err_mm": 0.9676962743139262,
+        "yaw_err_deg": 1.588102155030799,
+        "min_gap_mm": 0.134430507
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.000_rep=0001.json",
+        "wall_ms": 1.6613,
+        "similarity_pct": 67.78443321237683,
+        "kinematics_pct": 67.78443321237683,
+        "pos_err_mm": 1.996571001790735,
+        "yaw_err_deg": 1.8229470422518752,
+        "min_gap_mm": 0.13270625
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.300_rep=0001.json",
+        "wall_ms": 2.9507,
+        "similarity_pct": 76.70795869729487,
+        "kinematics_pct": 76.70795869729487,
+        "pos_err_mm": 1.027677329456534,
+        "yaw_err_deg": 0.6975880385618457,
+        "min_gap_mm": 0.13597427299999998
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.100_rep=0001.json",
+        "wall_ms": 1.9485,
+        "similarity_pct": 91.40560033313021,
+        "kinematics_pct": 91.40560033313021,
+        "pos_err_mm": 0.7157888949399649,
+        "yaw_err_deg": 0.4466057649881653,
+        "min_gap_mm": 0.131298741
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.400_rep=0001.json",
+        "wall_ms": 2.0199,
+        "similarity_pct": 62.07064058540408,
+        "kinematics_pct": 62.07064058540408,
+        "pos_err_mm": 1.5265841306939356,
+        "yaw_err_deg": 2.8048649238166106,
+        "min_gap_mm": 0.125562377
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.700_rep=0001.json",
+        "wall_ms": 3.5589,
+        "similarity_pct": 61.16704845819694,
+        "kinematics_pct": 61.16704845819694,
+        "pos_err_mm": 1.0950267793447515,
+        "yaw_err_deg": 2.666570639812503,
+        "min_gap_mm": 0.126327196
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.000_rep=0001.json",
+        "wall_ms": 2.0787,
+        "similarity_pct": 68.23030906822167,
+        "kinematics_pct": 68.23030906822167,
+        "pos_err_mm": 1.5212613123664436,
+        "yaw_err_deg": 0.5821464713556102,
+        "min_gap_mm": 0.13542565
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.300_rep=0001.json",
+        "wall_ms": 1.951,
+        "similarity_pct": 79.09478277494932,
+        "kinematics_pct": 79.09478277494932,
+        "pos_err_mm": 1.0451376269475043,
+        "yaw_err_deg": 0.020435744775084398,
+        "min_gap_mm": 0.138387371
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.000_rep=0001.json",
+        "wall_ms": 1.7593,
+        "similarity_pct": 76.39975656140366,
+        "kinematics_pct": 76.39975656140366,
+        "pos_err_mm": 1.42738512771053,
+        "yaw_err_deg": 2.1606547233948565,
+        "min_gap_mm": 0.124674616
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.300_rep=0001.json",
+        "wall_ms": 1.6104,
+        "similarity_pct": 80.55206924899265,
+        "kinematics_pct": 80.55206924899265,
+        "pos_err_mm": 1.6981238688776679,
+        "yaw_err_deg": 1.035620571237005,
+        "min_gap_mm": 0.130698374
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.600_rep=0001.json",
+        "wall_ms": 1.7781,
+        "similarity_pct": 55.637202805674654,
+        "kinematics_pct": 55.637202805674654,
+        "pos_err_mm": 1.1008750847093265,
+        "yaw_err_deg": 4.5085685787677345,
+        "min_gap_mm": 0.12615024900000002
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.900_rep=0001.json",
+        "wall_ms": 2.6398,
+        "similarity_pct": 48.16160761172774,
+        "kinematics_pct": 48.16160761172774,
+        "pos_err_mm": 1.3693109314814316,
+        "yaw_err_deg": 3.8152698570419963,
+        "min_gap_mm": 0.12658234
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.200_rep=0001.json",
+        "wall_ms": 3.6525,
+        "similarity_pct": 20.708335274888423,
+        "kinematics_pct": 20.708335274888423,
+        "pos_err_mm": 3.0178211879636705,
+        "yaw_err_deg": 5.363585399106205,
+        "min_gap_mm": 0.13576689
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.500_rep=0001.json",
+        "wall_ms": 2.7654,
+        "similarity_pct": 82.64299313669603,
+        "kinematics_pct": 82.64299313669603,
+        "pos_err_mm": 0.8531791608506574,
+        "yaw_err_deg": 0.2023190762452206,
+        "min_gap_mm": 0.123302649
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.300_rep=0001.json",
+        "wall_ms": 3.0454,
+        "similarity_pct": 88.93814076813112,
+        "kinematics_pct": 88.93814076813112,
+        "pos_err_mm": 0.8027700408269474,
+        "yaw_err_deg": 0.19462817699842055,
+        "min_gap_mm": 0.13467530400000002
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.600_rep=0001.json",
+        "wall_ms": 3.0166,
+        "similarity_pct": 62.75442715592878,
+        "kinematics_pct": 62.75442715592878,
+        "pos_err_mm": 1.7502127279305713,
+        "yaw_err_deg": 1.924505166020002,
+        "min_gap_mm": 0.136772134
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.900_rep=0001.json",
+        "wall_ms": 0.9129,
+        "similarity_pct": 69.35819487198894,
+        "kinematics_pct": 69.35819487198894,
+        "pos_err_mm": 1.1346606742282552,
+        "yaw_err_deg": 1.3107849350657392,
+        "min_gap_mm": 0.13788208100000002
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.200_rep=0001.json",
+        "wall_ms": 0.9476,
+        "similarity_pct": 76.83426497172243,
+        "kinematics_pct": 76.83426497172243,
+        "pos_err_mm": 0.21605568930482436,
+        "yaw_err_deg": 1.4488929735993206,
+        "min_gap_mm": 0.12015529999999999
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.500_rep=0001.json",
+        "wall_ms": 0.0833,
+        "similarity_pct": 93.82474986336203,
+        "kinematics_pct": 93.82474986336203,
+        "pos_err_mm": 0.24307894230150348,
+        "yaw_err_deg": 0.24240726631304574,
+        "min_gap_mm": 0.6268788399999999
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.200_rep=0001.json",
+        "wall_ms": 1.6106,
+        "similarity_pct": 60.47982563920856,
+        "kinematics_pct": 60.47982563920856,
+        "pos_err_mm": 2.264001022959057,
+        "yaw_err_deg": 2.790547749270115,
+        "min_gap_mm": 0.13280808
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.500_rep=0001.json",
+        "wall_ms": 1.9981,
+        "similarity_pct": 54.75207489254419,
+        "kinematics_pct": 54.75207489254419,
+        "pos_err_mm": 1.7498290332956694,
+        "yaw_err_deg": 3.679012562928853,
+        "min_gap_mm": 0.13339157100000001
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.800_rep=0001.json",
+        "wall_ms": 1.7414,
+        "similarity_pct": 55.76839469172001,
+        "kinematics_pct": 55.76839469172001,
+        "pos_err_mm": 1.8450762569662909,
+        "yaw_err_deg": 2.572797167110881,
+        "min_gap_mm": 0.135121059
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.100_rep=0001.json",
+        "wall_ms": 1.7944,
+        "similarity_pct": 65.83590998165928,
+        "kinematics_pct": 65.83590998165928,
+        "pos_err_mm": 1.2829560058527791,
+        "yaw_err_deg": 1.435989850450531,
+        "min_gap_mm": 0.13636865199999998
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.400_rep=0001.json",
+        "wall_ms": 1.3217,
+        "similarity_pct": 86.48306666254604,
+        "kinematics_pct": 86.48306666254604,
+        "pos_err_mm": 0.6449197117359297,
+        "yaw_err_deg": 0.25733076039247055,
+        "min_gap_mm": 0.137900102
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.200_rep=0001.json",
+        "wall_ms": 2.9571,
+        "similarity_pct": 75.12542787922149,
+        "kinematics_pct": 75.12542787922149,
+        "pos_err_mm": 1.6825597697015684,
+        "yaw_err_deg": 0.40305303789115526,
+        "min_gap_mm": 0.135784112
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.500_rep=0001.json",
+        "wall_ms": 1.9782,
+        "similarity_pct": 24.395781988958788,
+        "kinematics_pct": 24.395781988958788,
+        "pos_err_mm": 1.0444682464801558,
+        "yaw_err_deg": 4.625747875137401,
+        "min_gap_mm": 0.127469212
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.800_rep=0001.json",
+        "wall_ms": 1.7897,
+        "similarity_pct": 46.03312258339211,
+        "kinematics_pct": 46.03312258339211,
+        "pos_err_mm": 1.370738229690638,
+        "yaw_err_deg": 2.9593265430411897,
+        "min_gap_mm": 0.137667223
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.100_rep=0001.json",
+        "wall_ms": 0.8855,
+        "similarity_pct": 82.64279933608667,
+        "kinematics_pct": 82.64279933608667,
+        "pos_err_mm": 0.44119168156344474,
+        "yaw_err_deg": 0.9515546493767796,
+        "min_gap_mm": 0.139475696
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.400_rep=0001.json",
+        "wall_ms": 0.0811,
+        "similarity_pct": 98.72516322922108,
+        "kinematics_pct": 98.72516322922108,
+        "pos_err_mm": 0.04695750967147298,
+        "yaw_err_deg": 0.05488259536618683,
+        "min_gap_mm": 0.679267524
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.100_rep=0001.json",
+        "wall_ms": 2.7621,
+        "similarity_pct": 52.13126031555466,
+        "kinematics_pct": 52.13126031555466,
+        "pos_err_mm": 2.576129626352511,
+        "yaw_err_deg": 2.842216051393016,
+        "min_gap_mm": 0.13108245300000002
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.400_rep=0001.json",
+        "wall_ms": 2.4488,
+        "similarity_pct": 68.74773679814241,
+        "kinematics_pct": 68.74773679814241,
+        "pos_err_mm": 2.311358959363021,
+        "yaw_err_deg": 1.1091999553118574,
+        "min_gap_mm": 0.137236718
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.700_rep=0001.json",
+        "wall_ms": 2.6943,
+        "similarity_pct": 44.52303651850866,
+        "kinematics_pct": 44.52303651850866,
+        "pos_err_mm": 1.4631459152773298,
+        "yaw_err_deg": 3.602906542480541,
+        "min_gap_mm": 0.134240304
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082006.json",
+        "wall_ms": 0.0014,
+        "similarity_pct": 97.23676282950778,
+        "kinematics_pct": 97.23676282950778,
+        "rmse_opening": 0.010369199622128037
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082048.json",
+        "wall_ms": 0.001,
+        "similarity_pct": 93.33524079426282,
+        "kinematics_pct": 93.33524079426282,
+        "rmse_opening": 0.02437141418324115
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082440.json",
+        "wall_ms": 0.0012,
+        "similarity_pct": 88.32254564756184,
+        "kinematics_pct": 88.32254564756184,
+        "rmse_opening": 0.0398702405409631
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082754.json",
+        "wall_ms": 0.0016,
+        "similarity_pct": 97.75221796851442,
+        "kinematics_pct": 97.75221796851442,
+        "rmse_opening": 0.008691617781731088
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082839.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 96.37451755521921,
+        "kinematics_pct": 96.37451755521921,
+        "rmse_opening": 0.012385776471420957
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082918.json",
+        "wall_ms": 0.0024,
+        "similarity_pct": 82.32622536530216,
+        "kinematics_pct": 82.32622536530216,
+        "rmse_opening": 0.07198602058038449
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082943.json",
+        "wall_ms": 0.0012,
+        "similarity_pct": 88.88202323340705,
+        "kinematics_pct": 88.88202323340705,
+        "rmse_opening": 0.037637560644718175
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083018.json",
+        "wall_ms": 0.0013,
+        "similarity_pct": 92.16953325246851,
+        "kinematics_pct": 92.16953325246851,
+        "rmse_opening": 0.026730940816112735
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083104.json",
+        "wall_ms": 0.0014,
+        "similarity_pct": 94.90411569925148,
+        "kinematics_pct": 94.90411569925148,
+        "rmse_opening": 0.01966355116044266
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083226.json",
+        "wall_ms": 0.0015,
+        "similarity_pct": 71.29908082664869,
+        "kinematics_pct": 71.29908082664869,
+        "rmse_opening": 0.078511024594322
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083309.json",
+        "wall_ms": 0.0014,
+        "similarity_pct": 89.41624760964704,
+        "kinematics_pct": 89.41624760964704,
+        "rmse_opening": 0.024450703084276056
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083421.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 97.78632567858814,
+        "kinematics_pct": 97.78632567858814,
+        "rmse_opening": 0.005031788247848199
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083502.json",
+        "wall_ms": 0.0015,
+        "similarity_pct": 96.47841898548046,
+        "kinematics_pct": 96.47841898548046,
+        "rmse_opening": 0.009382081604302248
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083546.json",
+        "wall_ms": 0.0016,
+        "similarity_pct": 97.0783784744362,
+        "kinematics_pct": 97.0783784744362,
+        "rmse_opening": 0.007854386716271013
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083636.json",
+        "wall_ms": 0.0026,
+        "similarity_pct": 96.54223881006945,
+        "kinematics_pct": 96.54223881006945,
+        "rmse_opening": 0.007918711322773093
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083814.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 94.8618206902767,
+        "kinematics_pct": 94.8618206902767,
+        "rmse_opening": 0.01146736848709071
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083938.json",
+        "wall_ms": 0.0013,
+        "similarity_pct": 82.70389483817549,
+        "kinematics_pct": 82.70389483817549,
+        "rmse_opening": 0.05913521137923947
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084028.json",
+        "wall_ms": 0.0015,
+        "similarity_pct": 80.1014622155008,
+        "kinematics_pct": 80.1014622155008,
+        "rmse_opening": 0.0648841795286468
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084115.json",
+        "wall_ms": 0.001,
+        "similarity_pct": 79.5254662883056,
+        "kinematics_pct": 79.5254662883056,
+        "rmse_opening": 0.06682586368384696
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084214.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 80.82087883516424,
+        "kinematics_pct": 80.82087883516424,
+        "rmse_opening": 0.061214133158434915
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084307.json",
+        "wall_ms": 0.0008,
+        "similarity_pct": 84.59960987297093,
+        "kinematics_pct": 84.59960987297093,
+        "rmse_opening": 0.03913748700497087
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084334.json",
+        "wall_ms": 0.0025,
+        "similarity_pct": 79.50254819590259,
+        "kinematics_pct": 79.50254819590259,
+        "rmse_opening": 0.06989342454256094
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084420.json",
+        "wall_ms": 0.0012,
+        "similarity_pct": 77.96280420208673,
+        "kinematics_pct": 77.96280420208673,
+        "rmse_opening": 0.07039570989425747
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084503.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 80.58065304233902,
+        "kinematics_pct": 80.58065304233902,
+        "rmse_opening": 0.06260814632983175
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084540.json",
+        "wall_ms": 0.0013,
+        "similarity_pct": 79.18154401630414,
+        "kinematics_pct": 79.18154401630414,
+        "rmse_opening": 0.06294369591647804
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084633.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 80.06533500528974,
+        "kinematics_pct": 80.06533500528974,
+        "rmse_opening": 0.06021898176160151
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084708.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 80.50943361215063,
+        "kinematics_pct": 80.50943361215063,
+        "rmse_opening": 0.06026636015625743
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084756.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 78.41678267450489,
+        "kinematics_pct": 78.41678267450489,
+        "rmse_opening": 0.06826281697037977
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084858.json",
+        "wall_ms": 0.0011,
+        "similarity_pct": 79.78626082222354,
+        "kinematics_pct": 79.78626082222354,
+        "rmse_opening": 0.06725574810875536
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084931.json",
+        "wall_ms": 0.0008,
+        "similarity_pct": 89.8840906583749,
+        "kinematics_pct": 89.8840906583749,
+        "rmse_opening": 0.023614557766585206
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+2.0deg",
+        "wall_ms": 3.2172,
+        "similarity_pct": 99.87648,
+        "kinematics_pct": 99.87648,
+        "drift_deg": 0.012352,
+        "clearance_mm": 0.7492
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+3.0deg",
+        "wall_ms": 3.1307,
+        "similarity_pct": 99.86701,
+        "kinematics_pct": 99.86701,
+        "drift_deg": 0.013299,
+        "clearance_mm": 0.7475
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+4.5deg",
+        "wall_ms": 3.1281,
+        "similarity_pct": 99.84593000000001,
+        "kinematics_pct": 99.84593000000001,
+        "drift_deg": 0.015407,
+        "clearance_mm": 0.7446
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+6.0deg",
+        "wall_ms": 3.195,
+        "similarity_pct": 99.81823,
+        "kinematics_pct": 99.81823,
+        "drift_deg": 0.018177,
+        "clearance_mm": 0.7412
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+8.0deg",
+        "wall_ms": 3.23,
+        "similarity_pct": 99.77109,
+        "kinematics_pct": 99.77109,
+        "drift_deg": 0.022891,
+        "clearance_mm": 0.7359
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+10.0deg",
+        "wall_ms": 3.5431,
+        "similarity_pct": 99.71101,
+        "kinematics_pct": 99.71101,
+        "drift_deg": 0.028899,
+        "clearance_mm": 0.7296
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+12.0deg",
+        "wall_ms": 3.7974,
+        "similarity_pct": 99.63571,
+        "kinematics_pct": 99.63571,
+        "drift_deg": 0.036429,
+        "clearance_mm": 0.7222
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+14.0deg",
+        "wall_ms": 4.2303,
+        "similarity_pct": 99.54211,
+        "kinematics_pct": 99.54211,
+        "drift_deg": 0.045789,
+        "clearance_mm": 0.7134
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+16.0deg",
+        "wall_ms": 50.3384,
+        "similarity_pct": 100.0,
+        "kinematics_pct": 100.0,
+        "drift_deg": 0.0,
+        "clearance_mm": 0.2863
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+17.5deg",
+        "wall_ms": 49.7846,
+        "similarity_pct": 100.0,
+        "kinematics_pct": 100.0,
+        "drift_deg": 0.0,
+        "clearance_mm": 0.289
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+19.0deg",
+        "wall_ms": 6.2753,
+        "similarity_pct": 99.19937,
+        "kinematics_pct": 99.19937,
+        "drift_deg": 0.080063,
+        "clearance_mm": 0.6852
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+20.0deg",
+        "wall_ms": 63.2895,
+        "similarity_pct": 100.0,
+        "kinematics_pct": 100.0,
+        "drift_deg": 0.0,
+        "clearance_mm": 0.2948
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_5N",
+        "wall_ms": 33.1144,
+        "similarity_pct": 93.90972222222223,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 87.81944444444446,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.0278,
+        "ref_compression_mm": 0.02170972222222222,
+        "bulge_mm": 0.0488
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_10N",
+        "wall_ms": 7.217,
+        "similarity_pct": 88.01944444444445,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 76.03888888888889,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.0554,
+        "ref_compression_mm": 0.04341944444444444,
+        "bulge_mm": 0.0976
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_15N",
+        "wall_ms": 32.5265,
+        "similarity_pct": 86.4340093404133,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 72.86801868082658,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.0828,
+        "ref_compression_mm": 0.06512916666666667,
+        "bulge_mm": 0.1464
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_20N",
+        "wall_ms": 32.9078,
+        "similarity_pct": 86.6643209007741,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 73.32864180154819,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.11,
+        "ref_compression_mm": 0.08683888888888888,
+        "bulge_mm": 0.1954
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_25N",
+        "wall_ms": 32.8835,
+        "similarity_pct": 86.89463246113492,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 73.78926492226984,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.137,
+        "ref_compression_mm": 0.10854861111111111,
+        "bulge_mm": 0.2443
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_30N",
+        "wall_ms": 32.9774,
+        "similarity_pct": 87.08655876143561,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 74.17311752287124,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.1639,
+        "ref_compression_mm": 0.13025833333333334,
+        "bulge_mm": 0.2933
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_35N",
+        "wall_ms": 32.8364,
+        "similarity_pct": 87.28945227889633,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 74.57890455779268,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.1906,
+        "ref_compression_mm": 0.15196805555555556,
+        "bulge_mm": 0.3424
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_40N",
+        "wall_ms": 32.634,
+        "similarity_pct": 87.49920030708208,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 74.99840061416417,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.2171,
+        "ref_compression_mm": 0.17367777777777776,
+        "bulge_mm": 0.3916
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_45N",
+        "wall_ms": 11.4078,
+        "similarity_pct": 87.6879278357111,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 75.37585567142219,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.2435,
+        "ref_compression_mm": 0.19538750000000002,
+        "bulge_mm": 0.4408
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_50N",
+        "wall_ms": 12.1885,
+        "similarity_pct": 87.88497217068647,
+        "kinematics_pct": 100.0,
+        "deformation_pct": 75.76994434137292,
+        "tilt_deg": 0.0,
+        "compression_mm": 0.2697,
+        "ref_compression_mm": 0.21709722222222222,
+        "bulge_mm": 0.49
+      }
+    ],
+    "mujoco_4_0_1": [
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.100_rep=0001.json",
+        "wall_ms": 5.056166999565903,
+        "similarity_pct": 61.99047664712034,
+        "kinematics_pct": 61.99047664712034,
+        "pos_err_mm": 2.4455918041921567,
+        "yaw_err_deg": 1.4787190446372611
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.400_rep=0001.json",
+        "wall_ms": 4.798292000486981,
+        "similarity_pct": 45.70969647552796,
+        "kinematics_pct": 45.70969647552796,
+        "pos_err_mm": 2.9714041795157753,
+        "yaw_err_deg": 4.371798248804048
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.700_rep=0001.json",
+        "wall_ms": 5.190374999074265,
+        "similarity_pct": 52.78277417886223,
+        "kinematics_pct": 52.78277417886223,
+        "pos_err_mm": 2.1940027652363563,
+        "yaw_err_deg": 2.0474962091055136
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.000_rep=0001.json",
+        "wall_ms": 5.034792004153132,
+        "similarity_pct": 56.83834371131652,
+        "kinematics_pct": 56.83834371131652,
+        "pos_err_mm": 1.8714484417382113,
+        "yaw_err_deg": 1.368363614558334
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.300_rep=0001.json",
+        "wall_ms": 4.321291999076493,
+        "similarity_pct": 76.60444659153629,
+        "kinematics_pct": 76.60444659153629,
+        "pos_err_mm": 0.9991367091489304,
+        "yaw_err_deg": 0.7745919284434916
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.000_rep=0001.json",
+        "wall_ms": 4.966250002325978,
+        "similarity_pct": 63.97281394383179,
+        "kinematics_pct": 63.97281394383179,
+        "pos_err_mm": 2.4659927392832977,
+        "yaw_err_deg": 0.5685865092533392
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.300_rep=0001.json",
+        "wall_ms": 4.6212079978431575,
+        "similarity_pct": 41.99208944986515,
+        "kinematics_pct": 41.99208944986515,
+        "pos_err_mm": 3.3396970230468908,
+        "yaw_err_deg": 4.210091760137324
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.600_rep=0001.json",
+        "wall_ms": 5.2348749959492125,
+        "similarity_pct": 45.05716627230999,
+        "kinematics_pct": 45.05716627230999,
+        "pos_err_mm": 2.7957556939125543,
+        "yaw_err_deg": 1.5492882555397212
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.900_rep=0001.json",
+        "wall_ms": 4.557457999908365,
+        "similarity_pct": 59.09886049474722,
+        "kinematics_pct": 59.09886049474722,
+        "pos_err_mm": 2.044705949647228,
+        "yaw_err_deg": 0.048242364992381444
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.200_rep=0001.json",
+        "wall_ms": 3.9919159971759655,
+        "similarity_pct": 50.88708661883112,
+        "kinematics_pct": 50.88708661883112,
+        "pos_err_mm": 1.9547312602701856,
+        "yaw_err_deg": 1.8924731853169696
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.500_rep=0001.json",
+        "wall_ms": 3.5089169978164136,
+        "similarity_pct": 95.13246349411901,
+        "kinematics_pct": 95.13246349411901,
+        "pos_err_mm": 0.24320448035201925,
+        "yaw_err_deg": 0.011659692567506515
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.300_rep=0001.json",
+        "wall_ms": 5.117708002217114,
+        "similarity_pct": 76.0671153561623,
+        "kinematics_pct": 76.0671153561623,
+        "pos_err_mm": 1.6864929637744368,
+        "yaw_err_deg": 0.6947814625880728
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.600_rep=0001.json",
+        "wall_ms": 4.548124998109415,
+        "similarity_pct": 90.74516064593648,
+        "kinematics_pct": 90.74516064593648,
+        "pos_err_mm": 0.762164017092561,
+        "yaw_err_deg": 0.20746187595926022
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.900_rep=0001.json",
+        "wall_ms": 4.59729100111872,
+        "similarity_pct": 91.79421288315572,
+        "kinematics_pct": 91.79421288315572,
+        "pos_err_mm": 0.4787883877925232,
+        "yaw_err_deg": 0.05248137072019734
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.200_rep=0001.json",
+        "wall_ms": 4.463584002223797,
+        "similarity_pct": 61.592490869937635,
+        "kinematics_pct": 61.592490869937635,
+        "pos_err_mm": 1.8859647019862533,
+        "yaw_err_deg": 0.4607984555713268
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.500_rep=0001.json",
+        "wall_ms": 3.81716600531945,
+        "similarity_pct": 86.22395879749658,
+        "kinematics_pct": 86.22395879749658,
+        "pos_err_mm": 0.6485778962062353,
+        "yaw_err_deg": 0.29531196034399854
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.200_rep=0001.json",
+        "wall_ms": 4.825707997952122,
+        "similarity_pct": 84.20544340096478,
+        "kinematics_pct": 84.20544340096478,
+        "pos_err_mm": 1.2595156687965796,
+        "yaw_err_deg": 0.4078054279441642
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.500_rep=0001.json",
+        "wall_ms": 4.919415994663723,
+        "similarity_pct": 50.40453686692169,
+        "kinematics_pct": 50.40453686692169,
+        "pos_err_mm": 2.9882386416550384,
+        "yaw_err_deg": 1.5012023028703583
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.800_rep=0001.json",
+        "wall_ms": 4.640582999854814,
+        "similarity_pct": 35.410937003937015,
+        "kinematics_pct": 35.410937003937015,
+        "pos_err_mm": 3.673685509251027,
+        "yaw_err_deg": 3.6205836889261267
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.100_rep=0001.json",
+        "wall_ms": 4.605207999702543,
+        "similarity_pct": 47.50526763982137,
+        "kinematics_pct": 47.50526763982137,
+        "pos_err_mm": 2.1219406619745267,
+        "yaw_err_deg": 1.966984145849691
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.400_rep=0001.json",
+        "wall_ms": 4.1297919960925356,
+        "similarity_pct": 67.10945009225901,
+        "kinematics_pct": 67.10945009225901,
+        "pos_err_mm": 1.6349788028108472,
+        "yaw_err_deg": 0.22531303048701834
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.200_rep=0001.json",
+        "wall_ms": 4.537000000709668,
+        "similarity_pct": 77.3681089696108,
+        "kinematics_pct": 77.3681089696108,
+        "pos_err_mm": 1.8659137738260492,
+        "yaw_err_deg": 0.2943345633354887
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.500_rep=0001.json",
+        "wall_ms": 4.649832997529302,
+        "similarity_pct": 70.8100790629544,
+        "kinematics_pct": 70.8100790629544,
+        "pos_err_mm": 1.9258362830532425,
+        "yaw_err_deg": 2.1860326969795785
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.800_rep=0001.json",
+        "wall_ms": 4.1337500006193295,
+        "similarity_pct": 72.92962463191026,
+        "kinematics_pct": 72.92962463191026,
+        "pos_err_mm": 1.3371556982782233,
+        "yaw_err_deg": 1.607605468577709
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.100_rep=0001.json",
+        "wall_ms": 4.119459001231007,
+        "similarity_pct": 80.45630026451003,
+        "kinematics_pct": 80.45630026451003,
+        "pos_err_mm": 0.8254065478413495,
+        "yaw_err_deg": 0.6659840422396563
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.400_rep=0001.json",
+        "wall_ms": 3.2716670029913075,
+        "similarity_pct": 70.19351735168529,
+        "kinematics_pct": 70.19351735168529,
+        "pos_err_mm": 1.4880870823975385,
+        "yaw_err_deg": 0.10392984873153359
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.100_rep=0001.json",
+        "wall_ms": 4.146416998992208,
+        "similarity_pct": 86.08045632878449,
+        "kinematics_pct": 86.08045632878449,
+        "pos_err_mm": 1.3125455528357235,
+        "yaw_err_deg": 0.5203743464536447
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.400_rep=0001.json",
+        "wall_ms": 4.2971670045517385,
+        "similarity_pct": 62.773139134287526,
+        "kinematics_pct": 62.773139134287526,
+        "pos_err_mm": 0.5865043990195791,
+        "yaw_err_deg": 4.629628518702767
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.700_rep=0001.json",
+        "wall_ms": 4.5587499989778735,
+        "similarity_pct": 50.534222598207435,
+        "kinematics_pct": 50.534222598207435,
+        "pos_err_mm": 2.508038470997718,
+        "yaw_err_deg": 4.00079581197904
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.000_rep=0001.json",
+        "wall_ms": 4.1688339988468215,
+        "similarity_pct": 26.850695655859724,
+        "kinematics_pct": 26.850695655859724,
+        "pos_err_mm": 3.175278976248176,
+        "yaw_err_deg": 5.840047024697542
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.300_rep=0001.json",
+        "wall_ms": 3.869792002660688,
+        "similarity_pct": 47.71221489566868,
+        "kinematics_pct": 47.71221489566868,
+        "pos_err_mm": 1.6128429766739765,
+        "yaw_err_deg": 2.619833451207549
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.100_rep=0001.json",
+        "wall_ms": 4.45354099792894,
+        "similarity_pct": 82.70726292068746,
+        "kinematics_pct": 82.70726292068746,
+        "pos_err_mm": 0.5046549683073003,
+        "yaw_err_deg": 1.9383823512615996
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.400_rep=0001.json",
+        "wall_ms": 4.736209004477132,
+        "similarity_pct": 65.04286829167908,
+        "kinematics_pct": 65.04286829167908,
+        "pos_err_mm": 2.28343219412889,
+        "yaw_err_deg": 1.1995656143021391
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.700_rep=0001.json",
+        "wall_ms": 4.7731249942444265,
+        "similarity_pct": 37.850577836795594,
+        "kinematics_pct": 37.850577836795594,
+        "pos_err_mm": 3.294826323034361,
+        "yaw_err_deg": 2.364960977126167
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.000_rep=0001.json",
+        "wall_ms": 4.462207994947676,
+        "similarity_pct": 58.77284498691506,
+        "kinematics_pct": 58.77284498691506,
+        "pos_err_mm": 0.3802444176695202,
+        "yaw_err_deg": 2.579562565823518
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.300_rep=0001.json",
+        "wall_ms": 3.5078330038231798,
+        "similarity_pct": 77.78733345824803,
+        "kinematics_pct": 77.78733345824803,
+        "pos_err_mm": 0.5832028457500741,
+        "yaw_err_deg": 1.2034510571248318
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.000_rep=0001.json",
+        "wall_ms": 4.885290996753611,
+        "similarity_pct": 96.89903721331582,
+        "kinematics_pct": 96.89903721331582,
+        "pos_err_mm": 0.2753015507883867,
+        "yaw_err_deg": 0.12147526470117784
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.300_rep=0001.json",
+        "wall_ms": 4.627249996701721,
+        "similarity_pct": 73.03073585748893,
+        "kinematics_pct": 73.03073585748893,
+        "pos_err_mm": 2.5741164271120343,
+        "yaw_err_deg": 0.5572363168549261
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.600_rep=0001.json",
+        "wall_ms": 4.944499996781815,
+        "similarity_pct": 58.53451296874492,
+        "kinematics_pct": 58.53451296874492,
+        "pos_err_mm": 2.2216647361503368,
+        "yaw_err_deg": 3.387273596215889
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.900_rep=0001.json",
+        "wall_ms": 4.516167005931493,
+        "similarity_pct": 45.9606677862895,
+        "kinematics_pct": 45.9606677862895,
+        "pos_err_mm": 2.224761250386573,
+        "yaw_err_deg": 3.331350684530623
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.200_rep=0001.json",
+        "wall_ms": 4.082915998878889,
+        "similarity_pct": 20.369148530409287,
+        "kinematics_pct": 20.369148530409287,
+        "pos_err_mm": 3.3659821929447746,
+        "yaw_err_deg": 5.053528603189241
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.500_rep=0001.json",
+        "wall_ms": 3.5613750005722977,
+        "similarity_pct": 85.89785957832369,
+        "kinematics_pct": 85.89785957832369,
+        "pos_err_mm": 0.6983801918852246,
+        "yaw_err_deg": 0.12371419940899402
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.300_rep=0001.json",
+        "wall_ms": 4.547625001578126,
+        "similarity_pct": 63.05299934938618,
+        "kinematics_pct": 63.05299934938618,
+        "pos_err_mm": 0.973775138886599,
+        "yaw_err_deg": 3.2465604535426063
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.600_rep=0001.json",
+        "wall_ms": 4.591665994666982,
+        "similarity_pct": 36.868439379290095,
+        "kinematics_pct": 36.868439379290095,
+        "pos_err_mm": 3.8050081039743326,
+        "yaw_err_deg": 1.1989258341898519
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.900_rep=0001.json",
+        "wall_ms": 3.360375005286187,
+        "similarity_pct": 64.54016140136278,
+        "kinematics_pct": 64.54016140136278,
+        "pos_err_mm": 1.7607772220215643,
+        "yaw_err_deg": 0.2645274523861404
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.200_rep=0001.json",
+        "wall_ms": 4.555458996037487,
+        "similarity_pct": 75.99155377893538,
+        "kinematics_pct": 75.99155377893538,
+        "pos_err_mm": 1.1990531347201665,
+        "yaw_err_deg": 0.07297900963185842
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.500_rep=0001.json",
+        "wall_ms": 2.131041001121048,
+        "similarity_pct": 93.82468533304356,
+        "kinematics_pct": 93.82468533304356,
+        "pos_err_mm": 0.24308306679135114,
+        "yaw_err_deg": 0.2424072238277306
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.200_rep=0001.json",
+        "wall_ms": 4.71645799552789,
+        "similarity_pct": 83.43453881192167,
+        "kinematics_pct": 83.43453881192167,
+        "pos_err_mm": 1.1284638212576228,
+        "yaw_err_deg": 0.8739303474861478
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.500_rep=0001.json",
+        "wall_ms": 4.667207998863887,
+        "similarity_pct": 95.52763401515651,
+        "kinematics_pct": 95.52763401515651,
+        "pos_err_mm": 0.330234673126964,
+        "yaw_err_deg": 0.06272071446783292
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.800_rep=0001.json",
+        "wall_ms": 4.25241699849721,
+        "similarity_pct": 83.39676211601517,
+        "kinematics_pct": 83.39676211601517,
+        "pos_err_mm": 1.0265423554808166,
+        "yaw_err_deg": 0.04428571634477355
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.100_rep=0001.json",
+        "wall_ms": 3.9909580009407364,
+        "similarity_pct": 81.35335230059665,
+        "kinematics_pct": 81.35335230059665,
+        "pos_err_mm": 0.9018408079945702,
+        "yaw_err_deg": 0.30110657055721424
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.400_rep=0001.json",
+        "wall_ms": 3.073957996093668,
+        "similarity_pct": 83.05739928084598,
+        "kinematics_pct": 83.05739928084598,
+        "pos_err_mm": 0.5486750889562347,
+        "yaw_err_deg": 0.8217919899583392
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.200_rep=0001.json",
+        "wall_ms": 4.235792002873495,
+        "similarity_pct": 67.20165898323607,
+        "kinematics_pct": 67.20165898323607,
+        "pos_err_mm": 1.6284080598599522,
+        "yaw_err_deg": 1.9906622654792456
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.500_rep=0001.json",
+        "wall_ms": 3.6069159978069365,
+        "similarity_pct": 64.66471022368336,
+        "kinematics_pct": 64.66471022368336,
+        "pos_err_mm": 1.683595757889634,
+        "yaw_err_deg": 0.6820596795664554
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.800_rep=0001.json",
+        "wall_ms": 2.9138749960111454,
+        "similarity_pct": 79.37208103529554,
+        "kinematics_pct": 79.37208103529554,
+        "pos_err_mm": 1.0140953350478632,
+        "yaw_err_deg": 0.2395188419689924
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.100_rep=0001.json",
+        "wall_ms": 2.5121670041698962,
+        "similarity_pct": 91.65482921587859,
+        "kinematics_pct": 91.65482921587859,
+        "pos_err_mm": 0.3308236467037113,
+        "yaw_err_deg": 0.32376457123978664
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.400_rep=0001.json",
+        "wall_ms": 1.889291001134552,
+        "similarity_pct": 98.72520264344621,
+        "kinematics_pct": 98.72520264344621,
+        "pos_err_mm": 0.04695466311856133,
+        "yaw_err_deg": 0.0548828330949145
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.100_rep=0001.json",
+        "wall_ms": 4.575375001877546,
+        "similarity_pct": 55.33264477193127,
+        "kinematics_pct": 55.33264477193127,
+        "pos_err_mm": 3.1728321656250644,
+        "yaw_err_deg": 0.28584553411946884
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.400_rep=0001.json",
+        "wall_ms": 4.445750004379079,
+        "similarity_pct": 67.42151987487655,
+        "kinematics_pct": 67.42151987487655,
+        "pos_err_mm": 2.0941961238495574,
+        "yaw_err_deg": 1.9075085623490662
+      },
+      {
+        "category": "mit_push",
+        "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.700_rep=0001.json",
+        "wall_ms": 4.581916997267399,
+        "similarity_pct": 88.51052983693786,
+        "kinematics_pct": 88.51052983693786,
+        "pos_err_mm": 0.24417338231673225,
+        "yaw_err_deg": 0.7803717870364171
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082006.json",
+        "wall_ms": 31.377667000924703,
+        "similarity_pct": 89.64966789508325,
+        "kinematics_pct": 89.64966789508325,
+        "rmse_opening": 0.03884019109806805
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082048.json",
+        "wall_ms": 26.87612499721581,
+        "similarity_pct": 81.38786504442554,
+        "kinematics_pct": 81.38786504442554,
+        "rmse_opening": 0.06806008076724103
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082440.json",
+        "wall_ms": 25.733707996550947,
+        "similarity_pct": 77.45657480002829,
+        "kinematics_pct": 77.45657480002829,
+        "rmse_opening": 0.07696983933423951
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082754.json",
+        "wall_ms": 36.05316700122785,
+        "similarity_pct": 91.09638253480297,
+        "kinematics_pct": 91.09638253480297,
+        "rmse_opening": 0.03442808902208897
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082839.json",
+        "wall_ms": 28.137125002103858,
+        "similarity_pct": 85.5527115921883,
+        "kinematics_pct": 85.5527115921883,
+        "rmse_opening": 0.04935643395402681
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082918.json",
+        "wall_ms": 41.85704200062901,
+        "similarity_pct": 72.51236193587395,
+        "kinematics_pct": 72.51236193587395,
+        "rmse_opening": 0.11195829528716672
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_082943.json",
+        "wall_ms": 27.859750000061467,
+        "similarity_pct": 77.40355789792783,
+        "kinematics_pct": 77.40355789792783,
+        "rmse_opening": 0.07649547915292412
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083018.json",
+        "wall_ms": 28.24999999575084,
+        "similarity_pct": 79.97990174037037,
+        "kinematics_pct": 79.97990174037037,
+        "rmse_opening": 0.06834280496493085
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083104.json",
+        "wall_ms": 37.96679199876962,
+        "similarity_pct": 88.14479614139603,
+        "kinematics_pct": 88.14479614139603,
+        "rmse_opening": 0.04574582031952622
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083226.json",
+        "wall_ms": 30.459250003332272,
+        "similarity_pct": 67.59942444291478,
+        "kinematics_pct": 67.59942444291478,
+        "rmse_opening": 0.08863139082996395
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083309.json",
+        "wall_ms": 26.21908400033135,
+        "similarity_pct": 79.17460928917576,
+        "kinematics_pct": 79.17460928917576,
+        "rmse_opening": 0.0481110504199374
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083421.json",
+        "wall_ms": 24.90416699583875,
+        "similarity_pct": 88.77808226001551,
+        "kinematics_pct": 88.77808226001551,
+        "rmse_opening": 0.02550795898755313
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083502.json",
+        "wall_ms": 28.65362500597257,
+        "similarity_pct": 88.0983409120047,
+        "kinematics_pct": 88.0983409120047,
+        "rmse_opening": 0.031708013057138704
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083546.json",
+        "wall_ms": 29.437750003125984,
+        "similarity_pct": 89.71843440339337,
+        "kinematics_pct": 89.71843440339337,
+        "rmse_opening": 0.027640606949893263
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083636.json",
+        "wall_ms": 24.648291000630707,
+        "similarity_pct": 84.09731946130022,
+        "kinematics_pct": 84.09731946130022,
+        "rmse_opening": 0.03641915376081093
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083814.json",
+        "wall_ms": 24.680582995642908,
+        "similarity_pct": 83.8541255813067,
+        "kinematics_pct": 83.8541255813067,
+        "rmse_opening": 0.03603429937820101
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_083938.json",
+        "wall_ms": 30.402750002394896,
+        "similarity_pct": 77.10190798298378,
+        "kinematics_pct": 77.10190798298378,
+        "rmse_opening": 0.07828834867379424
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084028.json",
+        "wall_ms": 36.429125000722706,
+        "similarity_pct": 77.39383807397182,
+        "kinematics_pct": 77.39383807397182,
+        "rmse_opening": 0.07371306800264908
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084115.json",
+        "wall_ms": 30.35950000048615,
+        "similarity_pct": 74.28334871152575,
+        "kinematics_pct": 74.28334871152575,
+        "rmse_opening": 0.08393536368679465
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084214.json",
+        "wall_ms": 23.82016699993983,
+        "similarity_pct": 74.4416881146876,
+        "kinematics_pct": 74.4416881146876,
+        "rmse_opening": 0.0815746401311043
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084307.json",
+        "wall_ms": 13.730166996538173,
+        "similarity_pct": 64.8714137438197,
+        "kinematics_pct": 64.8714137438197,
+        "rmse_opening": 0.08927336104890476
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084334.json",
+        "wall_ms": 29.53150000394089,
+        "similarity_pct": 74.66655663187265,
+        "kinematics_pct": 74.66655663187265,
+        "rmse_opening": 0.08638347485220098
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084420.json",
+        "wall_ms": 28.814375000365544,
+        "similarity_pct": 72.50799903029639,
+        "kinematics_pct": 72.50799903029639,
+        "rmse_opening": 0.0878205622177736
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084503.json",
+        "wall_ms": 25.99341700260993,
+        "similarity_pct": 76.23258336556691,
+        "kinematics_pct": 76.23258336556691,
+        "rmse_opening": 0.07662636142064659
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084540.json",
+        "wall_ms": 36.74304100422887,
+        "similarity_pct": 75.66010290191112,
+        "kinematics_pct": 75.66010290191112,
+        "rmse_opening": 0.07359061991822569
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084633.json",
+        "wall_ms": 26.949915998557117,
+        "similarity_pct": 77.09751446967871,
+        "kinematics_pct": 77.09751446967871,
+        "rmse_opening": 0.06918422550926875
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084708.json",
+        "wall_ms": 23.66858299501473,
+        "similarity_pct": 72.72574486167093,
+        "kinematics_pct": 72.72574486167093,
+        "rmse_opening": 0.08433413634325714
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084756.json",
+        "wall_ms": 28.82458300155122,
+        "similarity_pct": 71.52791540684038,
+        "kinematics_pct": 71.52791540684038,
+        "rmse_opening": 0.0900507403524205
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084858.json",
+        "wall_ms": 28.516416998172645,
+        "similarity_pct": 71.35414016301576,
+        "kinematics_pct": 71.35414016301576,
+        "rmse_opening": 0.0953113482177053
+      },
+      {
+        "category": "ur12e_gripper",
+        "id": "ep_20261128_084931.json",
+        "wall_ms": 14.63858300121501,
+        "similarity_pct": 70.70207782523157,
+        "kinematics_pct": 70.70207782523157,
+        "rmse_opening": 0.06839300870265032
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+2.0deg",
+        "wall_ms": 60.49620800331468,
+        "similarity_pct": 93.86895002199583,
+        "kinematics_pct": 93.86895002199583,
+        "drift_deg": 0.6131049978004164,
+        "clearance_mm": -0.10729124296359784
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+3.0deg",
+        "wall_ms": 61.11712499841815,
+        "similarity_pct": 90.73465057827896,
+        "kinematics_pct": 90.73465057827896,
+        "drift_deg": 0.9265349421721041,
+        "clearance_mm": -0.10619918329826672
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+4.5deg",
+        "wall_ms": 67.13020800088998,
+        "similarity_pct": 85.96729847100825,
+        "kinematics_pct": 85.96729847100825,
+        "drift_deg": 1.4032701528991751,
+        "clearance_mm": -0.10878875320694502
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+6.0deg",
+        "wall_ms": 72.54529200145043,
+        "similarity_pct": 81.69967746670231,
+        "kinematics_pct": 81.69967746670231,
+        "drift_deg": 1.8300322533297688,
+        "clearance_mm": -0.10774004069347663
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+8.0deg",
+        "wall_ms": 69.57191699621035,
+        "similarity_pct": 74.59031021838044,
+        "kinematics_pct": 74.59031021838044,
+        "drift_deg": 2.540968978161956,
+        "clearance_mm": -0.10937448417552148
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+10.0deg",
+        "wall_ms": 66.79629100108286,
+        "similarity_pct": 66.86271397637718,
+        "kinematics_pct": 66.86271397637718,
+        "drift_deg": 3.313728602362282,
+        "clearance_mm": -0.10264264206147518
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+12.0deg",
+        "wall_ms": 64.36845799908042,
+        "similarity_pct": 58.266155770453096,
+        "kinematics_pct": 58.266155770453096,
+        "drift_deg": 4.17338442295469,
+        "clearance_mm": -0.10306458143263288
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+14.0deg",
+        "wall_ms": 63.76674999773968,
+        "similarity_pct": 48.76474392834517,
+        "kinematics_pct": 48.76474392834517,
+        "drift_deg": 5.123525607165483,
+        "clearance_mm": -0.10723343405025405
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+16.0deg",
+        "wall_ms": 61.559540998132434,
+        "similarity_pct": 37.7571509545102,
+        "kinematics_pct": 37.7571509545102,
+        "drift_deg": 6.2242849045489805,
+        "clearance_mm": -0.11053179095287836
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+17.5deg",
+        "wall_ms": 62.41887500073062,
+        "similarity_pct": 28.029341786414296,
+        "kinematics_pct": 28.029341786414296,
+        "drift_deg": 7.197065821358571,
+        "clearance_mm": -0.11213946242977571
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+19.0deg",
+        "wall_ms": 61.23837499762885,
+        "similarity_pct": 16.754874249263953,
+        "kinematics_pct": 16.754874249263953,
+        "drift_deg": 8.324512575073605,
+        "clearance_mm": -0.11358292062992048
+      },
+      {
+        "category": "leaning_bolt",
+        "id": "lean_+20.0deg",
+        "wall_ms": 61.32600000273669,
+        "similarity_pct": 8.286757000987633,
+        "kinematics_pct": 8.286757000987633,
+        "drift_deg": 9.171324299901237,
+        "clearance_mm": -0.1146196606192796
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_5N",
+        "wall_ms": 1.2732089962810278,
+        "similarity_pct": 45.49284885047259,
+        "kinematics_pct": 90.98569770094518,
+        "deformation_pct": 0.0,
+        "tilt_deg": 0.18028604598109652,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_10N",
+        "wall_ms": 0.8847499993862584,
+        "similarity_pct": 40.997248389108584,
+        "kinematics_pct": 81.99449677821717,
+        "deformation_pct": 0.0,
+        "tilt_deg": 0.3601100644356565,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_15N",
+        "wall_ms": 0.8156249969033524,
+        "similarity_pct": 36.503751870242176,
+        "kinematics_pct": 73.00750374048435,
+        "deformation_pct": 0.0,
+        "tilt_deg": 0.5398499251903128,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_20N",
+        "wall_ms": 0.7980000009411015,
+        "similarity_pct": 32.01380658616721,
+        "kinematics_pct": 64.02761317233443,
+        "deformation_pct": 0.0,
+        "tilt_deg": 0.7194477365533113,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_25N",
+        "wall_ms": 0.7574170012958348,
+        "similarity_pct": 27.522941820489876,
+        "kinematics_pct": 55.04588364097975,
+        "deformation_pct": 0.0,
+        "tilt_deg": 0.899082327180405,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_30N",
+        "wall_ms": 0.7390000027953647,
+        "similarity_pct": 23.02856042819968,
+        "kinematics_pct": 46.05712085639936,
+        "deformation_pct": 0.0,
+        "tilt_deg": 1.0788575828720128,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_35N",
+        "wall_ms": 0.7493750017601997,
+        "similarity_pct": 18.533320645738925,
+        "kinematics_pct": 37.06664129147785,
+        "deformation_pct": 0.0,
+        "tilt_deg": 1.258667174170443,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_40N",
+        "wall_ms": 0.7299169956240803,
+        "similarity_pct": 14.038080930739994,
+        "kinematics_pct": 28.07616186147999,
+        "deformation_pct": 0.0,
+        "tilt_deg": 1.4384767627704003,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_45N",
+        "wall_ms": 0.7404170028166845,
+        "similarity_pct": 9.542841292838594,
+        "kinematics_pct": 19.085682585677187,
+        "deformation_pct": 0.0,
+        "tilt_deg": 1.6182863482864562,
+        "compression_mm": 0.0
+      },
+      {
+        "category": "parallel_pinch",
+        "id": "pinch_50N",
+        "wall_ms": 0.7223749998956919,
+        "similarity_pct": 5.0476017416699825,
+        "kinematics_pct": 10.095203483339965,
+        "deformation_pct": 0.0,
+        "tilt_deg": 1.7980959303332007,
+        "compression_mm": 0.0
+      }
+    ]
+  }
+}
