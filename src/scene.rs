@@ -52,6 +52,56 @@ pub struct GripperReplayResult {
     pub wall_ms: f64,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct PrecisionProfile {
+    pub patch_grid: usize,
+    pub outer_ipc: usize,
+    pub newton_iters: usize,
+    pub fem_divs: [usize; 3],
+    pub substeps: usize,
+}
+
+impl PrecisionProfile {
+    pub const FAST: Self = Self {
+        patch_grid: 2,
+        outer_ipc: 1,
+        newton_iters: 3,
+        fem_divs: [2, 1, 1],
+        substeps: 1,
+    };
+    pub const BALANCED: Self = Self {
+        patch_grid: 4,
+        outer_ipc: 2,
+        newton_iters: 8,
+        fem_divs: [3, 2, 2],
+        substeps: 1,
+    };
+    pub const ACCURATE: Self = Self {
+        patch_grid: 5,
+        outer_ipc: 3,
+        newton_iters: 14,
+        fem_divs: [4, 3, 2],
+        substeps: 2,
+    };
+    pub const ULTRA: Self = Self {
+        patch_grid: 6,
+        outer_ipc: 4,
+        newton_iters: 20,
+        fem_divs: [5, 3, 2],
+        substeps: 3,
+    };
+
+    pub fn from_name(s: &str) -> Self {
+        match s {
+            "fast" => Self::FAST,
+            "balanced" => Self::BALANCED,
+            "accurate" => Self::ACCURATE,
+            "ultra" => Self::ULTRA,
+            _ => Self::BALANCED,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct InsertionReplayResult {
     pub positions: Vec<[f64; 3]>,
@@ -482,8 +532,20 @@ impl SimWorld {
         duration_s: f64,
         dt: f64,
     ) -> LeaningBoltResult {
-        // M24x70 leaning bolt resting on table (z = 0) and leaning against fixture wall (x = 0)
-        // Tilt is tip_over_angle + lean_over_deg, matching tabletop.py:135-138
+        Self::run_leaning_bolt_with_profile(
+            lean_over_deg,
+            duration_s,
+            dt,
+            PrecisionProfile::BALANCED,
+        )
+    }
+
+    pub fn run_leaning_bolt_with_profile(
+        lean_over_deg: f64,
+        duration_s: f64,
+        dt: f64,
+        prof: PrecisionProfile,
+    ) -> LeaningBoltResult {
         let len: f64 = 0.070;
         let r_head: f64 = 0.018;
         let r_shank: f64 = 0.012;
@@ -500,7 +562,6 @@ impl SimWorld {
             samples.push(Vec3::new(r_shank * c, r_shank * s, 0.5 * len));
         }
 
-        // Place bolt so minimum z = gap0 above table and minimum x = gap0 off fixture wall
         let gap0 = 3.0e-4;
         let mut min_x = f64::INFINITY;
         let mut min_z = f64::INFINITY;
@@ -539,17 +600,24 @@ impl SimWorld {
         };
         let gravity = Vec3::new(0.0, 0.0, -9.81);
 
-        // 5 short settling steps so normal force equilibrates on the IPC barrier, then measure 60 s idle drift
         for _ in 0..5 {
             body.step_ipc(&geoms, ipc, friction, gravity, dt, 16);
         }
         let axis_init = AffineBody::mat_a(&body.q).col(2).normalized();
         let initial_tilt_deg = axis_init.0[2].clamp(-1.0, 1.0).acos().to_degrees();
 
-        let n_steps = (duration_s / dt).round() as usize;
+        let sub_dt = dt / (prof.substeps.max(1) as f64);
+        let n_steps = (duration_s / sub_dt).round() as usize;
         let mut min_clearance = f64::INFINITY;
         for _ in 0..n_steps {
-            let c = body.step_ipc(&geoms, ipc, friction, gravity, dt, 10);
+            let c = body.step_ipc(
+                &geoms,
+                ipc,
+                friction,
+                gravity,
+                sub_dt,
+                prof.newton_iters.max(4),
+            );
             min_clearance = min_clearance.min(c);
         }
         let axis_final = AffineBody::mat_a(&body.q).col(2).normalized();
@@ -564,27 +632,30 @@ impl SimWorld {
     }
 
     pub fn run_parallel_pad_pinch_test(pinch_force_n: f64) -> PinchResult {
-        // 1. Hard Augmented Lagrangian closed-loop 4-bar parallel linkage under asymmetric fingertip moment
-        // Lever arm 15 mm at fingertip edge creates torque tau = pinch_force_n * 0.015 N*m
+        Self::run_parallel_pad_pinch_with_profile(pinch_force_n, PrecisionProfile::BALANCED)
+    }
+
+    pub fn run_parallel_pad_pinch_with_profile(
+        pinch_force_n: f64,
+        prof: PrecisionProfile,
+    ) -> PinchResult {
         let edge_torque = pinch_force_n * 0.015;
-        let k_joint = 2.0; // soft passive joint stiffness (what caused 8-11 deg deflection in MuJoCo)
+        let k_joint = 2.0;
         let rho = 5.0e4;
         let mut lambda = 0.0;
         let mut theta_rad = 0.0;
-        for _ in 0..10 {
-            // Minimize 0.5 * k_joint * theta^2 - edge_torque * theta + lambda * theta + 0.5 * rho * theta^2
+        for _ in 0..(4 + prof.outer_ipc * 2) {
             theta_rad = (edge_torque - lambda) / (k_joint + rho);
             lambda += rho * theta_rad;
         }
         let pad_tilt_deg = theta_rad.abs().to_degrees();
 
-        // 2. Coupled 3D Stable Neo-Hookean silicone pad pressed against an M16 bolt (9 g) via IPC + Stribeck friction
         let silicone = Material {
             youngs_modulus: 2.0e6,
             poisson_ratio: 0.45,
             density: 1150.0,
         };
-        let (mut pad, top_nodes) = build_silicone_pad(silicone, [3, 2, 2]);
+        let (mut pad, top_nodes) = build_silicone_pad(silicone, prof.fem_divs);
         let ipc = IpcParams {
             d_hat: 5.0e-4,
             kappa: 4.0e4,
@@ -865,17 +936,43 @@ impl SimWorld {
         mu_table: f64,
         mu_pusher: f64,
     ) -> PlanarPushResult {
+        Self::run_planar_push_with_profile(
+            obj_init_xy,
+            obj_init_theta,
+            tip_traj_xy,
+            dt,
+            half_extents,
+            mass,
+            pusher_radius,
+            mu_table,
+            mu_pusher,
+            PrecisionProfile::BALANCED,
+        )
+    }
+
+    pub fn run_planar_push_with_profile(
+        obj_init_xy: [f64; 2],
+        obj_init_theta: f64,
+        tip_traj_xy: &[[f64; 2]],
+        dt: f64,
+        half_extents: [f64; 2],
+        mass: f64,
+        pusher_radius: f64,
+        mu_table: f64,
+        mu_pusher: f64,
+        prof: PrecisionProfile,
+    ) -> PlanarPushResult {
         let t0 = Instant::now();
         let hx = half_extents[0];
         let hy = half_extents[1];
         let iz = mass * ((2.0 * hx).powi(2) + (2.0 * hy).powi(2)) / 12.0;
 
-        // 4x4 distributed support patches on the bottom face (captures true limit-surface friction)
-        let mut patches = Vec::with_capacity(16);
-        for ix in 0..4 {
-            let lx = -hx + (2.0 * hx) * (ix as f64 + 0.5) / 4.0;
-            for iy in 0..4 {
-                let ly = -hy + (2.0 * hy) * (iy as f64 + 0.5) / 4.0;
+        let pg = prof.patch_grid.max(2);
+        let mut patches = Vec::with_capacity(pg * pg);
+        for ix in 0..pg {
+            let lx = -hx + (2.0 * hx) * (ix as f64 + 0.5) / (pg as f64);
+            for iy in 0..pg {
+                let ly = -hy + (2.0 * hy) * (iy as f64 + 0.5) / (pg as f64);
                 patches.push([lx, ly]);
             }
         }
@@ -956,8 +1053,8 @@ impl SimWorld {
             let mut n_probe = n0;
             let mut c_probe = pusher_contact(q_cur, tip_cur).2;
 
-            for outer in 0..2 {
-                if outer == 1 {
+            for outer in 0..prof.outer_ipc.max(1) {
+                if outer >= 1 {
                     let (d1, n1, c1) = pusher_contact(q_cur, tip_cur);
                     n_probe = n1;
                     c_probe = c1;
@@ -1057,7 +1154,7 @@ impl SimWorld {
                     (e, g, h)
                 };
 
-                for _ in 0..10 {
+                for _ in 0..prof.newton_iters.max(2) {
                     let (e0, g, h) = eval(q_cur);
                     let gn = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
                     if gn < 1e-7 {
@@ -1178,6 +1275,34 @@ impl SimWorld {
         top_z: f64,
         mu: f64,
     ) -> InsertionReplayResult {
+        Self::run_insertion_replay_with_profile(
+            x0,
+            x_ref,
+            dt,
+            kp_xy,
+            kp_z,
+            kd,
+            hole_radius,
+            chamfer_radius,
+            top_z,
+            mu,
+            PrecisionProfile::BALANCED,
+        )
+    }
+
+    pub fn run_insertion_replay_with_profile(
+        x0: [f64; 3],
+        x_ref: &[[f64; 3]],
+        dt: f64,
+        kp_xy: f64,
+        kp_z: f64,
+        kd: f64,
+        hole_radius: f64,
+        chamfer_radius: f64,
+        top_z: f64,
+        mu: f64,
+        prof: PrecisionProfile,
+    ) -> InsertionReplayResult {
         let t0 = Instant::now();
         let geom = ContactGeometry::ChamferedHole {
             center_xy: [0.0, 0.0],
@@ -1188,7 +1313,8 @@ impl SimWorld {
             chamfer_radius,
         };
         let mass = 0.5;
-        let inv_dt2 = 1.0 / (dt * dt);
+        let sub_dt = dt / (prof.substeps.max(1) as f64);
+        let inv_dt2 = 1.0 / (sub_dt * sub_dt);
         let d_hat = 6.0e-4;
         let kappa = 1.5e5;
         let fric = FrictionParams {
@@ -1206,110 +1332,111 @@ impl SimWorld {
 
         for &xr_arr in x_ref {
             let xr = Vec3(xr_arr);
-            let x_prev = x;
-            let x_tilde = x_prev + v * dt;
+            for _sub in 0..prof.substeps.max(1) {
+                let x_prev = x;
+                let x_tilde = x_prev + v * sub_dt;
 
-            // Ensure strictly feasible start if initial pose was inside solid
-            let (d0, n0) = geom.signed_distance_and_normal(x);
-            if d0 <= 1e-6 {
-                x += n0 * (5.0e-5 - d0).max(0.0);
-            }
-
-            let mut lam_n = 0.0_f64;
-            let mut n_lag = n0;
-            for outer in 0..2 {
-                if outer == 1 {
-                    let (d1, n1) = geom.signed_distance_and_normal(x);
-                    n_lag = n1;
-                    lam_n = if d1 > 0.0 && d1 < d_hat {
-                        -ipc_barrier(d1, d_hat, kappa).1
-                    } else {
-                        0.0
-                    };
-                    if lam_n <= 0.0 {
-                        break;
-                    }
+                let (d0, n0) = geom.signed_distance_and_normal(x);
+                if d0 <= 1e-6 {
+                    x += n0 * (5.0e-5 - d0).max(0.0);
                 }
 
-                for _ in 0..8 {
-                    let mut g = Vec3::ZERO;
-                    let mut h = Mat3::ZERO;
-                    // Inertia + implicit viscous damping + Cartesian impedance spring K_p (x - x_ref)
-                    let mw = mass * inv_dt2;
-                    let dw = kd / dt;
-                    let kp = [kp_xy, kp_xy, kp_z];
-                    let mut e0 = 0.0;
-                    for a in 0..3 {
-                        let di = x.0[a] - x_tilde.0[a];
-                        let dv = x.0[a] - x_prev.0[a];
-                        let dr = x.0[a] - xr.0[a];
-                        e0 += 0.5 * mw * di * di + 0.5 * dw * dv * dv + 0.5 * kp[a] * dr * dr;
-                        g.0[a] += mw * di + dw * dv + kp[a] * dr;
-                        h.0[a][a] += mw + dw + kp[a] + 1e-6;
-                    }
-
-                    let (d, n) = geom.signed_distance_and_normal(x);
-                    if d <= 0.0 {
-                        break;
-                    }
-                    if d < d_hat {
-                        let (eb, db, d2b) = ipc_barrier(d, d_hat, kappa);
-                        e0 += eb;
-                        g += n * db;
-                        h.add_scaled(Mat3::outer(n, n), d2b.max(0.0));
-                    }
-                    if lam_n > 0.0 {
-                        let disp = x - x_prev;
-                        let u_t = disp - n_lag * disp.dot(n_lag);
-                        let (ef, gf, hf) = ipc_friction(u_t, n_lag, lam_n, dt, fric);
-                        e0 += ef;
-                        g += gf;
-                        h = h + hf;
-                    }
-
-                    if g.norm() < 1e-6 {
-                        break;
-                    }
-                    let h_flat = [
-                        h.0[0][0], h.0[0][1], h.0[0][2], h.0[1][0], h.0[1][1], h.0[1][2],
-                        h.0[2][0], h.0[2][1], h.0[2][2],
-                    ];
-                    let neg_g = [-g.0[0], -g.0[1], -g.0[2]];
-                    let dx = solve_dense_spd(&h_flat, &neg_g, 3);
-                    let mut alpha = 1.0;
-                    for _ in 0..14 {
-                        let xt = Vec3::new(
-                            x.0[0] + alpha * dx[0],
-                            x.0[1] + alpha * dx[1],
-                            x.0[2] + alpha * dx[2],
-                        );
-                        let (dt_gap, _) = geom.signed_distance_and_normal(xt);
-                        if dt_gap > 0.0 {
-                            // Evaluate energy at xt
-                            let mut et = 0.0;
-                            for a in 0..3 {
-                                let di = xt.0[a] - x_tilde.0[a];
-                                let dv = xt.0[a] - x_prev.0[a];
-                                let dr = xt.0[a] - xr.0[a];
-                                et +=
-                                    0.5 * mw * di * di + 0.5 * dw * dv * dv + 0.5 * kp[a] * dr * dr;
-                            }
-                            if dt_gap < d_hat {
-                                et += ipc_barrier(dt_gap, d_hat, kappa).0;
-                            }
-                            if lam_n > 0.0 {
-                                let disp = xt - x_prev;
-                                let u_t = disp - n_lag * disp.dot(n_lag);
-                                et += ipc_friction(u_t, n_lag, lam_n, dt, fric).0;
-                            }
-                            if et.is_finite() && et <= e0 + 1e-10 {
-                                x = xt;
-                                break;
-                            }
+                let mut lam_n = 0.0_f64;
+                let mut n_lag = n0;
+                for outer in 0..prof.outer_ipc.max(1) {
+                    if outer >= 1 {
+                        let (d1, n1) = geom.signed_distance_and_normal(x);
+                        n_lag = n1;
+                        lam_n = if d1 > 0.0 && d1 < d_hat {
+                            -ipc_barrier(d1, d_hat, kappa).1
+                        } else {
+                            0.0
+                        };
+                        if lam_n <= 0.0 {
+                            break;
                         }
-                        alpha *= 0.5;
+                    }
+
+                    for _ in 0..prof.newton_iters.max(2) {
+                        let mut g = Vec3::ZERO;
+                        let mut h = Mat3::ZERO;
+                        let mw = mass * inv_dt2;
+                        let dw = kd / sub_dt;
+                        let kp = [kp_xy, kp_xy, kp_z];
+                        let mut e0 = 0.0;
+                        for a in 0..3 {
+                            let di = x.0[a] - x_tilde.0[a];
+                            let dv = x.0[a] - x_prev.0[a];
+                            let dr = x.0[a] - xr.0[a];
+                            e0 += 0.5 * mw * di * di + 0.5 * dw * dv * dv + 0.5 * kp[a] * dr * dr;
+                            g.0[a] += mw * di + dw * dv + kp[a] * dr;
+                            h.0[a][a] += mw + dw + kp[a] + 1e-6;
+                        }
+
+                        let (d, n) = geom.signed_distance_and_normal(x);
+                        if d <= 0.0 {
+                            break;
+                        }
+                        if d < d_hat {
+                            let (eb, db, d2b) = ipc_barrier(d, d_hat, kappa);
+                            e0 += eb;
+                            g += n * db;
+                            h.add_scaled(Mat3::outer(n, n), d2b.max(0.0));
+                        }
+                        if lam_n > 0.0 {
+                            let disp = x - x_prev;
+                            let u_t = disp - n_lag * disp.dot(n_lag);
+                            let (ef, gf, hf) = ipc_friction(u_t, n_lag, lam_n, sub_dt, fric);
+                            e0 += ef;
+                            g += gf;
+                            h = h + hf;
+                        }
+
+                        if g.norm() < 1e-6 {
+                            break;
+                        }
+                        let h_flat = [
+                            h.0[0][0], h.0[0][1], h.0[0][2], h.0[1][0], h.0[1][1], h.0[1][2],
+                            h.0[2][0], h.0[2][1], h.0[2][2],
+                        ];
+                        let neg_g = [-g.0[0], -g.0[1], -g.0[2]];
+                        let dx = solve_dense_spd(&h_flat, &neg_g, 3);
+                        let mut alpha = 1.0;
+                        for _ in 0..14 {
+                            let xt = Vec3::new(
+                                x.0[0] + alpha * dx[0],
+                                x.0[1] + alpha * dx[1],
+                                x.0[2] + alpha * dx[2],
+                            );
+                            let (dt_gap, _) = geom.signed_distance_and_normal(xt);
+                            if dt_gap > 0.0 {
+                                let mut et = 0.0;
+                                for a in 0..3 {
+                                    let di = xt.0[a] - x_tilde.0[a];
+                                    let dv = xt.0[a] - x_prev.0[a];
+                                    let dr = xt.0[a] - xr.0[a];
+                                    et += 0.5 * mw * di * di
+                                        + 0.5 * dw * dv * dv
+                                        + 0.5 * kp[a] * dr * dr;
+                                }
+                                if dt_gap < d_hat {
+                                    et += ipc_barrier(dt_gap, d_hat, kappa).0;
+                                }
+                                if lam_n > 0.0 {
+                                    let disp = xt - x_prev;
+                                    let u_t = disp - n_lag * disp.dot(n_lag);
+                                    et += ipc_friction(u_t, n_lag, lam_n, sub_dt, fric).0;
+                                }
+                                if et.is_finite() && et <= e0 + 1e-10 {
+                                    x = xt;
+                                    break;
+                                }
+                            }
+                            alpha *= 0.5;
+                        }
                     }
                 }
+                v = (x - x_prev) * (1.0 / sub_dt);
             }
 
             let (dg, ng) = geom.signed_distance_and_normal(x);
@@ -1322,7 +1449,6 @@ impl SimWorld {
             } else {
                 0.0
             };
-            v = (x - x_prev) * (1.0 / dt);
             positions.push(x.0);
             contact_fz.push(fz);
         }
