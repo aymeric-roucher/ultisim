@@ -207,6 +207,9 @@ def accuracy_unit(case_name: str, sim: str, options: dict, binary: str, data: di
         if data["items"][part]:
             m = eval_unit(case_name, sim, options, data, fitted, part)
             m.pop("trial_ms")
+            err = m.pop("trial_err")
+            if part == "test":
+                out["test_trial_err"] = err  # per trial, in pack order (the same order for every simulator)
             out[part] = m
     print(f"[ultibench] {case_name} / {sim} done in {time.perf_counter() - t0:.0f} s", flush=True)
     return out
@@ -218,7 +221,7 @@ def latency_unit(case_name: str, sim: str, options: dict, binary: str, data: dic
     m = eval_unit(case_name, sim, options, data, fitted, part)
     ms = np.asarray(m["trial_ms"])
     return {"part": part, "n_trials": len(ms), "median_ms": float(np.median(ms)), "p90_ms": float(np.percentile(ms, 90)),
-            case.speed_key: m[case.speed_key], "score": m["score"]}
+            case.speed_key: m[case.speed_key], "score": m["score"], "trial_ms": m["trial_ms"]}
 
 
 def batch_push_unit(sim: str, options: dict, binary: str, data: dict, fitted: dict, cores: list[int]) -> dict:
@@ -423,6 +426,9 @@ def self_test() -> None:
               ("mit_push", {"solver": "bogus"}, ValueError, "'legacy' or 'world'")]
     if not world_ok:
         errors.append(("mit_push", {"solver": "world"}, RuntimeError, "has no `world push` scene"))
+    for mode in ("insertion_replay", "peg_rollout"):
+        if not uc.world_scene_supported(b, uc.WORLD_SCENES[mode]):
+            errors.append((mode, {"solver": "world"}, RuntimeError, f"has no `world {uc.WORLD_SCENES[mode]}` scene"))
     for mode, options, exc, text in errors:
         try:
             uc.ultisim_command(mode, options)
@@ -436,9 +442,13 @@ def self_test() -> None:
         assert "does not apply options" in str(e), str(e)
     else:
         raise AssertionError("the binary accepted an option no mode applies")
-    for solver, line, want in [("legacy", "1 2 3 -0.001 0.0002 500 7.5", (1, 2, 3, -0.001, 0.0002, 7.5)),
-                               ("world", "1 2 3 -0.001 500 7.5 40 300 0.0002", (1, 2, 3, -0.001, 0.0002, 7.5))]:
-        assert uc.parse_push_line(line, solver) == want, (solver, uc.parse_push_line(line, solver))
+    legacy = uc.parse_push_line("1 2 3 -0.001 0.0002 500 7.5", "legacy")
+    assert legacy == (1, 2, 3, -0.001, 0.0002, 7.5), legacy
+    world = uc.parse_push_line("1 2 3 -0.001 500 7.5 40 300", "world")
+    assert world[:4] + world[5:] == (1, 2, 3, -0.001, 7.5) and math.isnan(world[4]), world
+    if world_ok:  # the World push scene runs end to end on one recorded-like push
+        out = uc.ultisim_bin("mit_push", "0 0 0 0.01 0.3 0.2 3 -0.06 0 -0.055 0 -0.05 0\n", {"solver": "world"})
+        assert len(out.split()) == 8, out
     print(f"self-test ok ({len(commands)} commands, {len(errors) + 1} errors, 2 output formats; world push "
           f"{'supported' if world_ok else 'not in this binary'})")
 

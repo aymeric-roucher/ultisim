@@ -304,7 +304,7 @@ def push_errors(trials: Items, finals: list[tuple[float, float, float]]) -> dict
     yaw_rmse = float(np.sqrt(np.mean(np.square(yaw))))
     return {"pos_rmse_mm": pos_rmse, "yaw_rmse_deg": yaw_rmse, "score": pos_rmse + 0.5 * yaw_rmse,
             "similarity_pct": float(np.mean(sims)), "pos_median_mm": float(np.median(pos)),
-            "n_pos_err_over_10mm": int(np.sum(np.asarray(pos) > 10.0))}
+            "n_pos_err_over_10mm": int(np.sum(np.asarray(pos) > 10.0)), "trial_err": pos}
 
 
 def push_xml(s: dict, p: dict) -> str:
@@ -380,10 +380,12 @@ def push_eval_mujoco(trials: Items, meta: Meta, f: Fitted) -> Metrics:
 
 def parse_push_line(line: str, solver: str) -> tuple[float, float, float, float, float, float]:
     """(fx, fy, fth, min_gap_m, median_contact_gap_m, wall_ms). Legacy columns: fx fy fth min_gap median_gap sps
-    wall_ms; World columns: fx fy fth min_gap sps wall_ms newton_iters steps median_gap."""
+    wall_ms; World columns (main 3cdaf5c): fx fy fth min_gap sps wall_ms newton_iters steps, no median gap (NaN)."""
     v = [float(x) for x in line.split()]
     if solver == "world":
-        return v[0], v[1], v[2], v[3], v[8], v[5]
+        assert len(v) == 8, f"world push: expected 8 columns, got {len(v)}"
+        return v[0], v[1], v[2], v[3], float("nan"), v[5]
+    assert len(v) == 7, f"mit_push: expected 7 columns, got {len(v)}"
     return v[0], v[1], v[2], v[3], v[4], v[6]
 
 
@@ -580,6 +582,7 @@ def bolt_aggregate(rows: list[dict]) -> Metrics:
     out["max_drift_deg"] = max(r["drift_deg"] for r in rows)
     out["score"] = out["drift_deg"]
     out["trial_ms"] = [r["wall_ms"] for r in rows]
+    out["trial_err"] = [r["drift_deg"] for r in rows]
     out["sim_s_per_wall_s"] = BOLT_IDLE_S * len(rows) / (sum(out["trial_ms"]) * 1e-3)
     return out
 
@@ -768,7 +771,8 @@ def peg_metrics(rows: list[dict], gaps: list[float]) -> Metrics:
             "force_rmse_contact_N": float(np.sqrt(np.mean(np.sum((f_sim[contact] - f_meas[contact]) ** 2, axis=1)))),
             "score": pos + frmse, "n_windows": len(rows), "min_gap_mm": min(gaps) * 1e3 if gaps else float("nan"),
             "max_start_shift_mm": max(r.get("start_shift_mm", 0.0) for r in rows),
-            "window_steps_per_s": len(rows) * PEG_H / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms}
+            "window_steps_per_s": len(rows) * PEG_H / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
+            "trial_err": [r["pos_err_mm"] for r in rows]}
 
 
 def peg_windows(e: dict) -> range:
@@ -927,7 +931,8 @@ def ring_scores(eps: Items, preds: list[tuple[np.ndarray, np.ndarray]], trial_ms
         fz.append(fr)
     return {"pos_rmse_mm": float(np.mean(pos)), "fz_rmse_N": float(np.mean(fz)), "similarity_pct": float(np.mean(sims)),
             "score": 100.0 - float(np.mean(sims)), "min_gap_mm": min(gaps) * 1e3 if math.isfinite(min(gaps)) else float("nan"),
-            "ctrl_steps_per_s": sum(len(e["x_ref"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms}
+            "ctrl_steps_per_s": sum(len(e["x_ref"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
+            "trial_err": pos}
 
 
 def ring_eval_ultisim(eps: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
@@ -1069,7 +1074,8 @@ def grip_scores(eps: Items, preds: list[np.ndarray], trial_ms: list[float]) -> M
         rm.append(r)
         sims.append(100.0 * max(0.0, 1.0 - r / max(ref, 0.15)))
     return {"opening_rmse": float(np.mean(rm)), "similarity_pct": float(np.mean(sims)), "score": float(np.mean(rm)),
-            "ctrl_steps_per_s": sum(len(e["cmds"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms}
+            "ctrl_steps_per_s": sum(len(e["cmds"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
+            "trial_err": rm}
 
 
 def grip_eval_ultisim(eps: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
@@ -1137,6 +1143,8 @@ ELASTO_THICKNESS = {"Elastosil_11": 0.002, "Elastosil_21": 0.002, "Elastosil_85"
 E_GRID = [2e4, 4e4, 7e4, 1.2e5, 2.0e5, 3.5e5, 6.0e5, 1.0e6, 1.6e6, 2.5e6, 4.0e6]
 MJ_FLEX_DEFAULT = {"n_xy": 4, "relax_steps": 10, "relax_gain": 1e-5}
 MJ_FLEX_SPACE: dict[str, list] = {"n_xy": [3, 4, 5, 6], "relax_steps": [4, 10, 20, 35], "relax_gain": [3e-6, 1e-5, 3e-5]}
+# relax_gain caps a stiffness-scaled step (main's working-tree edit of ultibench_v3.py): step = min(gain,
+# 0.08 h / max(E, 1e4)), each move clamped to a quarter of the thickness, so stiff materials do not diverge.
 
 
 def elasto_material(name: str) -> str:
@@ -1173,7 +1181,8 @@ def elasto_scores(specs: Items, preds: list[tuple[np.ndarray, np.ndarray]], tria
         sims.append(100.0 * max(0.0, 1.0 - rmse / max(rms_r, 0.5)))
         rel.append(rmse / rms_r)
     return {"force_rel_rmse": float(np.mean(rel)), "n_diverged": int(np.sum(~np.isfinite(rel))), "similarity_pct": float(np.mean(sims)), "score": float(np.mean(rel)),
-            "points_per_s": sum(len(s["dx_m"]) for s in specs) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms}
+            "points_per_s": sum(len(s["dx_m"]) for s in specs) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
+            "trial_err": rel}
 
 
 def elasto_eval_ultisim(specs: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
@@ -1221,9 +1230,10 @@ def elasto_eval_mujoco(specs: Items, meta: Meta, f: Fitted) -> Metrics:
             d.qpos[0::3] = (sx - 1.0) * x0[:, 0]
             d.qpos[1::3] = (sy - 1.0) * x0[:, 1]
             d.qpos[2::3] = (sz - 1.0) * x0[:, 2]
+            step_z = min(s["relax_gain"], 0.08 * h / max(f["params"][sp["material"]], 1e4))
             for _ in range(s["relax_steps"]):  # relax the free thickness under fixed x, y clamps
                 mujoco.mj_forward(m, d)
-                d.qpos[2::3] += s["relax_gain"] * d.qfrc_passive[2::3]
+                d.qpos[2::3] += np.clip(step_z * d.qfrc_passive[2::3], -0.25 * h, 0.25 * h)
             mujoco.mj_forward(m, d)
             fx[k] = -float(d.qfrc_passive[[3 * i for i in x_pos]].sum())
             fy[k] = -float(d.qfrc_passive[[3 * i + 1 for i in y_pos]].sum())
