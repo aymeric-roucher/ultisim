@@ -1,7 +1,7 @@
 """Render all 3 UltiBench v0.2 charts in a clean Anthropic-inspired editorial theme.
 
 Reads saved measured benchmark outputs (`benchmarks/pareto_results.json` and
-`benchmarks/ultibench_results.json`) — zero simulation re-run needed (< 2 s).
+`benchmarks/ultibench_results.json`), so re-rendering takes under 2 seconds.
 
 Outputs:
   1. assets/ultibench_pareto.png (+ .svg)
