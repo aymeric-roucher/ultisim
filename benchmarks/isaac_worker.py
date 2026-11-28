@@ -194,7 +194,10 @@ def ring_isaac(eps: list[dict], meta: dict, f: dict) -> dict:
     return uc.ring_scores(eps, preds, trial_ms, [float("nan")])
 
 
-def gripper_isaac(eps: list[dict], meta: dict, f: dict) -> dict:
+def gripper_isaac_raw(eps: list[dict], f: dict) -> tuple[list[np.ndarray], list[float]]:
+    """Unclamped openings per episode (the part stop is applied afterwards, so one simulation scores every stop).
+    Episodes start from the recorded opening by posing the finger, without rebuilding the PhysX scene (from
+    main's working-tree edit of isaac_worker.py)."""
     s, p = f["settings"], f["params"]
     dt_phys = 0.002 * s["dt_scale"]
     world, stage = new_world(dt_phys)
@@ -222,8 +225,14 @@ def gripper_isaac(eps: list[dict], meta: dict, f: dict) -> dict:
     preds, trial_ms = [], []
     for ep in eps:
         sub = max(1, round(ep["dt"] / dt_phys))
+        q0 = 0.8 * max(0.0, min(1.0, 1.0 - float(ep["meas"][0])))
+        target.Set(math.degrees(q0))
+        finger.set_world_pose(position=np.array([0.0, 0.04, 0.2]),
+                              orientation=np.array([math.cos(q0 / 2.0), math.sin(q0 / 2.0), 0.0, 0.0]))
+        finger.set_linear_velocity(np.zeros(3))
+        finger.set_angular_velocity(np.zeros(3))
+        world.step(render=False)
         t0 = time.perf_counter()
-        world.reset()
         pr = np.empty(len(ep["cmds"]))
         for k in range(len(ep["cmds"])):
             target.Set(math.degrees(0.8 * max(0.0, min(1.0, 1.0 - float(ep["cmds"][max(0, k - lag)])))))
@@ -231,11 +240,19 @@ def gripper_isaac(eps: list[dict], meta: dict, f: dict) -> dict:
                 world.step(render=False)
             _, quat = finger.get_world_pose()
             ang = 2.0 * math.atan2(float(quat[1]), float(quat[0]))
-            pr[k] = max(p["stop"], min(1.0, 1.0 - max(0.0, min(0.8, abs(ang))) / 0.8))
+            pr[k] = max(0.0, min(1.0, 1.0 - max(0.0, min(0.8, abs(ang))) / 0.8))
         trial_ms.append((time.perf_counter() - t0) * 1e3)
         preds.append(pr)
     world.clear_instance()
-    return uc.grip_scores(eps, preds, trial_ms)
+    return preds, trial_ms
+
+
+def gripper_score(eps: list[dict], raw: tuple[list[np.ndarray], list[float]], stop: float) -> dict:
+    return uc.grip_scores(eps, [np.maximum(stop, pr) for pr in raw[0]], raw[1])
+
+
+def gripper_isaac(eps: list[dict], meta: dict, f: dict) -> dict:
+    return gripper_score(eps, gripper_isaac_raw(eps, f), f["params"]["stop"])
 
 
 def biaxial_warp(specs: list[dict], meta: dict, f: dict) -> dict:
@@ -335,6 +352,18 @@ def fit_default(name: str, train: list[dict], meta: dict) -> dict:
         params = {"mu_table": best[1], "mu_pusher": best[2]}
         return {"settings": ISAAC_DEFAULT, "params": params, "train_score": best[0],
                 "on_grid_edge": {k: params[k] in (grid[k][0], grid[k][-1]) for k in params}}
+    if name == "ur12e_gripper":  # exhaustive grid: one simulation per (damp, lag) scores every stop
+        grid = ISAAC_PHYS_GRIDS[name]
+        best = None
+        for damp in grid["damp"]:
+            for lag in grid["lag"]:
+                raw = gripper_isaac_raw(train, {"settings": ISAAC_DEFAULT, "params": {"damp": damp, "lag": lag}})
+                for stop in grid["stop"]:
+                    sc = gripper_score(train, raw, stop)["score"]
+                    if best is None or sc < best[0]:
+                        best = (sc, {"damp": damp, "stop": stop, "lag": lag})
+        return {"settings": ISAAC_DEFAULT, "params": best[1], "train_score": best[0],
+                "on_grid_edge": {k: v in (grid[k][0], grid[k][-1]) for k, v in best[1].items()}}
     fit = uc.fit_cd(lambda p: run(ISAAC_DEFAULT, p), ISAAC_PHYS_GRIDS[name], ISAAC_START[name], SPEED[name], rounds=1)
     fit["settings"] = ISAAC_DEFAULT
     return fit
@@ -384,11 +413,13 @@ def main() -> None:
                 if data["items"][part]:
                     m = EVAL[name](data["items"][part], data["meta"], fitted)
                     ms = np.asarray(m.pop("trial_ms"))
+                    err = m.pop("trial_err")
                     r[part] = m
                     if part == "test":
+                        r["test_trial_err"] = err
                         r["latency"] = {"part": "test", "n_trials": len(ms), "median_ms": float(np.median(ms)),
                                         "p90_ms": float(np.percentile(ms, 90)), SPEED[name]: m[SPEED[name]],
-                                        "score": m["score"]}
+                                        "score": m["score"], "trial_ms": ms.tolist()}
             res[label] = r
         print(f"[isaac_worker] {name}: done in {time.perf_counter() - t0:.0f} s", flush=True)
         out["cases"][name] = res
