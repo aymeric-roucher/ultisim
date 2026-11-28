@@ -139,12 +139,10 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
     ax.text(0.985, 0.025, "Worse:\nslower,\nmore error", transform=ax.transAxes, ha="right", va="bottom",
             fontsize=ANNOT_SIZE, color="#A13A2A", fontweight="bold", linespacing=1.15)
     ax.set_xlabel(f"Duration ratio: Ultisim time / {opponent} time (log scale; left of 1x = Ultisim faster)")
-    ax.set_ylabel(f"Error reduction vs {opponent}")
+    ax.set_ylabel(f"Error reduction vs {opponent}\n(higher is better)")
 
     if not paired:
-        ax.text(0.36, 0.72, "PENDING", transform=ax.transAxes, ha="center", va="center", fontsize=56,
-                fontweight="bold", color="#EAEAEA", zorder=0.8)
-        ax.text(0.36, 0.25, "No paired data yet.\nRun benchmarks/compare_vs_isaac.py\non a Linux NVIDIA GPU host.",
+        ax.text(0.36, 0.25, "PENDING\nNo paired data yet:\nawaiting a Linux NVIDIA GPU run",
                 transform=ax.transAxes, ha="center", va="center", fontsize=ANNOT_SIZE + 2, color=INK,
                 bbox=dict(boxstyle="round,pad=0.7", fc="white", ec=INK, lw=1.2))
         top = add_title(fig, f"Ultisim vs {opponent}: paired per-trial comparison pending",
@@ -158,7 +156,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
                   title="Regime (markers used once data arrives)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
         bottom = footnote(fig, f"Error reduction = 1 \u2212 Ultisim error / {opponent} error; +100% means Ultisim has zero error.")
-        fig.subplots_adjust(left=0.115, right=0.68, top=top - 0.04, bottom=bottom)
+        fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)
         save(fig, out_stem)
         return
 
@@ -168,7 +166,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
         sy = [p["err_red_pct"] for p in sub]
         inside = [p["err_red_raw"] >= -100.0 for p in sub]
         ax.scatter([x for x, k in zip(sx, inside) if k], [y for y, k in zip(sy, inside) if k], c=color, marker=marker,
-                   alpha=0.45, s=30, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
+                   alpha=0.55, s=30, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
         ax.scatter([x for x, k in zip(sx, inside) if not k], [-100.0] * inside.count(False), facecolors="none",
                    edgecolors=color, marker=marker, s=30, linewidths=1.1, zorder=10, clip_on=False)
         mx, my = float(np.median(sx)), float(np.median(sy))
@@ -196,7 +194,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
     bottom = footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials fall below \u2212100% (lowest \u2212{-lowest:,.0f}%) and are "
              "drawn at \u2212100%.\nError reduction = 1 \u2212 Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
              "same run as the headline chart.")
-    fig.subplots_adjust(left=0.115, right=0.68, top=top - 0.04, bottom=bottom)
+    fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)
     save(fig, out_stem)
 
 
