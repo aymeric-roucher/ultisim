@@ -1,4 +1,6 @@
 /target
 /data
 /.venv
+__pycache__/
+*.pyc
 Cargo.lock
