@@ -89,7 +89,7 @@ impl Sdf for BoxShape {
 }
 
 /// Rigid pose x_world = r * x_local + t.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub r: Mat3,
     pub t: Vec3,
@@ -425,7 +425,7 @@ impl SolverOptions {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stats {
     pub steps: usize,
     pub rejected: usize,
@@ -543,6 +543,35 @@ struct StepCtx {
     free: Vec<bool>,
     kin_pose: Vec<Pose>,
     fric: Vec<FricTerm>,
+}
+
+/// Everything `advance_to` changes: with the World's static data (bodies, shapes, options) it
+/// determines the future exactly. `World::restore(snapshot)` then stepping replays bit for bit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldState {
+    pub x: Vec<Vec3>,
+    pub v: Vec<Vec3>,
+    pub time: f64,
+    pub dt: f64,
+    pub kappa: f64,
+    kappa_balanced: bool,
+    fine: Vec<bool>,
+    anchors: HashMap<usize, Vec3>,
+    /// Per kinematic body: (pose, target, t_target).
+    kin: Vec<(Pose, Pose, f64)>,
+    pub stats: Stats,
+}
+
+impl WorldState {
+    /// Heap + inline bytes of this state (hash map counted at its bucket capacity).
+    pub fn bytes(&self) -> usize {
+        use std::mem::size_of;
+        size_of::<Self>()
+            + (self.x.capacity() + self.v.capacity()) * size_of::<Vec3>()
+            + self.fine.capacity()
+            + self.anchors.capacity() * (size_of::<(usize, Vec3)>() + 1)
+            + self.kin.capacity() * size_of::<(Pose, Pose, f64)>()
+    }
 }
 
 #[derive(Clone)]
@@ -2086,6 +2115,46 @@ impl World {
             av = av_n;
         }
         grad
+    }
+
+    /// Not for a World recording a tape or replaying lagged friction (that state is not captured).
+    pub fn snapshot(&self) -> WorldState {
+        assert!(self.tape.is_none() && self.replay.is_none(), "snapshot: tape recording and lag replay are not captured");
+        WorldState {
+            x: self.x.clone(),
+            v: self.v.clone(),
+            time: self.time,
+            dt: self.dt,
+            kappa: self.kappa,
+            kappa_balanced: self.kappa_balanced,
+            fine: self.fine.clone(),
+            anchors: self.anchors.clone(),
+            kin: self.kinematics.iter().map(|k| (k.pose, k.target, k.t_target)).collect(),
+            stats: self.stats.clone(),
+        }
+    }
+
+    /// Load a state taken from a World with the same static data (same scene builder).
+    pub fn restore(&mut self, s: &WorldState) {
+        assert!(self.tape.is_none() && self.replay.is_none(), "restore: tape recording and lag replay are not captured");
+        assert!(
+            s.x.len() == self.x.len() && s.kin.len() == self.kinematics.len() && s.fine.len() == self.fine.len(),
+            "snapshot from a different scene"
+        );
+        self.x.clone_from(&s.x);
+        self.v.clone_from(&s.v);
+        self.time = s.time;
+        self.dt = s.dt;
+        self.kappa = s.kappa;
+        self.kappa_balanced = s.kappa_balanced;
+        self.fine.clone_from(&s.fine);
+        self.anchors.clone_from(&s.anchors);
+        for (k, &(pose, target, t_target)) in self.kinematics.iter_mut().zip(&s.kin) {
+            k.pose = pose;
+            k.target = target;
+            k.t_target = t_target;
+        }
+        self.stats.clone_from(&s.stats);
     }
 
     /// Run `f` on an independent copy of this world for every parameter set, in parallel threads.

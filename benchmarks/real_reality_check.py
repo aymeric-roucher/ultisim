@@ -117,8 +117,34 @@ def body_pose(d: mujoco.MjData, bid: int) -> tuple[np.ndarray, np.ndarray]:
     return d.xpos[bid].copy(), d.xmat[bid].reshape(3, 3).copy()
 
 
+ARM_LINK_BODIES = ("base_link_inertia", "shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link",
+                   "wrist_2_link", "wrist_3_link", "flange", "tool0", "gripper/base_mount", "gripper/base")
+
+
+def write_link_fixture(n: int = 20, seed: int = 1) -> None:
+    """MuJoCo world poses of every rigid arm body (base_link at the origin) for random joint vectors."""
+    m = robot_model()
+    d = mujoco.MjData(m)
+    rng = np.random.default_rng(seed)
+    ids = [m.body(b).id for b in ARM_LINK_BODIES]
+    lines = []
+    for _ in range(n):
+        q = rng.uniform(-np.pi, np.pi, 6)
+        d.qpos[:] = 0.0
+        d.qpos[:6] = q
+        mujoco.mj_kinematics(m, d)
+        row = list(q)
+        for b in ids:
+            p_b, r_b = body_pose(d, b)
+            row += [*p_b, *r_b.ravel()]
+        lines.append(" ".join(f"{v:.17g}" for v in row))
+    (FIXTURES / "ur12e_links_mujoco.txt").write_text(
+        f"# q[6] then per body ({' '.join(ARM_LINK_BODIES)}): pos[3] rot[9 row-major]\n" + "\n".join(lines) + "\n")
+
+
 def write_fixtures(n_fk: int = 40, seed: int = 0) -> None:
     """MuJoCo forward kinematics, body Jacobian and settled 2F-140 linkage, as plain text for tests."""
+    write_link_fixture()
     m = robot_model()
     d = mujoco.MjData(m)
     rng = np.random.default_rng(seed)
