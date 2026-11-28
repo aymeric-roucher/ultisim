@@ -59,8 +59,8 @@ def panels(n: int) -> tuple[plt.Figure, list[plt.Axes]]:
 
 def header(fig: plt.Figure, title: str, report: dict) -> None:
     hw = report["hardware"]
-    fig.text(0.04, 0.975, title, fontsize=14, fontweight="bold", color=INK, va="top")
-    fig.text(0.04, 0.945, f"{hw['cpu']} | GPU {hw['gpu']} | MuJoCo {hw['mujoco']} | train-only fits, test split shown",
+    fig.text(0.04, 0.99, title, fontsize=14, fontweight="bold", color=INK, va="top")
+    fig.text(0.04, 0.935, f"{hw['cpu']} | GPU {hw['gpu']} | MuJoCo {hw['mujoco']} | train-only fits, test split shown",
              fontsize=8.5, color=MUTED, va="top")
 
 
@@ -87,7 +87,7 @@ def chart_regimes(report: dict) -> None:
         ax.set_title(f"{name}{tag}: {m}", fontsize=9.5, fontweight="bold", color=INK, loc="left")
         ax.set_xlabel("test error / MuJoCo default (lower is better)", fontsize=8, color=MUTED)
     header(fig, "UltiBench: error against real ground truth, every simulator", report)
-    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    fig.tight_layout(rect=(0, 0, 1, 0.90))
     for ext in ("png", "svg"):
         fig.savefig(ASSETS / f"ultibench_regimes.{ext}", facecolor=BG)
     plt.close(fig)
@@ -111,7 +111,7 @@ def chart_pareto(report: dict) -> None:
         ax.set_xlabel(f"{sk} (one pinned core, exclusive; log)", fontsize=8, color=MUTED)
         ax.set_ylabel(f"test {m}", fontsize=8, color=MUTED)
     header(fig, "UltiBench: accuracy vs speed at the same CPU reservation (down and right is better)", report)
-    fig.tight_layout(rect=(0, 0, 1, 0.92))
+    fig.tight_layout(rect=(0, 0, 1, 0.90))
     for ext in ("png", "svg"):
         fig.savefig(ASSETS / f"ultibench_pareto.{ext}", facecolor=BG)
     plt.close(fig)
