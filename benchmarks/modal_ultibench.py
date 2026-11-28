@@ -143,12 +143,28 @@ def run_gpu(isaac_args: list[str], isaac: bool) -> dict:
     return out
 
 
+def merge_gpu_part(report: dict, g: dict) -> None:
+    report["modal"]["gpu_container"] = {"image": "full", "compute": "A10G", "cpu": CPUS, "hardware": g["hardware"]}
+    report["batched"]["mujoco_warp_gpu"] = g["mujoco_warp_gpu"]
+    if "isaac" in g:
+        ir = g["isaac"]
+        report["startup"]["isaac_kit_boot_s"] = ir["kit_boot_s"]
+        report["batched"]["isaac_physx_gpu"] = ir["batched_gpu"]
+        for name, sims in ir["cases"].items():
+            if name in report["cases"]:
+                report["cases"][name]["sims"].update(sims)
+
+
 @app.local_entrypoint()
 def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: bool = False, no_gpu: bool = False,
-         isaac_cases: str = "", out: str = str(ROOT / "benchmarks" / "ultibench_results_modal.json")) -> None:
+         gpu_only: bool = False, gpu_part: str = "", isaac_cases: str = "",
+         out: str = str(ROOT / "benchmarks" / "ultibench_results_modal.json")) -> None:
+    """Default: CPU and GPU parts in one app. --gpu-only runs just the A10G part and saves OUT stem + _gpu_part.json;
+    --no-gpu --gpu-part PATH runs the CPU part and merges a saved GPU part (two separate apps, same pack)."""
     import ultibench as ub
 
     assert (ROOT / "benchmarks" / "ultibench_pack.json.gz").exists(), "build the pack first: ultibench.py --make-pack"
+    p = Path(out)
     bench_args = [a for spec in ultisim.split(";") for a in ("--ultisim", spec)]
     isaac_args = []
     if subset:
@@ -159,22 +175,19 @@ def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: b
     if isaac_cases:
         isaac_args += ["--cases", isaac_cases]
     t0 = time.time()
+    if gpu_only:
+        g = run_gpu.remote(isaac_args, not no_isaac)
+        p.with_name(p.stem + "_gpu_part.json").write_text(json.dumps(g, indent=1) + "\n")
+        print(f"Saved {p.with_name(p.stem + '_gpu_part.json')}")
+        return
     gpu_call = None if no_gpu else run_gpu.spawn(isaac_args, not no_isaac)  # one A10G, alone on its container
     report = run_cpu.remote(bench_args)
     report["modal"] = {"cpu_container": {"image": "slim", "compute": "CPU-only", "cpu": CPUS}}
-    p = Path(out)
     p.with_name(p.stem + "_cpu_part.json").write_text(json.dumps(report, indent=1) + "\n")  # saved before the GPU part
     if gpu_call is not None:
-        g = gpu_call.get()
-        report["modal"]["gpu_container"] = {"image": "full", "compute": "A10G", "cpu": CPUS, "hardware": g["hardware"]}
-        report["batched"]["mujoco_warp_gpu"] = g["mujoco_warp_gpu"]
-        if "isaac" in g:
-            ir = g["isaac"]
-            report["startup"]["isaac_kit_boot_s"] = ir["kit_boot_s"]
-            report["batched"]["isaac_physx_gpu"] = ir["batched_gpu"]
-            for name, sims in ir["cases"].items():
-                if name in report["cases"]:
-                    report["cases"][name]["sims"].update(sims)
+        merge_gpu_part(report, gpu_call.get())
+    if gpu_part:
+        merge_gpu_part(report, json.loads(Path(gpu_part).read_text()))
     report["modal"]["local_wall_s"] = time.time() - t0
     p.write_text(json.dumps(report, indent=1) + "\n")
     p.with_suffix(".md").write_text(ub.markdown(report))
