@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 Cargo.lock
 /tmp
+benchmarks/ultibench_pack.json.gz
+MUJOCO_LOG.TXT
