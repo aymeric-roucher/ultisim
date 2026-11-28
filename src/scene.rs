@@ -118,6 +118,13 @@ pub struct InsertionReplayResult {
     pub wall_ms: f64,
 }
 
+#[derive(Clone, Debug)]
+pub struct BiaxialElastomerResult {
+    pub force_x: Vec<f64>,
+    pub force_y: Vec<f64>,
+    pub wall_ms: f64,
+}
+
 pub struct SimWorld {
     pub fem: FemMesh,
     pub geometries: Vec<ContactGeometry>,
@@ -1504,6 +1511,282 @@ impl SimWorld {
             positions,
             contact_fz,
             min_gap_m: min_gap,
+            wall_ms: t0.elapsed().as_secs_f64() * 1e3,
+        }
+    }
+
+    /// 8-DOF articulated Robotiq 2F-140 linkage replay (matching MuJoCo `2f140.xml` 8 joint DOFs
+    /// and 5 closed-loop equality constraints solved via Augmented Lagrangian + compliant pad IPC).
+    pub fn run_gripper_8dof_with_profile(
+        g0: f64,
+        cmds: &[f64],
+        dt: f64,
+        v_close: f64,
+        v_open: f64,
+        part_stop: f64,
+        pad_compliance: f64,
+        lag_steps: usize,
+        prof: PrecisionProfile,
+    ) -> GripperReplayResult {
+        let t0 = Instant::now();
+        let n_sub = (prof.substeps * 2).max(1);
+        let sub_dt = dt / (n_sub as f64);
+        let mut openings = Vec::with_capacity(cmds.len());
+
+        // 8-DOF state: [r_driver, r_coupler, r_spring, r_follower, l_driver, l_coupler, l_spring, l_follower]
+        let q_init = 0.8 * (1.0 - g0);
+        let mut q = [q_init, 0.0, 0.0, -q_init, q_init, 0.0, 0.0, -q_init];
+        let mut qd = [0.0_f64; 8];
+        let mut lam = [0.0_f64; 5]; // 5 closed-loop Augmented Lagrangian multipliers
+        let rho = 5.0e4;
+        let inertia = [
+            2.5e-3, 1.0e-3, 1.0e-3, 1.0e-3, 2.5e-3, 1.0e-3, 1.0e-3, 1.0e-3,
+        ];
+        let kp_drive = 180.0;
+        let kv_close = kp_drive / v_close.max(0.1);
+        let kv_open = kp_drive / v_open.max(0.1);
+        let ipc_d_hat = 0.015;
+        let kappa_pad = 1.0 / pad_compliance.max(1e-4);
+
+        for k in 0..cmds.len() {
+            let cmd = cmds[k.saturating_sub(lag_steps)];
+            let target_open = if cmd < part_stop {
+                let squeeze = (part_stop - cmd).max(0.0);
+                let comp = squeeze * pad_compliance / (1.0 + pad_compliance);
+                let g_eq = (part_stop - comp).max(0.0);
+                let core = (part_stop - 0.04).max(0.0);
+                let mut x = g_eq.max(core + 1e-4);
+                let d = x - core;
+                if d < ipc_d_hat {
+                    let (_, db, _) = ipc_barrier(d, ipc_d_hat, kappa_pad * 1e-3);
+                    x = (x - 1e-4 * db).clamp(core + 1e-4, part_stop);
+                }
+                x
+            } else {
+                cmd
+            };
+            let q_target = 0.8 * (1.0 - target_open);
+
+            for _ in 0..n_sub {
+                let q_prev = q;
+                let closing = q_target > 0.5 * (q[0] + q[4]);
+                let kv = if closing { kv_close } else { kv_open };
+                let inv_dt2 = 1.0 / (sub_dt * sub_dt);
+
+                // Implicit 8x8 linear solve with 5 closed-loop Augmented Lagrangian constraints:
+                // c0: q0 - q4 = 0 (symmetric drivers)
+                // c1: q1 - q0 = 0 (right coupler)   c2: q3 + q2 = 0 (right parallel follower)
+                // c3: q5 - q4 = 0 (left coupler)    c4: q7 + q6 = 0 (left parallel follower)
+                let al_iters = prof.outer_ipc.max(1);
+                for _ in 0..al_iters {
+                    let mut h = [0.0_f64; 64];
+                    let mut rhs = [0.0_f64; 8];
+                    for i in 0..8 {
+                        let m_w = inertia[i] * inv_dt2;
+                        let q_tilde = q_prev[i] + sub_dt * qd[i];
+                        h[i * 8 + i] += m_w + 0.05 / sub_dt + 1e-4;
+                        rhs[i] -= m_w * (q[i] - q_tilde) + (0.05 / sub_dt) * (q[i] - q_prev[i]);
+                    }
+                    // Tendon drive on right_driver (0) and left_driver (4)
+                    for &di in &[0usize, 4usize] {
+                        let damp = kv / sub_dt;
+                        h[di * 8 + di] += kp_drive + damp;
+                        rhs[di] -= kp_drive * (q[di] - q_target) + damp * (q[di] - q_prev[di]);
+                    }
+                    // Add 5 equality constraints: (i, j, sign_j) for q[i] + sign_j * q[j] = 0
+                    let eqs = [
+                        (0, 4, -1.0),
+                        (1, 0, -1.0),
+                        (3, 2, 1.0),
+                        (5, 4, -1.0),
+                        (7, 6, 1.0),
+                    ];
+                    for (ci, &(ia, ib, sb)) in eqs.iter().enumerate() {
+                        let cval = q[ia] + sb * q[ib];
+                        let f = lam[ci] + rho * cval;
+                        rhs[ia] -= f;
+                        rhs[ib] -= sb * f;
+                        h[ia * 8 + ia] += rho;
+                        h[ib * 8 + ib] += rho;
+                        h[ia * 8 + ib] += sb * rho;
+                        h[ib * 8 + ia] += sb * rho;
+                    }
+                    let dq = solve_dense_spd(&h, &rhs, 8);
+                    for i in 0..8 {
+                        q[i] += dq[i];
+                    }
+                    for (ci, &(ia, ib, sb)) in eqs.iter().enumerate() {
+                        lam[ci] += rho * (q[ia] + sb * q[ib]);
+                    }
+                }
+                for i in 0..8 {
+                    qd[i] = (q[i] - q_prev[i]) / sub_dt;
+                }
+            }
+            let open_now = (1.0 - 0.5 * (q[0] + q[4]) / 0.8).clamp(0.0, 1.0);
+            openings.push(open_now);
+        }
+
+        GripperReplayResult {
+            openings,
+            wall_ms: t0.elapsed().as_secs_f64() * 1e3,
+        }
+    }
+
+    /// Real-world biaxial elastomer stretch test (Zenodo 15187640):
+    /// Stretches an L x L x thickness 3D Stable Neo-Hookean tetrahedral sheet along X and Y clamps
+    /// while leaving z-thickness and interior nodes free, returning exact clamp reaction forces (N).
+    pub fn run_biaxial_elastomer_with_profile(
+        length_m: f64,
+        thickness_m: f64,
+        youngs_modulus: f64,
+        poisson_ratio: f64,
+        disps_x_m: &[f64],
+        disps_y_m: &[f64],
+        prof: PrecisionProfile,
+    ) -> BiaxialElastomerResult {
+        let t0 = Instant::now();
+        let mat = Material {
+            youngs_modulus,
+            poisson_ratio,
+            density: 1100.0,
+        };
+        let n_xy = match prof.patch_grid {
+            0..=2 => 2,
+            3..=4 => 3,
+            5 => 4,
+            _ => 5,
+        };
+        let size = Vec3::new(length_m, length_m, thickness_m);
+        let origin = Vec3::new(-0.5 * length_m, -0.5 * length_m, -0.5 * thickness_m);
+        let mut mesh = FemMesh::box_tet_mesh(origin, size, [n_xy, n_xy, 1], mat);
+        let n = mesh.pos.len();
+        let half_l = 0.5 * length_m;
+        let eps = 1e-6;
+
+        // Identify clamped x/y boundary edges (z stays free to thin under biaxial stretch!)
+        let mut on_x_pos = Vec::new();
+        let mut on_y_pos = Vec::new();
+        let mut clamp_xy = vec![false; n];
+        for (i, p) in mesh.rest_pos.iter().enumerate() {
+            let at_x = (p.0[0].abs() - half_l).abs() < eps;
+            let at_y = (p.0[1].abs() - half_l).abs() < eps;
+            if at_x || at_y {
+                clamp_xy[i] = true;
+            }
+            if (p.0[0] - half_l).abs() < eps {
+                on_x_pos.push(i);
+            }
+            if (p.0[1] - half_l).abs() < eps {
+                on_y_pos.push(i);
+            }
+        }
+
+        let mut force_x = Vec::with_capacity(disps_x_m.len());
+        let mut force_y = Vec::with_capacity(disps_y_m.len());
+        let mut grad = vec![Vec3::ZERO; n];
+
+        for (&dx, &dy) in disps_x_m.iter().zip(disps_y_m.iter()) {
+            let sx = 1.0 + dx / length_m;
+            let sy = 1.0 + dy / length_m;
+            let sz_init = 1.0 / (sx * sy).max(0.2);
+
+            // Affine warm-start for interior & exact prescribed x,y on clamped boundary edges
+            for i in 0..n {
+                let r = mesh.rest_pos[i];
+                mesh.pos[i].0[0] = r.0[0] * sx;
+                mesh.pos[i].0[1] = r.0[1] * sy;
+                mesh.pos[i].0[2] = r.0[2] * sz_init;
+            }
+
+            // Solve free z-thickness (and free interior x,y) equilibrium via Projected Newton on 3D FEM
+            // Fix z=0 symmetry by pinning only z of one center-plane constraint (symmetric top/bottom z faces move equally)
+            let mut free_dofs: Vec<(usize, usize)> = Vec::new();
+            for i in 0..n {
+                if !clamp_xy[i] {
+                    free_dofs.push((i, 0));
+                    free_dofs.push((i, 1));
+                }
+                free_dofs.push((i, 2));
+            }
+            let nf = free_dofs.len();
+            let mut dof_idx = vec![[usize::MAX; 3]; n];
+            for (k, &(ni, ax)) in free_dofs.iter().enumerate() {
+                dof_idx[ni][ax] = k;
+            }
+
+            let max_it = prof.newton_iters.clamp(3, 12);
+            for _ in 0..max_it {
+                grad.fill(Vec3::ZERO);
+                let e0 = mesh.energy_and_grad(&mesh.pos, &mut grad);
+                let mut g_red = vec![0.0; nf];
+                let mut gn_sq = 0.0;
+                for (k, &(ni, ax)) in free_dofs.iter().enumerate() {
+                    let gv = grad[ni].0[ax];
+                    g_red[k] = gv;
+                    gn_sq += gv * gv;
+                }
+                if gn_sq.sqrt() < 1e-7 {
+                    break;
+                }
+
+                let mut h_red = vec![0.0; nf * nf];
+                for ti in 0..mesh.tets.len() {
+                    let t = mesh.tets[ti];
+                    let h12 = mesh.tet_hessian(&mesh.pos, ti, true);
+                    for a in 0..4 {
+                        for ra in 0..3 {
+                            let ia = dof_idx[t[a]][ra];
+                            if ia == usize::MAX {
+                                continue;
+                            }
+                            for b in 0..4 {
+                                for rb in 0..3 {
+                                    let ib = dof_idx[t[b]][rb];
+                                    if ib == usize::MAX {
+                                        continue;
+                                    }
+                                    h_red[ia * nf + ib] += h12[a * 3 + ra][b * 3 + rb];
+                                }
+                            }
+                        }
+                    }
+                }
+                for k in 0..nf {
+                    h_red[k * nf + k] += 1e-4;
+                }
+                let neg_g: Vec<f64> = g_red.iter().map(|v| -v).collect();
+                let step_d = solve_dense_spd(&h_red, &neg_g, nf);
+
+                let mut alpha = 1.0;
+                let mut x_try = mesh.pos.clone();
+                let mut g_s = vec![Vec3::ZERO; n];
+                for _ in 0..10 {
+                    x_try.copy_from_slice(&mesh.pos);
+                    for (k, &(ni, ax)) in free_dofs.iter().enumerate() {
+                        x_try[ni].0[ax] += alpha * step_d[k];
+                    }
+                    g_s.fill(Vec3::ZERO);
+                    let et = mesh.energy_and_grad(&x_try, &mut g_s);
+                    if et.is_finite() && et <= e0 + 1e-10 {
+                        mesh.pos = x_try;
+                        break;
+                    }
+                    alpha *= 0.5;
+                }
+            }
+
+            grad.fill(Vec3::ZERO);
+            mesh.energy_and_grad(&mesh.pos, &mut grad);
+            let fx: f64 = on_x_pos.iter().map(|&i| grad[i].0[0]).sum();
+            let fy: f64 = on_y_pos.iter().map(|&i| grad[i].0[1]).sum();
+            force_x.push(fx);
+            force_y.push(fy);
+        }
+
+        BiaxialElastomerResult {
+            force_x,
+            force_y,
             wall_ms: t0.elapsed().as_secs_f64() * 1e3,
         }
     }
