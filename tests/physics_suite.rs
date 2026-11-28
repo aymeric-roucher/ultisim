@@ -140,8 +140,9 @@ fn test_ift_adjoint_gradients_match_finite_diff() {
 }
 
 #[test]
-fn test_throughput_faster_than_mujoco() {
-    // MuJoCo 4.0.1 measured at 682 steps/s single-core in tracks/B_data/referee_runs
+fn test_micro_scene_throughput_floor_and_thread_scaling() {
+    // Unit test on a micro-scene (one ABD body + one FEM pad). The 682 steps/s floor is MuJoCo's full rc_engine
+    // cell, a different scene, so this is NOT a speed comparison; same-scene speed is in benchmarks/ultisuite.py.
     let res = SimWorld::benchmark_throughput(4000, 8);
     println!(
         "BENCH: single_core={:.1} steps/s, multi_core ({} threads)={:.1} steps/s",
@@ -149,7 +150,7 @@ fn test_throughput_faster_than_mujoco() {
     );
     assert!(
         res.single_core_steps_per_sec > 682.0,
-        "single-core throughput {:.1} steps/s must beat MuJoCo's 682 steps/s",
+        "micro-scene single-core throughput {:.1} steps/s fell under the 682 steps/s floor",
         res.single_core_steps_per_sec
     );
     assert!(

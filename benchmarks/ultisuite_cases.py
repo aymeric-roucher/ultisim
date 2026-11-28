@@ -648,6 +648,9 @@ def peg_metrics(rows: list[dict], wall_s: float) -> dict:
     """rows: per window {pos_err_mm, rot_err_deg, f_sim (H,3), f_meas (H,3), skipped}. All simulators are scored
     on the windows every simulator could start (a skipped window is counted, not hidden)."""
     used = [r for r in rows if not r["skipped"]]
+    if len(used) != len(rows):
+        raise RuntimeError(f"{len(rows) - len(used)} windows could not start; every simulator must be scored on "
+                           "the same windows")
     f_sim = np.concatenate([r["f_sim"] for r in used])
     f_meas = np.concatenate([r["f_meas"] for r in used])
     contact = np.linalg.norm(f_meas, axis=1) > 2.0
@@ -655,8 +658,11 @@ def peg_metrics(rows: list[dict], wall_s: float) -> dict:
             "rot_err_deg": float(np.mean([r["rot_err_deg"] for r in used])),
             "force_rmse_N": float(np.sqrt(np.mean(np.sum((f_sim - f_meas) ** 2, axis=1)))),
             "force_rmse_contact_N": float(np.sqrt(np.mean(np.sum((f_sim[contact] - f_meas[contact]) ** 2, axis=1)))),
-            "n_windows": len(used), "n_skipped": len(rows) - len(used),
-            "window_steps_per_s": len(used) * PEG_H / wall_s}
+            "score": float(np.mean([r["pos_err_mm"] for r in used]))
+            + float(np.sqrt(np.mean(np.sum((f_sim - f_meas) ** 2, axis=1)))),
+            "n_windows": len(used), "window_steps_per_s": len(used) * PEG_H / wall_s,
+            "max_start_shift_mm": max((r.get("start_shift_mm", 0.0) for r in used), default=0.0),
+            "max_start_turn_deg": max((r.get("start_turn_deg", 0.0) for r in used), default=0.0)}
 
 
 def peg_mujoco(ids: dict[str, list[int]], s: dict, mu: float) -> dict:
@@ -798,8 +804,8 @@ def peg_ultisim(ids: dict[str, list[int]], options: dict, mu: float) -> dict:
                 rows.append({"skipped": True, "key": (split_, ei, t0)})
                 continue
             v = [float(x) for x in line.split()]
-            shift, q = v[2], v[3:15]
-            f_sim = np.asarray(v[15:15 + 3 * PEG_H]).reshape(PEG_H, 3)
+            shift, turn, q = v[2], v[3], v[4:16]
+            f_sim = np.asarray(v[16:16 + 3 * PEG_H]).reshape(PEG_H, 3)
             A = np.column_stack([q[3:6], q[6:9], q[9:12]])
             origin = np.asarray(q[:3]) - A @ sc["com"]
             U, _, Vt = np.linalg.svd(A)
@@ -808,8 +814,54 @@ def peg_ultisim(ids: dict[str, list[int]], options: dict, mu: float) -> dict:
             rows.append({"pos_err_mm": float(np.linalg.norm(origin - e["qpos"][t0 + PEG_H, :3])) * 1e3,
                          "rot_err_deg": quat_angle_deg(quat, e["qpos"][t0 + PEG_H, 3:7]), "f_sim": f_sim,
                          "f_meas": e["wrench_data"][t0 + 1:t0 + PEG_H + 1, :3], "skipped": False,
-                         "start_shift_mm": shift * 1e3, "key": (split_, ei, t0)})
+                         "start_shift_mm": shift * 1e3, "start_turn_deg": turn, "key": (split_, ei, t0)})
     return {"rows": rows, "wall_s": wall}
+
+
+def peg_eval(run: Callable[[dict[str, list[int]]], dict], ids: dict[str, list[int]]) -> dict:
+    r = run(ids)
+    return peg_metrics(r["rows"], r["wall_s"])
+
+
+def peg_parts(split: Split, run: Callable[[dict[str, list[int]]], dict]) -> dict:
+    return {part: peg_eval(run, peg_ids(split, part)) for part in ("train", "test", "holdout")}
+
+
+def peg_run_ultisim(split: Split, options: dict) -> dict:
+    train = peg_ids(split, "train")
+    fit = fit_friction(lambda mu: peg_eval(lambda i: peg_ultisim(i, options, mu), train)["score"], ndim=1)
+    res = peg_parts(split, lambda i: peg_ultisim(i, options, fit["mu"][0]))
+    sc = peg_scene("hexagon_peg/test_25k")
+    res["fitted"] = {**fit, "damping": peg_damping(),
+                     "hex_pocket": {k: sc[k] for k in ("centre", "top_z", "depth", "inradius", "corner_radius", "yaw")},
+                     "n_sample_points": len(sc["points"])}
+    return res
+
+
+def peg_run_mujoco_default(split: Split) -> dict:
+    train = peg_ids(split, "train")
+    fit = fit_friction(lambda mu: peg_eval(lambda i: peg_mujoco(i, MJ_DEFAULT, mu), train)["score"], ndim=1)
+    res = peg_parts(split, lambda i: peg_mujoco(i, MJ_DEFAULT, fit["mu"][0]))
+    res["fitted"] = {**fit, "settings": MJ_DEFAULT, "damping": peg_damping()}
+    return res
+
+
+def peg_run_mujoco_tuned(split: Split) -> dict:
+    train = peg_ids(split, "train")
+    scorer = guarded(lambda s, mu: peg_eval(lambda i: peg_mujoco(i, s, mu), train))
+    fit0 = fit_friction(lambda mu: scorer(MJ_DEFAULT, mu)["score"], ndim=1)
+    fit = tune_mujoco(scorer, "window_steps_per_s", fit0["mu"])
+    res = peg_parts(split, lambda i: peg_mujoco(i, fit["settings"], fit["mu"][0]))
+    res["fitted"] = {**fit, "damping": peg_damping()}
+    return res
+
+
+def peg_make_split() -> Split:
+    """train: the pack's own hexagon sysid split (8 of 20 episodes, socket 5 mm lower); test / holdout: the two
+    halves of the hexagon test split."""
+    return {"train": [f"hexagon_peg/sysid_10k#{i}" for i in range(8)],
+            "test": [f"hexagon_peg/test_25k#{i}" for i in range(25)],
+            "holdout": [f"hexagon_peg/test_25k#{i}" for i in range(25, 50)]}
 
 
 CASES: list[Case] = [
@@ -829,5 +881,14 @@ CASES: list[Case] = [
         run_mujoco_tuned=bolt_run_mujoco_tuned, kind="analytic",
         notes="split = lean angles past tip-over; same hex-head + shank geometry in both simulators",
     ),
+    Case(
+        name="peg_hex_real",
+        source="real arm, hex peg into hex socket, 0.88 mm clearance (https://zenodo.org/records/22802802)",
+        metric="pos_err_mm", unit="mm after 10 records (~1 s)", score_key="score", speed_key="window_steps_per_s",
+        run_ultisim=peg_run_ultisim, run_mujoco_default=peg_run_mujoco_default,
+        run_mujoco_tuned=peg_run_mujoco_tuned,
+        notes="open-loop windows from recorded states under the recorded commanded wrench; also force vs F/T",
+    ),
 ]
-SPLIT_MAKERS: dict[str, Callable[[], Split]] = {"mit_push": push_make_split, "leaning_bolt": bolt_make_split}
+SPLIT_MAKERS: dict[str, Callable[[], Split]] = {"mit_push": push_make_split, "leaning_bolt": bolt_make_split,
+                                                 "peg_hex_real": peg_make_split}
