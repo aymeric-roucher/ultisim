@@ -275,14 +275,32 @@ impl Mul<f64> for Mat3 {
     }
 }
 
-/// Exact symmetric eigenvalue projection onto PSD (eigenvalues >= min_eig) via Jacobi sweeps.
+/// Exact symmetric eigenvalue projection onto PSD (eigenvalues >= min_eig) via Jacobi sweeps, converged when the
+/// largest off-diagonal is below 1e-12 (absolute). Vanilla solvers use this one.
 pub fn project_sym_psd<const N: usize>(a: &[[f64; N]; N], min_eig: f64) -> [[f64; N]; N] {
+    jacobi_project_psd(a, min_eig, 1e-12, 0.0)
+}
+
+/// Same projection, converged when off-diagonals are at round-off relative to the matrix scale (1e-14 of the
+/// largest entry), so stiff and soft matrices converge alike. The World solver uses this one.
+pub fn project_sym_psd_rel<const N: usize>(a: &[[f64; N]; N], min_eig: f64) -> [[f64; N]; N] {
+    jacobi_project_psd(a, min_eig, 0.0, 1e-14)
+}
+
+/// Jacobi sweeps stop when max_off < abs_tol or max_off <= rel_tol * scale.
+fn jacobi_project_psd<const N: usize>(a: &[[f64; N]; N], min_eig: f64, abs_tol: f64, rel_tol: f64) -> [[f64; N]; N] {
     let mut d = [[0.0; N]; N];
     let mut v = [[0.0; N]; N];
     for i in 0..N {
         v[i][i] = 1.0;
         for j in 0..N {
             d[i][j] = 0.5 * (a[i][j] + a[j][i]);
+        }
+    }
+    let mut scale = 0.0_f64;
+    for i in 0..N {
+        for j in 0..N {
+            scale = scale.max(d[i][j].abs());
         }
     }
     for _ in 0..12 {
@@ -326,7 +344,7 @@ pub fn project_sym_psd<const N: usize>(a: &[[f64; N]; N], min_eig: f64) -> [[f64
                 }
             }
         }
-        if max_off < 1e-12 {
+        if max_off < abs_tol || max_off <= rel_tol * scale {
             break;
         }
     }
@@ -352,5 +370,68 @@ pub fn invert_spd_3x3(m: Mat3) -> Mat3 {
     } else {
         let reg = m + Mat3::IDENTITY * 1e-6;
         reg.inv()
+    }
+}
+
+impl Mat3 {
+    /// Rotation matrix exp([w]x) via Rodrigues' formula.
+    pub fn exp_so3(w: Vec3) -> Self {
+        let th = w.norm();
+        let k = Self([
+            [0.0, -w.0[2], w.0[1]],
+            [w.0[2], 0.0, -w.0[0]],
+            [-w.0[1], w.0[0], 0.0],
+        ]);
+        let (a, b) = if th < 1e-8 {
+            (1.0 - th * th / 6.0, 0.5 - th * th / 24.0)
+        } else {
+            (th.sin() / th, (1.0 - th.cos()) / (th * th))
+        };
+        Self::IDENTITY + k * a + k.mul_mat(k) * b
+    }
+
+    /// Rotation vector of a rotation matrix (inverse of exp_so3), valid for angles below pi.
+    pub fn log_so3(self) -> Vec3 {
+        let m = self.0;
+        let c = ((m[0][0] + m[1][1] + m[2][2] - 1.0) * 0.5).clamp(-1.0, 1.0);
+        let th = c.acos();
+        assert!(
+            th < std::f64::consts::PI - 1e-6,
+            "log_so3: rotation angle {th} too close to pi for a unique log"
+        );
+        let v = Vec3::new(m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]);
+        let s = if th < 1e-8 { 0.5 + th * th / 12.0 } else { th / (2.0 * th.sin()) };
+        v * s
+    }
+
+    /// Rotation factor R of the polar decomposition M = R S (det M > 0), via Higham's Newton iteration.
+    pub fn polar_rotation(self) -> Self {
+        assert!(self.det() > 0.0, "polar_rotation: det must be positive, got {}", self.det());
+        let mut x = self;
+        for _ in 0..30 {
+            let next = (x + x.inv().transpose()) * 0.5;
+            let diff = (next - x).frobenius_sq();
+            x = next;
+            if diff < 1e-30 {
+                return x;
+            }
+        }
+        panic!("polar_rotation: Newton iteration did not converge");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn so3_exp_log_roundtrip_and_polar() {
+        for w in [Vec3::new(0.3, -0.2, 0.9), Vec3::new(1e-10, 0.0, 0.0), Vec3::new(0.0, 2.5, 0.1)] {
+            let r = Mat3::exp_so3(w);
+            assert!((r.transpose().mul_mat(r) - Mat3::IDENTITY).frobenius_sq() < 1e-24);
+            assert!((r.log_so3() - w).norm() < 1e-9);
+            let s = Mat3([[1.2, 0.1, 0.0], [0.1, 0.9, 0.05], [0.0, 0.05, 1.1]]);
+            assert!((r.mul_mat(s).polar_rotation() - r).frobenius_sq() < 1e-20);
+        }
     }
 }
