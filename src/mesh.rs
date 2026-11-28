@@ -13,11 +13,556 @@ pub struct TriMesh {
 }
 
 impl TriMesh {
-    pub fn load_obj(_path: &Path) -> Result<Self, String> {
-        todo!()
+    /// Wavefront OBJ: `v x y z` and `f i j k ...` (polygons fan-triangulated, `i/t/n` and negative indices
+    /// accepted). Units are whatever the file uses.
+    pub fn load_obj(path: &Path) -> Result<Self, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut verts = Vec::new();
+        let mut tris = Vec::new();
+        for (ln, line) in text.lines().enumerate() {
+            let mut it = line.split_whitespace();
+            match it.next() {
+                Some("v") => {
+                    let mut c = [0.0; 3];
+                    for x in c.iter_mut() {
+                        let tok = it.next().ok_or(format!("{}:{}: short vertex", path.display(), ln + 1))?;
+                        *x = tok.parse().map_err(|e| format!("{}:{}: {e}", path.display(), ln + 1))?;
+                    }
+                    verts.push(Vec3(c));
+                }
+                Some("f") => {
+                    let mut idx = Vec::new();
+                    for tok in it {
+                        let first = tok.split('/').next().unwrap_or("");
+                        let i: i64 = first.parse().map_err(|e| format!("{}:{}: {e}", path.display(), ln + 1))?;
+                        let i = if i < 0 { verts.len() as i64 + i } else { i - 1 };
+                        if i < 0 || i as usize >= verts.len() {
+                            return Err(format!("{}:{}: face index out of range", path.display(), ln + 1));
+                        }
+                        idx.push(i as usize);
+                    }
+                    if idx.len() < 3 {
+                        return Err(format!("{}:{}: face with {} vertices", path.display(), ln + 1, idx.len()));
+                    }
+                    for k in 1..idx.len() - 1 {
+                        tris.push([idx[0], idx[k], idx[k + 1]]);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if tris.is_empty() {
+            return Err(format!("{}: no faces", path.display()));
+        }
+        Ok(Self { verts, tris })
     }
-    pub fn load_stl(_path: &Path) -> Result<Self, String> {
-        todo!()
+
+    /// Binary STL, vertices welded where their f32 coordinates are bit-identical.
+    pub fn load_stl(path: &Path) -> Result<Self, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if bytes.len() < 84 {
+            return Err(format!("{}: too short for a binary STL", path.display()));
+        }
+        let n = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
+        if bytes.len() != 84 + 50 * n {
+            return Err(format!("{}: size {} does not match {n} binary STL triangles (ASCII STL is not supported)", path.display(), bytes.len()));
+        }
+        let mut index: std::collections::HashMap<[u32; 3], usize> = std::collections::HashMap::new();
+        let mut verts = Vec::new();
+        let mut tris = Vec::with_capacity(n);
+        for t in 0..n {
+            let base = 84 + 50 * t + 12;
+            let mut tri = [0usize; 3];
+            for (k, slot) in tri.iter_mut().enumerate() {
+                let mut key = [0u32; 3];
+                for (c, kc) in key.iter_mut().enumerate() {
+                    let o = base + 12 * k + 4 * c;
+                    *kc = u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]]);
+                }
+                *slot = *index.entry(key).or_insert_with(|| {
+                    verts.push(Vec3([f32::from_bits(key[0]) as f64, f32::from_bits(key[1]) as f64, f32::from_bits(key[2]) as f64]));
+                    verts.len() - 1
+                });
+            }
+            tris.push(tri);
+        }
+        Ok(Self { verts, tris })
+    }
+
+    /// Remove zero-volume fins: pairs of triangles on the same three vertices with opposite winding (a
+    /// decimation artefact; `bolt_m16x50.obj` has two). Returns how many triangles were removed.
+    pub fn remove_cancelling_pairs(&mut self) -> usize {
+        let canon = |t: [usize; 3]| {
+            let mut s = t;
+            s.sort_unstable();
+            s
+        };
+        let mut by_set: std::collections::HashMap<[usize; 3], Vec<usize>> = std::collections::HashMap::new();
+        for (i, &t) in self.tris.iter().enumerate() {
+            by_set.entry(canon(t)).or_default().push(i);
+        }
+        let mut drop = vec![false; self.tris.len()];
+        for ids in by_set.values() {
+            if ids.len() == 2 {
+                let (a, b) = (self.tris[ids[0]], self.tris[ids[1]]);
+                let rot = |t: [usize; 3], k: usize| [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+                let same_winding = (0..3).any(|k| rot(a, k) == b);
+                if !same_winding {
+                    drop[ids[0]] = true;
+                    drop[ids[1]] = true;
+                }
+            }
+        }
+        let before = self.tris.len();
+        let mut i = 0;
+        self.tris.retain(|_| {
+            i += 1;
+            !drop[i - 1]
+        });
+        before - self.tris.len()
+    }
+
+    /// Vertices mapped to rot * (scale * v) + trans.
+    pub fn transformed(&self, scale: f64, rot: Mat3, trans: Vec3) -> Self {
+        Self {
+            verts: self.verts.iter().map(|&v| rot.mul_vec(v * scale) + trans).collect(),
+            tris: self.tris.clone(),
+        }
+    }
+
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let mut lo = Vec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        let mut hi = -lo;
+        for v in &self.verts {
+            for k in 0..3 {
+                lo.0[k] = lo.0[k].min(v.0[k]);
+                hi.0[k] = hi.0[k].max(v.0[k]);
+            }
+        }
+        (lo, hi)
+    }
+
+    /// Err unless every directed edge has exactly one opposite twin (closed, 2-manifold, consistently
+    /// wound), no triangle has zero area, and the enclosed volume is positive (outward normals).
+    pub fn check_closed_oriented(&self) -> Result<(), String> {
+        let mut edges: std::collections::HashMap<(usize, usize), u32> = std::collections::HashMap::new();
+        for (ti, t) in self.tris.iter().enumerate() {
+            let area2 = (self.verts[t[1]] - self.verts[t[0]]).cross(self.verts[t[2]] - self.verts[t[0]]).norm();
+            if area2 <= 0.0 {
+                return Err(format!("triangle {ti} has zero area"));
+            }
+            for k in 0..3 {
+                *edges.entry((t[k], t[(k + 1) % 3])).or_insert(0) += 1;
+            }
+        }
+        for (&(i, j), &c) in &edges {
+            if c != 1 || edges.get(&(j, i)) != Some(&1) {
+                return Err(format!("edge ({i}, {j}) used {c} times, reverse {:?}: not closed and consistently wound", edges.get(&(j, i))));
+            }
+        }
+        let vol = self.mass_properties(1.0).volume;
+        if vol <= 0.0 {
+            return Err(format!("enclosed volume {vol} is not positive: normals point inward"));
+        }
+        Ok(())
+    }
+
+    /// Exact polyhedral mass properties (signed tetrahedra from the origin) for uniform density.
+    pub fn mass_properties(&self, density: f64) -> MassProperties {
+        let mut vol = 0.0;
+        let mut first = Vec3::ZERO;
+        let mut second = Mat3::ZERO;
+        for t in &self.tris {
+            let (a, b, c) = (self.verts[t[0]], self.verts[t[1]], self.verts[t[2]]);
+            let v6 = a.dot(b.cross(c));
+            vol += v6 / 6.0;
+            let s = a + b + c;
+            first += s * (v6 / 24.0);
+            let outer = Mat3::outer(a, a) + Mat3::outer(b, b) + Mat3::outer(c, c) + Mat3::outer(s, s);
+            second.add_scaled(outer, v6 / 120.0);
+        }
+        let com = first * (1.0 / vol);
+        let s_com = (second - Mat3::outer(com, com) * vol) * density;
+        let tr = s_com.0[0][0] + s_com.0[1][1] + s_com.0[2][2];
+        MassProperties {
+            volume: vol,
+            mass: vol * density,
+            com,
+            second_moment_com: s_com,
+            inertia_com: Mat3::IDENTITY * tr - s_com,
+        }
+    }
+}
+
+/// Uniform-density mass properties. `second_moment_com` = integral of rho (x - com)(x - com)^T dV, which is
+/// what the Affine Body mass matrix needs (its diagonal is `AffineBody::inertia_diag` in the body frame);
+/// `inertia_com` is the usual rigid inertia tensor.
+#[derive(Clone, Copy, Debug)]
+pub struct MassProperties {
+    pub volume: f64,
+    pub mass: f64,
+    pub com: Vec3,
+    pub second_moment_com: Mat3,
+    pub inertia_com: Mat3,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct BvhNode {
+    lo: Vec3,
+    hi: Vec3,
+    /// Leaf: triangles order[start..start + count]. Inner (count == 0): left child is the next node.
+    start: usize,
+    count: usize,
+    right: usize,
+}
+
+#[inline]
+fn box_dist2(p: Vec3, lo: Vec3, hi: Vec3) -> f64 {
+    let mut d2 = 0.0;
+    for k in 0..3 {
+        let e = (lo.0[k] - p.0[k]).max(0.0).max(p.0[k] - hi.0[k]);
+        d2 += e * e;
+    }
+    d2
+}
+
+const BRICK: usize = 8;
+const BRICK_NODES: usize = (BRICK + 1) * (BRICK + 1) * (BRICK + 1);
+
+/// Signed distance to a closed, consistently wound triangle mesh (positive outside, negative inside).
+///
+/// `exact` is the true Euclidean distance (BVH nearest triangle) with the sign from angle-weighted
+/// pseudo-normals (Baerentzen and Aanaes 2005), correct for any closed oriented mesh. A sparse brick grid
+/// of exact node values (cell `h`, bricks of 8^3 cells kept only near the surface) gives O(1) answers away
+/// from the surface. `signed_distance_and_normal` returns the exact value whenever |d| < `exact_band`
+/// (guaranteed: the trilinear error is at most sqrt(3) h), the trilinear value elsewhere in the kept
+/// bricks, and a same-sign lower bound of magnitude >= `exact_band` beyond them.
+pub struct MeshSdf {
+    pub mesh: TriMesh,
+    face_n: Vec<Vec3>,
+    vert_n: Vec<Vec3>,
+    edge_n: Vec<[Vec3; 3]>,
+    nodes: Vec<BvhNode>,
+    order: Vec<usize>,
+    h: f64,
+    band: f64,
+    lo: Vec3,
+    hi: Vec3,
+    grid_lo: Vec3,
+    nb: [usize; 3],
+    brick_center_d: Vec<f32>,
+    bricks: Vec<Option<Box<[f32; BRICK_NODES]>>>,
+}
+
+impl std::fmt::Debug for MeshSdf {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kept = self.bricks.iter().filter(|b| b.is_some()).count();
+        write!(f, "MeshSdf {{ tris: {}, h: {}, exact_band: {}, bricks kept: {kept}/{} }}", self.mesh.tris.len(), self.h, self.band, self.bricks.len())
+    }
+}
+
+impl MeshSdf {
+    /// Build the field. `h`: grid cell size, `exact_band`: distance below which queries are exact (set it
+    /// to at least the barrier activation distance d_hat). Errors if the mesh is not closed and oriented.
+    pub fn new(mesh: TriMesh, h: f64, exact_band: f64) -> Result<Self, String> {
+        mesh.check_closed_oriented()?;
+        if !(h > 0.0 && exact_band > 0.0) {
+            return Err(format!("MeshSdf: h {h} and exact_band {exact_band} must be positive"));
+        }
+        let nt = mesh.tris.len();
+        let mut face_n = Vec::with_capacity(nt);
+        let mut vert_n = vec![Vec3::ZERO; mesh.verts.len()];
+        let mut edge_sum: std::collections::HashMap<(usize, usize), Vec3> = std::collections::HashMap::new();
+        for t in &mesh.tris {
+            let p = [mesh.verts[t[0]], mesh.verts[t[1]], mesh.verts[t[2]]];
+            let n = (p[1] - p[0]).cross(p[2] - p[0]).normalized();
+            face_n.push(n);
+            for k in 0..3 {
+                let e1 = (p[(k + 1) % 3] - p[k]).normalized();
+                let e2 = (p[(k + 2) % 3] - p[k]).normalized();
+                vert_n[t[k]] += n * e1.dot(e2).clamp(-1.0, 1.0).acos();
+                let key = (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]));
+                *edge_sum.entry(key).or_insert(Vec3::ZERO) += n;
+            }
+        }
+        let edge_n = mesh
+            .tris
+            .iter()
+            .map(|t| {
+                let mut e = [Vec3::ZERO; 3];
+                for k in 0..3 {
+                    e[k] = edge_sum[&(t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]))];
+                }
+                e
+            })
+            .collect();
+
+        // Bounding volume hierarchy over triangles (median split on the longest centroid axis).
+        let tri_lo_hi: Vec<(Vec3, Vec3)> = mesh
+            .tris
+            .iter()
+            .map(|t| {
+                let mut lo = mesh.verts[t[0]];
+                let mut hi = lo;
+                for &i in &t[1..] {
+                    for k in 0..3 {
+                        lo.0[k] = lo.0[k].min(mesh.verts[i].0[k]);
+                        hi.0[k] = hi.0[k].max(mesh.verts[i].0[k]);
+                    }
+                }
+                (lo, hi)
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..nt).collect();
+        let mut nodes = Vec::with_capacity(2 * nt / 2 + 1);
+        fn build(nodes: &mut Vec<BvhNode>, order: &mut [usize], start: usize, bb: &[(Vec3, Vec3)]) -> usize {
+            let mut lo = bb[order[0]].0;
+            let mut hi = bb[order[0]].1;
+            let mut clo = lo;
+            let mut chi = lo;
+            for (n, &i) in order.iter().enumerate() {
+                let c = (bb[i].0 + bb[i].1) * 0.5;
+                for k in 0..3 {
+                    lo.0[k] = lo.0[k].min(bb[i].0 .0[k]);
+                    hi.0[k] = hi.0[k].max(bb[i].1 .0[k]);
+                    if n == 0 {
+                        clo.0[k] = c.0[k];
+                        chi.0[k] = c.0[k];
+                    }
+                    clo.0[k] = clo.0[k].min(c.0[k]);
+                    chi.0[k] = chi.0[k].max(c.0[k]);
+                }
+            }
+            let id = nodes.len();
+            nodes.push(BvhNode { lo, hi, start, count: order.len(), right: 0 });
+            if order.len() <= 4 {
+                return id;
+            }
+            let ext = chi - clo;
+            let axis = if ext.0[0] >= ext.0[1] && ext.0[0] >= ext.0[2] { 0 } else if ext.0[1] >= ext.0[2] { 1 } else { 2 };
+            let mid = order.len() / 2;
+            order.select_nth_unstable_by(mid, |&a, &b| {
+                let ca = bb[a].0 .0[axis] + bb[a].1 .0[axis];
+                let cb = bb[b].0 .0[axis] + bb[b].1 .0[axis];
+                ca.partial_cmp(&cb).unwrap()
+            });
+            let (l, r) = order.split_at_mut(mid);
+            nodes[id].count = 0;
+            build(nodes, l, start, bb);
+            let right = build(nodes, r, start + mid, bb);
+            nodes[id].right = right;
+            id
+        }
+        build(&mut nodes, &mut order, 0, &tri_lo_hi);
+
+        let (lo, hi) = mesh.bounds();
+        let mut sdf = Self {
+            mesh,
+            face_n,
+            vert_n,
+            edge_n,
+            nodes,
+            order,
+            h,
+            band: exact_band,
+            lo,
+            hi,
+            grid_lo: Vec3::ZERO,
+            nb: [0; 3],
+            brick_center_d: Vec::new(),
+            bricks: Vec::new(),
+        };
+
+        // Sparse brick grid: exact value at every brick centre, full node values only near the surface.
+        let brick_len = BRICK as f64 * h;
+        let half_diag = 0.5 * 3f64.sqrt() * brick_len;
+        let margin = exact_band + half_diag;
+        let grid_lo = lo - Vec3::new(margin, margin, margin);
+        let mut nb = [0usize; 3];
+        for k in 0..3 {
+            nb[k] = ((hi.0[k] - lo.0[k] + 2.0 * margin) / brick_len).ceil() as usize;
+        }
+        let n_bricks = nb[0] * nb[1] * nb[2];
+        let center = |b: usize| -> Vec3 {
+            let (i, j, k) = (b / (nb[1] * nb[2]), (b / nb[2]) % nb[1], b % nb[2]);
+            grid_lo + Vec3::new((i as f64 + 0.5) * brick_len, (j as f64 + 0.5) * brick_len, (k as f64 + 0.5) * brick_len)
+        };
+        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let sref = &sdf;
+        let centre_d: Vec<f32> = std::thread::scope(|scope| {
+            let chunk = n_bricks.div_ceil(threads);
+            let handles: Vec<_> = (0..threads)
+                .map(|t| scope.spawn(move || (t * chunk..((t + 1) * chunk).min(n_bricks)).map(|b| sref.exact(center(b)).0 as f32).collect::<Vec<f32>>()))
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        let near: Vec<usize> = (0..n_bricks).filter(|&b| (centre_d[b].abs() as f64) < exact_band + half_diag).collect();
+        let filled: Vec<(usize, Box<[f32; BRICK_NODES]>)> = std::thread::scope(|scope| {
+            let chunk = near.len().div_ceil(threads).max(1);
+            let handles: Vec<_> = near
+                .chunks(chunk)
+                .map(|part| {
+                    scope.spawn(move || {
+                        part.iter()
+                            .map(|&b| {
+                                let o = center(b) - Vec3::new(0.5 * brick_len, 0.5 * brick_len, 0.5 * brick_len);
+                                let mut vals = Box::new([0f32; BRICK_NODES]);
+                                for i in 0..=BRICK {
+                                    for j in 0..=BRICK {
+                                        for k in 0..=BRICK {
+                                            let p = o + Vec3::new(i as f64 * h, j as f64 * h, k as f64 * h);
+                                            vals[(i * (BRICK + 1) + j) * (BRICK + 1) + k] = sref.exact(p).0 as f32;
+                                        }
+                                    }
+                                }
+                                (b, vals)
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        let mut bricks: Vec<Option<Box<[f32; BRICK_NODES]>>> = (0..n_bricks).map(|_| None).collect();
+        for (b, v) in filled {
+            bricks[b] = Some(v);
+        }
+        sdf.grid_lo = grid_lo;
+        sdf.nb = nb;
+        sdf.brick_center_d = centre_d;
+        sdf.bricks = bricks;
+        Ok(sdf)
+    }
+
+    pub fn grid_cell(&self) -> f64 {
+        self.h
+    }
+
+    pub fn exact_band(&self) -> f64 {
+        self.band
+    }
+
+    /// Nearest triangle: (squared distance, triangle index, barycentric weights, closest feature).
+    pub fn nearest_triangle(&self, p: Vec3) -> (f64, usize, [f64; 3], TriFeature) {
+        let mut best = (f64::INFINITY, usize::MAX, [0.0; 3], TriFeature::Face);
+        let mut stack = [0usize; 64];
+        let mut sp = 1;
+        while sp > 0 {
+            sp -= 1;
+            let node = self.nodes[stack[sp]];
+            if box_dist2(p, node.lo, node.hi) >= best.0 {
+                continue;
+            }
+            if node.count > 0 {
+                for &ti in &self.order[node.start..node.start + node.count] {
+                    let t = self.mesh.tris[ti];
+                    let (a, b, c) = (self.mesh.verts[t[0]], self.mesh.verts[t[1]], self.mesh.verts[t[2]]);
+                    let (w, feat) = closest_point_triangle(p, a, b, c);
+                    let d2 = (p - (a * w[0] + b * w[1] + c * w[2])).norm_sq();
+                    if d2 < best.0 {
+                        best = (d2, ti, w, feat);
+                    }
+                }
+            } else {
+                let l = stack[sp] + 1;
+                let r = node.right;
+                let dl = box_dist2(p, self.nodes[l].lo, self.nodes[l].hi);
+                let dr = box_dist2(p, self.nodes[r].lo, self.nodes[r].hi);
+                let (near, far) = if dl <= dr { (l, r) } else { (r, l) };
+                stack[sp] = far;
+                stack[sp + 1] = near;
+                sp += 2;
+            }
+        }
+        best
+    }
+
+    /// Exact signed distance and its gradient (unit outward normal).
+    pub fn exact(&self, p: Vec3) -> (f64, Vec3) {
+        let (d2, ti, w, feat) = self.nearest_triangle(p);
+        let t = self.mesh.tris[ti];
+        let c = self.mesh.verts[t[0]] * w[0] + self.mesh.verts[t[1]] * w[1] + self.mesh.verts[t[2]] * w[2];
+        let pseudo = match feat {
+            TriFeature::Face => self.face_n[ti],
+            TriFeature::Vertex(k) => self.vert_n[t[k]],
+            TriFeature::Edge(k) => self.edge_n[ti][k],
+        };
+        let r = p - c;
+        let sign = if r.dot(pseudo) >= 0.0 { 1.0 } else { -1.0 };
+        let d = d2.sqrt();
+        let n = if d > 1e-15 { r * (sign / d) } else { pseudo.normalized() };
+        (sign * d, n)
+    }
+
+    /// Grid-only value: (value, normalised gradient, inside a kept brick). In kept bricks the trilinear value
+    /// is within sqrt(3) h of the exact one; elsewhere it is a same-sign lower bound with |value| >= exact_band.
+    pub fn grid_value(&self, p: Vec3) -> (f64, Vec3, bool) {
+        let brick_len = BRICK as f64 * self.h;
+        let rel = p - self.grid_lo;
+        let mut bi = [0usize; 3];
+        for k in 0..3 {
+            let f = (rel.0[k] / brick_len).floor();
+            if f < 0.0 || f >= self.nb[k] as f64 {
+                // Outside the grid: distance to the mesh bounding box is a lower bound, and is >= the margin.
+                let mut q = p;
+                for a in 0..3 {
+                    q.0[a] = q.0[a].clamp(self.lo.0[a], self.hi.0[a]);
+                }
+                let d = (p - q).norm();
+                return (d, (p - q).normalized(), false);
+            }
+            bi[k] = f as usize;
+        }
+        let b = (bi[0] * self.nb[1] + bi[1]) * self.nb[2] + bi[2];
+        let o = self.grid_lo + Vec3::new(bi[0] as f64 * brick_len, bi[1] as f64 * brick_len, bi[2] as f64 * brick_len);
+        match &self.bricks[b] {
+            None => {
+                let c = o + Vec3::new(0.5 * brick_len, 0.5 * brick_len, 0.5 * brick_len);
+                let dc = self.brick_center_d[b] as f64;
+                let sign = dc.signum();
+                let mag = (dc.abs() - (p - c).norm()).max(self.band);
+                (sign * mag, (p - c).normalized() * sign, false)
+            }
+            Some(vals) => {
+                let mut cell = [0usize; 3];
+                let mut f = [0.0; 3];
+                for k in 0..3 {
+                    let t = ((p.0[k] - o.0[k]) / self.h).clamp(0.0, BRICK as f64);
+                    let c = (t.floor() as usize).min(BRICK - 1);
+                    cell[k] = c;
+                    f[k] = t - c as f64;
+                }
+                let at = |i: usize, j: usize, k: usize| vals[((cell[0] + i) * (BRICK + 1) + cell[1] + j) * (BRICK + 1) + cell[2] + k] as f64;
+                let mut v = 0.0;
+                let mut g = Vec3::ZERO;
+                for i in 0..2 {
+                    for j in 0..2 {
+                        for k in 0..2 {
+                            let val = at(i, j, k);
+                            let wx = if i == 1 { f[0] } else { 1.0 - f[0] };
+                            let wy = if j == 1 { f[1] } else { 1.0 - f[1] };
+                            let wz = if k == 1 { f[2] } else { 1.0 - f[2] };
+                            let sx = if i == 1 { 1.0 } else { -1.0 };
+                            let sy = if j == 1 { 1.0 } else { -1.0 };
+                            let sz = if k == 1 { 1.0 } else { -1.0 };
+                            v += val * wx * wy * wz;
+                            g += Vec3::new(sx * wy * wz, sy * wx * wz, sz * wx * wy) * val;
+                        }
+                    }
+                }
+                (v, (g * (1.0 / self.h)).normalized(), true)
+            }
+        }
+    }
+
+    /// Contact query: exact signed distance and outward normal when |d| < exact_band, grid value beyond.
+    pub fn signed_distance_and_normal(&self, p: Vec3) -> (f64, Vec3) {
+        let (g, n, in_band) = self.grid_value(p);
+        if in_band && g.abs() < self.band + 3f64.sqrt() * self.h {
+            self.exact(p)
+        } else {
+            (g, n)
+        }
     }
 }
 
@@ -196,4 +741,172 @@ mod tests {
             }
         }
     }
+
+    pub(crate) fn asset(name: &str) -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rc").join(name)
+    }
+
+    /// Bolt and nut in metres, fixture STL in millimetres scaled to metres.
+    pub(crate) fn load_asset_mesh(name: &str) -> TriMesh {
+        let path = asset(name);
+        if name.ends_with(".stl") {
+            TriMesh::load_stl(&path).unwrap().transformed(1e-3, Mat3::IDENTITY, Vec3::ZERO)
+        } else {
+            let mut m = TriMesh::load_obj(&path).unwrap();
+            m.remove_cancelling_pairs();
+            m
+        }
+    }
+
+    fn brute_force_distance(m: &TriMesh, p: Vec3) -> f64 {
+        m.tris
+            .iter()
+            .map(|t| point_triangle_dist2_grad(p, m.verts[t[0]], m.verts[t[1]], m.verts[t[2]]).0)
+            .fold(f64::INFINITY, f64::min)
+            .sqrt()
+    }
+
+    /// Generalised winding number (sum of signed solid angles / 4 pi, Van Oosterom-Strackee): 1 inside, 0 outside.
+    fn winding_number(m: &TriMesh, p: Vec3) -> f64 {
+        let mut w = 0.0;
+        for t in &m.tris {
+            let a = m.verts[t[0]] - p;
+            let b = m.verts[t[1]] - p;
+            let c = m.verts[t[2]] - p;
+            let (la, lb, lc) = (a.norm(), b.norm(), c.norm());
+            let num = a.dot(b.cross(c));
+            let den = la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb;
+            w += 2.0 * num.atan2(den);
+        }
+        w / (4.0 * std::f64::consts::PI)
+    }
+
+    fn random_query_points(m: &TriMesh, rng: &mut Lcg, n: usize, near: f64) -> Vec<Vec3> {
+        let (mut lo, mut hi) = (Vec3::new(1e9, 1e9, 1e9), Vec3::new(-1e9, -1e9, -1e9));
+        for v in &m.verts {
+            for k in 0..3 {
+                lo.0[k] = lo.0[k].min(v.0[k]);
+                hi.0[k] = hi.0[k].max(v.0[k]);
+            }
+        }
+        let mut pts = Vec::new();
+        for i in 0..n {
+            if i % 2 == 0 {
+                let mut p = Vec3::ZERO;
+                for k in 0..3 {
+                    let pad = 0.1 * (hi.0[k] - lo.0[k]);
+                    p.0[k] = lo.0[k] - pad + (hi.0[k] - lo.0[k] + 2.0 * pad) * rng.next();
+                }
+                pts.push(p);
+            } else {
+                let t = m.tris[(rng.next() * m.tris.len() as f64) as usize % m.tris.len()];
+                let (u, v) = (rng.next(), rng.next());
+                let (u, v) = if u + v > 1.0 { (1.0 - u, 1.0 - v) } else { (u, v) };
+                let on = m.verts[t[0]] + (m.verts[t[1]] - m.verts[t[0]]) * u + (m.verts[t[2]] - m.verts[t[0]]) * v;
+                pts.push(on + rng.vec(near));
+            }
+        }
+        pts
+    }
+
+    /// Exact SDF of the real assets vs brute force over all triangles; sign vs winding number; gradient vs
+    /// finite differences; and the sparse grid: hybrid query equals the exact one inside the exact band,
+    /// trilinear error within its sqrt(3) h bound, far values are same-sign lower bounds.
+    #[test]
+    fn mesh_sdf_matches_brute_force_sign_and_grid_bounds() {
+        for &(name, h, band) in &[
+            ("bolt_m16x50.obj", 2.5e-4, 2e-3),
+            ("nut_m16.obj", 2.5e-4, 2e-3),
+            ("fixture_body.stl", 1e-3, 3e-3),
+        ] {
+            let mesh = load_asset_mesh(name);
+            mesh.check_closed_oriented().unwrap();
+            let t0 = std::time::Instant::now();
+            let sdf = MeshSdf::new(mesh.clone(), h, band).unwrap();
+            let build_s = t0.elapsed().as_secs_f64();
+            let mut rng = Lcg(11);
+            let pts = random_query_points(&mesh, &mut rng, 400, 2e-3);
+            let (mut fd_ok, mut fd_n) = (0usize, 0usize);
+            let mut max_grid_err: f64 = 0.0;
+            for &p in &pts {
+                let (d, n) = sdf.exact(p);
+                let bf = brute_force_distance(&mesh, p);
+                assert!((d.abs() - bf).abs() < 1e-12, "{name}: |exact| {d} vs brute force {bf} at {p:?}");
+                if d.abs() > 1e-6 {
+                    let inside = winding_number(&mesh, p) > 0.5;
+                    assert_eq!(d < 0.0, inside, "{name}: sign mismatch d={d} at {p:?}");
+                    fd_n += 1;
+                    let eps = 1e-8;
+                    let mut g = Vec3::ZERO;
+                    for k in 0..3 {
+                        let (mut pp, mut pm) = (p, p);
+                        pp.0[k] += eps;
+                        pm.0[k] -= eps;
+                        g.0[k] = (sdf.exact(pp).0 - sdf.exact(pm).0) / (2.0 * eps);
+                    }
+                    if (g - n).norm() < 1e-4 {
+                        fd_ok += 1;
+                    }
+                }
+                let (dh, _) = sdf.signed_distance_and_normal(p);
+                let (dg, _, in_band) = sdf.grid_value(p);
+                if d.abs() < band {
+                    assert_eq!(dh, d, "{name}: hybrid must be exact inside the band");
+                }
+                if in_band {
+                    max_grid_err = max_grid_err.max((dg - d).abs());
+                    assert!((dg - d).abs() <= 3f64.sqrt() * h + 1e-9, "{name}: grid err {} > bound", (dg - d).abs());
+                } else {
+                    assert!(dg * d > 0.0 && dg.abs() <= d.abs() + 1e-9, "{name}: far value {dg} not a lower bound of {d}");
+                }
+            }
+            assert!(fd_ok as f64 >= 0.97 * fd_n as f64, "{name}: gradient matches finite differences at {fd_ok}/{fd_n}");
+            let t1 = std::time::Instant::now();
+            let mut acc = 0.0;
+            for _ in 0..20 {
+                for &p in &pts {
+                    acc += sdf.exact(p).0;
+                }
+            }
+            let exact_us = t1.elapsed().as_secs_f64() * 1e6 / (20 * pts.len()) as f64;
+            let t2 = std::time::Instant::now();
+            for _ in 0..20 {
+                for &p in &pts {
+                    acc += sdf.signed_distance_and_normal(p).0;
+                }
+            }
+            let hybrid_us = t2.elapsed().as_secs_f64() * 1e6 / (20 * pts.len()) as f64;
+            println!(
+                "SDF {name}: {} tris, build {build_s:.3} s (h {:.2} mm, band {:.1} mm), exact {exact_us:.2} us/query, hybrid {hybrid_us:.2} us/query, grid max err {:.4} mm, fd grad ok {fd_ok}/{fd_n} [{acc:.1}]",
+                mesh.tris.len(), h * 1e3, band * 1e3, max_grid_err * 1e3
+            );
+        }
+    }
+
+    /// Volume, centre of mass and inertia from the mesh vs the converter's manifest (dataset sidecars, full
+    /// CAD). Washer (no threads, not decimated) checks the formula to 1%; the decimated bolt is within 5%.
+    /// The nut mesh is printed only: its decimated visual mesh misses 11.6% of the sidecar volume.
+    #[test]
+    fn mass_properties_match_manifest() {
+        // (file, volume m^3, com x, Ixx, Iyy, Izz per unit density, relative tolerance or none)
+        for &(name, vol, com_x, ixx, iyy, izz, tol) in &[
+            ("washer_m16.obj", 1.4390382494368315e-06, 0.0, 1.0797349708693165e-10, 1.0797349830682471e-10, 2.1378843801960116e-10, Some(0.01)),
+            ("bolt_m16x50.obj", 1.3506720370144269e-05, 0.006103485, 6.285229401045136e-10, 4.933629546120034e-09, 4.9335453209871665e-09, Some(0.05)),
+            ("nut_m16.obj", 4.786632351201268e-06, -3.188e-06, 3.4326528268942816e-10, 3.4321158036384853e-10, 5.147495952256598e-10, None),
+        ] {
+            let mp = load_asset_mesh(name).mass_properties(1.0);
+            println!(
+                "MASS {name}: vol {:.4e} (manifest {vol:.4e}, {:+.1}%), com_x {:.3} mm (manifest {:.3}), I diag {:.3e} {:.3e} {:.3e} (manifest {ixx:.3e} {iyy:.3e} {izz:.3e})",
+                mp.volume, 100.0 * (mp.volume / vol - 1.0), mp.com.0[0] * 1e3, com_x * 1e3, mp.inertia_com.0[0][0], mp.inertia_com.0[1][1], mp.inertia_com.0[2][2]
+            );
+            if let Some(tol) = tol {
+                assert!((mp.volume - vol).abs() < tol * vol, "{name}: volume {} vs {vol}", mp.volume);
+                assert!((mp.com.0[0] - com_x).abs() < 1e-4, "{name}: com_x {} vs {com_x}", mp.com.0[0]);
+                for (k, i_ref) in [ixx, iyy, izz].iter().enumerate() {
+                    assert!((mp.inertia_com.0[k][k] - i_ref).abs() < 1.2 * tol * i_ref, "{name}: I[{k}] {} vs {i_ref}", mp.inertia_com.0[k][k]);
+                }
+            }
+        }
+    }
 }
+
