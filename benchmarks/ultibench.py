@@ -615,14 +615,13 @@ def plot_headline(summary: dict) -> None:
 
     top = add_title(
         fig,
-        f"At balanced settings Ultisim is about {mj_ms / ul_ms:.0f}x faster than MuJoCo 4.0.1 and closer to "
-        f"reality by {ul_sim - mj_sim:.0f} points on the regime mean, "
-        f"{summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} per trial",
-        f"Exact speed-up {mj_ms / ul_ms:.1f}x. Weighted by trial count the gap is "
-        f"{summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} points "
-        f"({summary['headline']['ultisim_trial_weighted_pct']:.1f}% vs {summary['headline']['mujoco_trial_weighted_pct']:.1f}%): "
-        f"the regime mean weighs the two small regimes (top bars) like the large ones. Headline run; speed-up is "
-        f"the ratio of median trial times; {n_tot} tests, Apple M4.",
+        f"At balanced settings Ultisim is about {mj_ms / ul_ms:.0f}x faster than MuJoCo 4.0.1 and "
+        f"{ul_sim - mj_sim:.0f} points closer to reality on the regime mean "
+        f"({summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} "
+        "points when weighted by trial count)",
+        f"Trial-weighted similarity {summary['headline']['ultisim_trial_weighted_pct']:.1f}% vs "
+        f"{summary['headline']['mujoco_trial_weighted_pct']:.1f}%; the regime mean counts the two small regimes (top bars) "
+        f"like the large ones. Speed-up {mj_ms / ul_ms:.1f}x, ratio of median trial times; {n_tot} tests, Apple M4.",
     )
     bottom = footnote(fig, "Left panel y axis starts at 40%, as in the Pareto chart. Timings come from the headline run, separate from the profile sweep in the Pareto chart (whose balanced ratio "
              "differs slightly): compare ratios, not absolute times."

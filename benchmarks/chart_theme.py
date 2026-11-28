@@ -26,8 +26,8 @@ GRID = "#ECEAE6"
 ULTISIM = "#C8553D"    # terracotta
 MUJOCO = "#2F4B7C"     # deep blue
 ISAAC = "#3E7C66"      # sage green
-WIN_WASH = "#F3F8F4"
-LOSS_WASH = "#FBEFEC"
+WIN_WASH = "#E3F0E7"
+LOSS_WASH = "#F8E1DB"
 
 CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     # key: (label, colour, marker)
