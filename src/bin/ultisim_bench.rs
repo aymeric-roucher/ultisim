@@ -76,6 +76,7 @@ fn main() {
                 for k in 0..n {
                     tips.push([nums[7 + 2 * k], nums[7 + 2 * k + 1]]);
                 }
+                let t0 = Instant::now();
                 let res = SimWorld::run_planar_push(
                     obj_xy,
                     obj_th,
@@ -87,13 +88,46 @@ fn main() {
                     mu_table,
                     mu_pusher,
                 );
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 println!(
-                    "{:.8} {:.8} {:.8} {:.8e} {:.2}",
+                    "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4}",
                     res.final_xy[0],
                     res.final_xy[1],
                     res.final_theta,
                     res.min_gap_m,
-                    res.steps_per_sec
+                    res.steps_per_sec,
+                    wall_ms
+                );
+            }
+        }
+        "leaning_sweep" => {
+            // Sweeps 6 leaning angles past tip-over (60 s idle, 1200 steps at 20 Hz)
+            for &lean in &[3.0, 5.0, 8.0, 12.0, 16.0, 20.0] {
+                let t0 = Instant::now();
+                let res = SimWorld::run_leaning_bolt_test(lean, 60.0, 0.05);
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                println!(
+                    "{:.1} {:.4} {:.6} {:.4}",
+                    lean,
+                    wall_ms,
+                    res.drift_deg,
+                    res.min_clearance_m * 1e3
+                );
+            }
+        }
+        "pinch_sweep" => {
+            // Sweeps 5 asymmetric fingertip edge pinch loads (10..50 N)
+            for &force in &[10.0, 20.0, 30.0, 40.0, 50.0] {
+                let t0 = Instant::now();
+                let res = SimWorld::run_parallel_pad_pinch_test(force);
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                println!(
+                    "{:.1} {:.4} {:.6} {:.4} {:.4}",
+                    force,
+                    wall_ms,
+                    res.pad_tilt_deg,
+                    res.max_pad_compression_mm,
+                    res.lateral_bulge_mm
                 );
             }
         }
