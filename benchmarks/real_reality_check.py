@@ -64,7 +64,12 @@ TABLE_Z = float(CELL.CELL["table_z_in_base"])  # table top in the UR base frame 
 EXCLUDED_GROUPS = {
     "tray_small_part": "annotated washer_or_small_nut: part identity and size undocumented",
     "fixture_bolt": "bolt size undocumented (real stops at 39-50 mm fit no single kit bolt)",
+    "tray_bolt_inconsistent": "a real stall more than 6 mm from the assumed 30 mm shank (e.g. gripped by the head)",
+    "nut_inconsistent": "a real stall more than 6 mm from the assumed 46 mm across flats",
 }
+IDENTITY_TOL = 0.006  # m, real stall gap (datasheet map) vs the assumed grasp width
+ARM_KV_OVER_KP = np.array(E.ARM_KV) / np.array(E.ARM_KP)
+MJ_TRACKING_ERR: dict[int, float] = {}  # largest MuJoCo arm joint error vs the measured joints, rad
 STOCK_SPLIT_DAMPING = 4.0  # 2f140.xml tendon "split" damping (checked in mj_model)
 ULTISIM_MU = 0.5  # PLA on silicone, assumed
 GRIP_FORCE_N = 46.0  # per pad at stall, rc_engine's value (real setting unknown)
@@ -203,8 +208,23 @@ def load_episodes() -> dict[int, Episode]:
         assert np.all(np.diff(frame[m][order]) == 1), f"episode {e}: frames not contiguous"
         g, c = st[m][order, 6], ac[m][order, 6]
         p = prov[int(e)]
-        out[int(e)] = Episode(int(e), group_of(p, ann[p["source_path"]]), st[m][order, :6], g, c, detect_events(g, c))
+        group, events = group_of(p, ann[p["source_path"]]), detect_events(g, c)
+        if group in PARTS and any(abs(ev.plateau * STROKE - PARTS[group]["width"]) > IDENTITY_TOL for ev in events):
+            group += "_inconsistent"
+        out[int(e)] = Episode(int(e), group, st[m][order, :6], g, c, events)
     return out
+
+
+def pad_tip_min_above_table_mm() -> float:
+    """Lowest pad tip (pad box end along the approach) above the scanned table over every episode, every
+    second frame, with the linkage at the real gap: a check of FK + tool chain + table height (should be >= 0)."""
+    lowest = float("inf")
+    for e in load_episodes().values():
+        for k in range(0, len(e.q), 2):
+            pos, rot = gripper_base_world(e.q[k])
+            mid = linkage_at_gap(round(max(e.opening[k] * STROKE, 0.0) * 1e5))
+            lowest = min(lowest, float((pos + rot @ (mid + [0.0, 0.0, 0.0325]))[2] - TABLE_Z))
+    return lowest * 1e3
 
 
 def make_split() -> dict[str, list[int]]:
@@ -475,12 +495,13 @@ def run_mujoco(i: int, tuned: dict | None) -> tuple[np.ndarray, list[bool]]:
     parked = (np.array([5.0, 5.0, TABLE_Z + 0.1]), np.eye(3))  # off the table's reach of the arm
     put(*(window_start(0) or parked))
     d.qpos[:6] = e.q[0]
-    # Start at the real initial opening: settle the drive at that command with the arm still.
+    # Start at the real initial opening: settle the drive at that command with the arm held.
     d.ctrl[act] = ctrl_of(float(e.opening[0]))
+    d.ctrl[:6] = e.q[0]
     for _ in range(400):
-        d.qpos[:6], d.qvel[:6] = e.q[0], 0.0
         mujoco.mj_step(m, d)
     readings, held_at = np.zeros(n), {}
+    track_err = 0.0
     for k in range(n):
         if k > 0 and (start := window_start(k)) is not None:
             put(*start)  # the next grasp: the part is back where the real stall says it was
@@ -490,11 +511,15 @@ def run_mujoco(i: int, tuned: dict | None) -> tuple[np.ndarray, list[bool]]:
             t = (k + a) / FPS - delay
             ki = 0 if t <= 0 else min(int(t * FPS), n - 1)
             d.ctrl[act] = ctrl_of(float(e.cmd[ki]))
-            d.qpos[:6] = q0 + a * (q1 - q0)
-            d.qvel[:6] = (q1 - q0) * FPS
+            # The arm follows the measured joints through rc_engine's own servo (PD + velocity feed-forward,
+            # embodiment.py gains), as the scoring sim drives it. Overwriting qpos instead breaks MuJoCo's
+            # contact solve at the pads (a pinched part is launched; checked in tmp diagnostics).
+            d.ctrl[:6] = q0 + a * (q1 - q0) + ARM_KV_OVER_KP * (q1 - q0) * FPS
             mujoco.mj_step(m, d)
+        track_err = max(track_err, float(np.abs(d.qpos[:6] - q1).max()))
         readings[k] = reading()
         held_at[k] = pinched()
+    MJ_TRACKING_ERR[i] = track_err
     return readings, [held_at[ev.release_cmd] for ev in e.events]
 
 
@@ -622,6 +647,8 @@ def main() -> None:
         "real_grasps_dropped": [(i, k) for i, e in eps.items() if e.group in PARTS
                                 for k, ev in enumerate(e.events) if not ev.held],
         "mujoco_stock_loop_closure_violation_mm": mujoco_stock_loop_violation_mm(),
+        "pad_tip_min_above_table_mm": pad_tip_min_above_table_mm(),
+        "mujoco_arm_tracking_err_mrad_max": 1e3 * max(MJ_TRACKING_ERR.values()),
         "units": {"opening_rmse": "register (0 closed, 1 open)", "*_mm": "pad gap mm (register x 140 mm)",
                   "*_ms": "milliseconds", "grasp_held_agreement": "fraction of real grasps"},
     }

@@ -1,0 +1,286 @@
+{
+ "case": "reality_check_gripper_replay",
+ "split": {
+  "train": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   10,
+   11,
+   18,
+   20,
+   21,
+   34,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   44,
+   63,
+   65,
+   67,
+   71,
+   79,
+   85
+  ],
+  "test": [
+   6,
+   7,
+   8,
+   9,
+   12,
+   13,
+   16,
+   19,
+   31,
+   32,
+   33,
+   60,
+   69,
+   72,
+   76,
+   77,
+   78,
+   81,
+   82
+  ],
+  "holdout": [
+   5,
+   14,
+   15,
+   17,
+   30,
+   35,
+   36,
+   43,
+   59,
+   61,
+   62,
+   64,
+   66,
+   68,
+   70,
+   80,
+   83,
+   84
+  ]
+ },
+ "results": {
+  "ultisim": {
+   "train": {
+    "opening_rmse": 0.01664754811080143,
+    "opening_rmse_mm": 2.3306567355122003,
+    "stop_width_mae_mm": 1.0605750464061101,
+    "stop_width_bias_mm": -0.7665215481812159,
+    "close_timing_mae_ms": 34.149907756344966,
+    "open_timing_mae_ms": 40.94836206757764,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.9583333333333334,
+    "n_episodes": 24,
+    "n_frames": 5659,
+    "n_grasps": 24
+   },
+   "test": {
+    "opening_rmse": 0.04031311052845794,
+    "opening_rmse_mm": 5.643835473984113,
+    "stop_width_mae_mm": 4.178970118909624,
+    "stop_width_bias_mm": -4.178970118909625,
+    "close_timing_mae_ms": 126.84410683101179,
+    "open_timing_mae_ms": 503.8280086576999,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.9444444444444444,
+    "n_episodes": 19,
+    "n_frames": 4488,
+    "n_grasps": 18
+   },
+   "holdout": {
+    "opening_rmse": 0.013976437246572342,
+    "opening_rmse_mm": 1.9567012145201281,
+    "stop_width_mae_mm": 1.311999580403945,
+    "stop_width_bias_mm": -1.311999580403945,
+    "close_timing_mae_ms": 79.0437148884562,
+    "open_timing_mae_ms": 20.83478246441024,
+    "timing_missing": 0,
+    "grasp_held_agreement": 1.0,
+    "n_episodes": 18,
+    "n_frames": 4139,
+    "n_grasps": 17
+   },
+   "fitted": {
+    "delay_s": 0.1,
+    "v_close": 0.10999999999999997,
+    "v_open": 0.08999999999999998,
+    "accel": 2.0,
+    "squeeze_m": 0.003
+   }
+  },
+  "mujoco_default": {
+   "train": {
+    "opening_rmse": 0.10904079069760171,
+    "opening_rmse_mm": 15.265710697664241,
+    "stop_width_mae_mm": 22.98108777586705,
+    "stop_width_bias_mm": -22.98108777586705,
+    "close_timing_mae_ms": 134.81780384751133,
+    "open_timing_mae_ms": 1544.9528054306954,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.041666666666666664,
+    "n_episodes": 24,
+    "n_frames": 5659,
+    "n_grasps": 24
+   },
+   "test": {
+    "opening_rmse": 0.10709240875818517,
+    "opening_rmse_mm": 14.992937226145925,
+    "stop_width_mae_mm": 24.087047648121402,
+    "stop_width_bias_mm": -24.087047648121406,
+    "close_timing_mae_ms": 185.90936940728085,
+    "open_timing_mae_ms": 2008.0082587421805,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.0,
+    "n_episodes": 19,
+    "n_frames": 4488,
+    "n_grasps": 18
+   },
+   "holdout": {
+    "opening_rmse": 0.11065195327679152,
+    "opening_rmse_mm": 15.491273458750813,
+    "stop_width_mae_mm": 24.124897904817775,
+    "stop_width_bias_mm": -24.124897904817775,
+    "close_timing_mae_ms": 181.4168308451682,
+    "open_timing_mae_ms": 1506.5144042536554,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.0,
+    "n_episodes": 18,
+    "n_frames": 4139,
+    "n_grasps": 17
+   }
+  },
+  "mujoco_tuned": {
+   "train": {
+    "opening_rmse": 0.13458472880904354,
+    "opening_rmse_mm": 18.8418620332661,
+    "stop_width_mae_mm": 32.789189593223824,
+    "stop_width_bias_mm": -32.789189593223824,
+    "close_timing_mae_ms": 277.1856026957484,
+    "open_timing_mae_ms": 3091.4961867437632,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.041666666666666664,
+    "n_episodes": 24,
+    "n_frames": 5659,
+    "n_grasps": 24
+   },
+   "test": {
+    "opening_rmse": 0.1314779524280936,
+    "opening_rmse_mm": 18.406913339933105,
+    "stop_width_mae_mm": 33.836958623707005,
+    "stop_width_bias_mm": -33.83695862370701,
+    "close_timing_mae_ms": 319.0741413292974,
+    "open_timing_mae_ms": 3238.1677131796546,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.0,
+    "n_episodes": 19,
+    "n_frames": 4488,
+    "n_grasps": 18
+   },
+   "holdout": {
+    "opening_rmse": 0.1338847432502525,
+    "opening_rmse_mm": 18.743864055035353,
+    "stop_width_mae_mm": 33.62006909290965,
+    "stop_width_bias_mm": -33.62006909290965,
+    "close_timing_mae_ms": 271.76582205636396,
+    "open_timing_mae_ms": 2765.0825453020093,
+    "timing_missing": 0,
+    "grasp_held_agreement": 0.0,
+    "n_episodes": 18,
+    "n_frames": 4139,
+    "n_grasps": 17
+   },
+   "fitted": {
+    "delay_s": 0.15,
+    "damping": 4.0
+   }
+  }
+ },
+ "estimated_not_measured": [
+  "part identity per task group (rc_engine task files: tray bolt M30x100 shank 30 mm, nut M30 across flats 46 mm)",
+  "part pose: pad midpoint from forward kinematics at the real stop frame",
+  "table support: until the fingertip rises 5 mm above its stop height",
+  "register to pad gap: linear, Robotiq 2F-140 datasheet stroke 140 mm",
+  "ultisim friction mu 0.5 and grip force 46.0 N per pad (not identifiable from this data)"
+ ],
+ "measured": [
+  "arm joints (prescribed)",
+  "gripper command",
+  "gripper opening register (ground truth)"
+ ],
+ "excluded_groups": {
+  "tray_small_part": {
+   "reason": "annotated washer_or_small_nut: part identity and size undocumented",
+   "episodes": [
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    73,
+    74,
+    75
+   ]
+  },
+  "fixture_bolt": {
+   "reason": "bolt size undocumented (real stops at 39-50 mm fit no single kit bolt)",
+   "episodes": [
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    86,
+    87,
+    88,
+    89
+   ]
+  }
+ },
+ "estimated_part_centre_above_table_mm": {
+  "tray_bolt": {
+   "median": 45.93454300093087,
+   "min": 34.18507462111342,
+   "max": 57.824233743926534
+  },
+  "nut": {
+   "median": 46.73837532583352,
+   "min": 39.116051577303494,
+   "max": 58.08270327633952
+  }
+ },
+ "real_grasps_dropped": [
+  [
+   18,
+   0
+  ]
+ ],
+ "mujoco_stock_loop_closure_violation_mm": 0.5393796731340376,
+ "units": {
+  "opening_rmse": "register (0 closed, 1 open)",
+  "*_mm": "pad gap mm (register x 140 mm)",
+  "*_ms": "milliseconds",
+  "grasp_held_agreement": "fraction of real grasps"
+ }
+}
