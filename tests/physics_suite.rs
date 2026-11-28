@@ -359,3 +359,49 @@ fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
     assert!(fast.coarse_steps > 0 && fast.wall_s < fine.wall_s);
     assert!(fast.wall_s < reference.wall_s);
 }
+
+// ----- Spread: forked samples from one World snapshot -----
+use ultisim::scene::{world_planar_push, world_planar_push_spread, PushSample};
+use ultisim::FrictionParams;
+
+#[test]
+fn test_world_push_spread_forks_reproduce_nominal_and_respond_to_samples() {
+    // A block pushed 20 mm off its centre line. Every sample forks the same snapshot: the nominal
+    // sample must reproduce the single run bitwise, a repeated sample must repeat exactly, and a
+    // placement offset or another friction must move the outcome by a physical amount.
+    let tips: Vec<[f64; 2]> = (0..41).map(|k| [-0.0505 + 0.0005 * k as f64, 0.02]).collect();
+    let (mu_t, mu_p) = (0.25, 0.3);
+    let table = |mu_s: f64, ratio: f64, v_s: f64| FrictionParams { mu_static: mu_s, mu_kinetic: mu_s * ratio, v_stribeck: v_s, eps_v: 2.0e-4 };
+    let nominal = PushSample { table: table(mu_t, 0.92, 0.015), mu_pusher: mu_p, offset: [0.0; 3] };
+    let run = |s: &[PushSample]| {
+        world_planar_push_spread([0.0, 0.0], 0.0, &tips, 0.025, [0.045, 0.045], 0.837, 0.00475, s, SolverOptions::fast())
+    };
+    let (single, _) = world_planar_push([0.0, 0.0], 0.0, &tips, 0.025, [0.045, 0.045], 0.837, 0.00475, mu_t, mu_p, SolverOptions::fast());
+    // (sample, minimum change of the final pose from nominal: position mm + 45 mm x yaw rad)
+    let cases = [
+        (nominal, 0.0),
+        (PushSample { offset: [0.001, 0.0, 0.0], ..nominal }, 0.5),
+        (PushSample { offset: [0.0, 0.0, 0.03], ..nominal }, 0.3),
+        (PushSample { mu_pusher: 0.8, ..nominal }, 0.3),
+        (PushSample { table: table(0.6, 0.5, 0.001), ..nominal }, 0.0),
+    ];
+    let samples: Vec<PushSample> = cases.iter().flat_map(|c| [c.0, c.0]).collect();
+    let out = run(&samples);
+    assert_eq!(out.len(), samples.len());
+    let pose_mm = |a: &ultisim::PlanarPushResult, b: &ultisim::PlanarPushResult| {
+        ((a.final_xy[0] - b.final_xy[0]).hypot(a.final_xy[1] - b.final_xy[1]) + 0.045 * (a.final_theta - b.final_theta).abs()) * 1e3
+    };
+    for (i, (_, min_change)) in cases.iter().enumerate() {
+        let (a, b) = (&out[2 * i], &out[2 * i + 1]);
+        assert_eq!((a.final_xy, a.final_theta), (b.final_xy, b.final_theta), "case {i}: forks are not deterministic");
+        assert!(a.min_gap_m > 0.0, "case {i}: penetration {:e}", a.min_gap_m);
+        let change = pose_mm(a, &single);
+        println!("PUSH SPREAD case {i}: change from nominal {change:.4} mm, final {:?} th {:.5}", a.final_xy, a.final_theta);
+        if *min_change == 0.0 && i == 0 {
+            assert_eq!((a.final_xy, a.final_theta), (single.final_xy, single.final_theta), "nominal fork differs from the single run");
+        } else {
+            assert!(change > *min_change, "case {i}: outcome moved only {change} mm");
+        }
+    }
+    assert!(pose_mm(&single, &ultisim::PlanarPushResult { final_xy: [0.0, 0.0], final_theta: 0.0, min_gap_m: 0.0, steps_per_sec: 0.0 }) > 10.0, "block must be pushed");
+}
