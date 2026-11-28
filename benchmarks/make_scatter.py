@@ -210,9 +210,9 @@ def plot_scatter(
     )
     fig.text(0.5, top - 0.012, "\u2199 Better in every panel: down and left", ha="left", va="top", fontsize=ANNOT_SIZE,
              color=ISAAC, fontweight="bold")
-    footnote(fig, "Real bolt drift is 0 deg; real pad tilt is below 0.5 deg. Isaac Sim (PhysX 5) pending a Linux NVIDIA "
+    bottom = footnote(fig, "Real bolt drift is 0 deg; real pad tilt is below 0.5 deg. Isaac Sim (PhysX 5) pending a Linux NVIDIA "
              "GPU run of benchmarks/compare_vs_isaac.py.", x=0.015)
-    fig.subplots_adjust(left=0.06, right=0.96, top=top - 0.15, bottom=0.19)
+    fig.subplots_adjust(left=0.06, right=0.96, top=top - 0.15, bottom=bottom)
     save(fig, "scatter_duration_vs_perf")
 
 

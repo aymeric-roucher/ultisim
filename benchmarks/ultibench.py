@@ -587,7 +587,7 @@ def plot_headline(summary: dict) -> None:
     clean_axis(ax_sc, "y", [0.0, ul_sim, mj_sim], unit="%")
     ax_sc.text(0.03, 0.03, "\u2196 Better: up and left", transform=ax_sc.transAxes, ha="left", va="bottom",
                fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
-    ax_sc.set_xlabel("Median wall time per trial (log scale)")
+    ax_sc.set_xlabel("Median wall time per trial (log scale; left is faster)")
     ax_sc.set_ylabel("Motion similarity to real robot\n(mean of 5 regime scores)")
     ax_sc.set_title(f"All {n_tot} tests, balanced profile", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
 
@@ -609,8 +609,8 @@ def plot_headline(summary: dict) -> None:
     ax_bar.invert_yaxis()
     clean_axis(ax_bar, "x", [0.0] + ul_vals + mj_vals, unit="%")
     ax_bar.set_xlabel("Motion similarity to real robot")
-    ax_bar.set_title("By regime (largest Ultisim lead first)", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
-    ax_bar.legend(loc="lower right", bbox_to_anchor=(1.0, 0.0), ncol=1, frameon=False, fontsize=ANNOT_SIZE,
+    ax_bar.set_title("By regime", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
+    ax_bar.legend(loc="lower right", bbox_to_anchor=(1.0, 1.01), ncol=2, frameon=False, fontsize=ANNOT_SIZE,
                   borderaxespad=0, handlelength=1.2)
 
     top = add_title(
@@ -618,12 +618,12 @@ def plot_headline(summary: dict) -> None:
         f"At balanced settings Ultisim is {ul_sim - mj_sim:.0f} points closer to reality than MuJoCo 4.0.1, "
         f"with a {mj_ms / ul_ms:.1f}x shorter median trial time",
         f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores ({ul_sim:.1f}% vs {mj_sim:.1f}%; "
-        f"{n_tot} held-out tests, Apple M4).",
+        f"{n_tot} held-out tests, Apple M4). Regimes sorted by Ultisim lead.",
     )
-    footnote(fig, "Timings come from the headline run, separate from the profile sweep in the Pareto chart: compare ratios, "
-             "not absolute times."
+    bottom = footnote(fig, "Timings come from the headline run, separate from the profile sweep in the Pareto chart (whose balanced ratio "
+             "differs slightly): compare ratios, not absolute times."
              "\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
-    fig.subplots_adjust(left=0.1, right=0.93, top=top - 0.08, bottom=0.21)
+    fig.subplots_adjust(left=0.1, right=0.93, top=top - 0.08, bottom=bottom)
     save(fig, "ultibench_headline_scatter")
 
 
