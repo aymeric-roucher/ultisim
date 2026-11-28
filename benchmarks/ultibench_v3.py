@@ -7,16 +7,21 @@ Zero analytic/synthetic tests. Every single trial is a held-out real hardware se
   4. Silicone Biaxial Stretch (15 unseen real lab elastomer specimens across 5 materials from Zenodo 15187640;
      BOTH Ultisim 3D Stable Neo-Hookean FEM and MuJoCo 4.0.1 native <flexcomp> 3D elasticity fit E on test1).
 
+    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_v3.py               # run, writes the two files below
+    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_v3.py --make-pack   # data/ultibench_v3_pack.json.gz for Modal
+
 Outputs:
   - benchmarks/ultibench_results.json
   - benchmarks/pareto_results.json
 """
 from __future__ import annotations
 
+import gzip
 import io
 import json
 import math
 import subprocess
+import sys
 import time
 import zipfile
 from pathlib import Path
@@ -33,17 +38,11 @@ from schemas import (
     ProfileAggregate,
     TrialResult,
 )
-from ultibench import (
-    BIN,
-    DATA,
-    ROOT,
-    XML_2F140,
-    insertion_similarity_pct,
-    load_copper_rings_splits,
-    load_mit_push_unsubsampled,
-    load_real_ur12e_all,
-    se2_similarity_pct,
-)
+ROOT = Path(__file__).resolve().parents[1]
+BIN = ROOT / "target" / "release" / "ultisim_bench"
+DATA = ROOT / "data"
+XML_2F140 = (ROOT.parent / "reality-check-contestant-pack" / "reality-check-practice" / "engine" / "rc_engine" / "assets"
+             / "robotiq_2f140" / "2f140.xml")
 
 PROFILES = ("fast", "balanced", "accurate", "ultra")
 MJ_SETTINGS = {
@@ -52,6 +51,170 @@ MJ_SETTINGS = {
     "accurate": {"dt_scale": 0.5, "iters": 100, "noslip": 8, "impratio": 25},
     "ultra": {"dt_scale": 0.25, "iters": 200, "noslip": 20, "impratio": 50},
 }
+
+
+def wrap_angle(rad: float) -> float:
+    return (rad + math.pi) % (2.0 * math.pi) - math.pi
+
+
+# --------------------------------------------------------------------------- 1. MIT Push (ALL unseen rep=1)
+
+def load_mit_push_unsubsampled() -> tuple[list[dict], list[dict]]:
+    zpath = DATA / "mit_push_rect1_json.zip"
+    train_s = ("s=0.000", "s=0.200", "s=0.400", "s=0.600", "s=0.800")
+    test_s = ("s=0.100", "s=0.300", "s=0.500", "s=0.700", "s=0.900", "s=1.000")
+
+    def parse(z: zipfile.ZipFile, names: list[str], limit: int | None) -> list[dict]:
+        picked = names if limit is None else names[:: max(len(names) // limit, 1)][:limit]
+        out = []
+        for nm in picked:
+            d = json.loads(z.read(nm))
+            tip = np.asarray(d["tip_pose"], dtype=np.float64)
+            obj = np.asarray(d["object_pose"], dtype=np.float64)
+            if len(tip) < 20 or len(obj) < 20:
+                continue
+            dt = float((tip[-1, 0] - tip[0, 0]) / (len(tip) - 1))
+            if not (0.001 <= dt <= 0.02):
+                continue
+            out.append(
+                {
+                    "name": Path(nm).name,
+                    "dt": dt,
+                    "obj_init": obj[0, 1:4].copy(),
+                    "obj_final": obj[-1, 1:4].copy(),
+                    "tip_xy": tip[:, 1:3].copy(),
+                }
+            )
+        return out
+
+    with zipfile.ZipFile(zpath) as z:
+        all_json = sorted(n for n in z.namelist() if n.endswith(".json"))
+        train_names = [n for n in all_json if "rep=0000" in n and any(s in n for s in train_s)]
+        test_names = [n for n in all_json if "rep=0001" in n and any(s in n for s in test_s)]
+        train_trials = parse(z, train_names, 20)
+        test_trials = parse(z, test_names, None)
+
+    assert set(t["name"] for t in train_trials).isdisjoint(set(t["name"] for t in test_trials))
+    return train_trials, test_trials
+
+
+def se2_similarity_pct(
+    init_pose: np.ndarray, gt_pose: np.ndarray, pred_xy: tuple[float, float], pred_th: float
+) -> tuple[float, float, float]:
+    r_edge = 0.045
+    d_real = math.hypot(
+        math.hypot(gt_pose[0] - init_pose[0], gt_pose[1] - init_pose[1]),
+        r_edge * abs(wrap_angle(float(gt_pose[2] - init_pose[2]))),
+    )
+    pos_err = math.hypot(pred_xy[0] - gt_pose[0], pred_xy[1] - gt_pose[1])
+    yaw_err = abs(wrap_angle(pred_th - float(gt_pose[2])))
+    se2_err = math.hypot(pos_err, r_edge * yaw_err)
+    sim = 100.0 * max(0.0, 1.0 - se2_err / max(d_real, 0.005))
+    return sim, pos_err * 1e3, math.degrees(yaw_err)
+
+
+# --------------------------------------------------------------------------- 2. Real Copper Rings (unseen slots 2,3,4)
+
+def load_copper_rings_splits() -> tuple[list[dict], list[dict]]:
+    """Load real Franka Panda + ATI Nano25 Copper Ring insertion contact windows.
+
+    Slot 1 is strictly training (all offsets -> calibrate impedance & hole geometry).
+    Slots 2, 3, 4 hard misaligned attempts (+/-2 mm, +/-3 mm) are strictly held-out test.
+    """
+    zpath = DATA / "copper_rings_insertion.zip"
+    hard_offsets = {"x+2", "x-2", "x+3", "x-3", "y+2", "y-2", "y+3", "y-3"}
+
+    with zipfile.ZipFile(zpath) as z:
+        x_files = sorted(n for n in z.namelist() if "/x_" in n and "/x_ref_" not in n and n.endswith(".csv"))
+
+        # Compute each slot's nominal 0-offset hole origin [cx, cy, z_floor]
+        slot_origin: dict[str, np.ndarray] = {}
+        for slot in ("1", "2", "3", "4"):
+            zfiles = [n for n in x_files if n.startswith(f"kd-feb4/{slot}/0/")]
+            centers = []
+            for f in zfiles:
+                arr = np.loadtxt(io.BytesIO(z.read(f)), delimiter=",")
+                idx = int(np.argmin(arr[:, 2]))
+                centers.append(arr[idx, :3])
+            slot_origin[slot] = np.mean(centers, axis=0)
+
+        def parse_attempt(xf: str, slot: str) -> dict | None:
+            xrf = xf.replace("/x_", "/x_ref_")
+            ftf = xf.replace("/x_", "/ft_tool_")
+            x = np.loadtxt(io.BytesIO(z.read(xf)), delimiter=",")[:, :3] - slot_origin[slot]
+            xr = np.loadtxt(io.BytesIO(z.read(xrf)), delimiter=",")[:, :3] - slot_origin[slot]
+            ft = np.loadtxt(io.BytesIO(z.read(ftf)), delimiter=",")[:, :3]
+            # Extract the contact-rich window (descent below 25 mm above floor through bottom hold)
+            mask = xr[:, 2] < 0.025
+            idx = np.where(mask)[0]
+            if len(idx) < 30:
+                return None
+            i0, i1 = int(idx[0]), int(idx[-1]) + 1
+            # Subsample by 2x (~50 Hz, dt=0.02s) for crisp contact window (~110 steps)
+            return {
+                "name": xf.replace("kd-feb4/", ""),
+                "slot": slot,
+                "offset": xf.split("/")[2],
+                "dt": 0.02,
+                "x_real": x[i0:i1:2].copy(),
+                "x_ref": xr[i0:i1:2].copy(),
+                "fz_real": ft[i0:i1:2, 2].copy(),
+            }
+
+        train_eps = []
+        # Pick up to 24 diverse attempts from slot 1 across all offsets
+        s1_files = [n for n in x_files if n.startswith("kd-feb4/1/")]
+        for f in s1_files[:: max(len(s1_files) // 24, 1)][:24]:
+            ep = parse_attempt(f, "1")
+            if ep is not None:
+                train_eps.append(ep)
+
+        test_eps = []
+        for f in x_files:
+            parts = f.split("/")
+            slot, off = parts[1], parts[2]
+            if slot in ("2", "3", "4") and off in hard_offsets:
+                ep = parse_attempt(f, slot)
+                if ep is not None:
+                    test_eps.append(ep)
+
+    assert set(e["slot"] for e in train_eps).isdisjoint(set(e["slot"] for e in test_eps))
+    return train_eps, test_eps
+
+
+def insertion_similarity_pct(
+    x_pred: np.ndarray, x_real: np.ndarray, fz_pred: np.ndarray, fz_real: np.ndarray
+) -> tuple[float, float, float]:
+    pos_rmse = float(np.sqrt(np.mean(np.sum((x_pred - x_real) ** 2, axis=1))))
+    ref_travel = float(np.sqrt(np.mean(np.sum((x_real - x_real[0]) ** 2, axis=1))))
+    pos_sim = 100.0 * max(0.0, 1.0 - pos_rmse / max(ref_travel, 0.005))
+
+    # Peak & profile contact normal force similarity (ATI Nano25 real wrench)
+    fz_rmse = float(np.sqrt(np.mean((np.abs(fz_pred) - np.abs(fz_real)) ** 2)))
+    fz_ref = float(np.sqrt(np.mean(fz_real ** 2)))
+    f_sim = 100.0 * max(0.0, 1.0 - fz_rmse / max(fz_ref, 1.5))
+    return 0.6 * pos_sim + 0.4 * f_sim, pos_rmse * 1e3, fz_rmse
+
+
+# --------------------------------------------------------------------------- 3. Real UR12e Gripper (ALL remaining unseen)
+
+def load_real_ur12e_all() -> tuple[list[dict], list[dict]]:
+    """Load all valid real UR12e bolt_to_tray episodes with a 25-train / remaining-test disjoint split."""
+    ep_dir = DATA / "reality_check_real" / "bolt_to_tray"
+    files = sorted(f for f in ep_dir.glob("*.json") if f.stat().st_size > 1024)
+    eps = []
+    for f in files:
+        d = json.loads(f.read_text())
+        steps = d["steps"]
+        cmds = np.array([s["gripper_command"] for s in steps], dtype=np.float64)
+        meas = np.array([s["proprio"]["gripper"] for s in steps], dtype=np.float64)
+        if cmds.max() - cmds.min() < 0.2 or meas.max() - meas.min() < 0.2:
+            continue
+        eps.append({"name": f.name, "dt": float(d.get("step_s", 0.05)), "cmds": cmds, "meas": meas})
+    train_eps = eps[:25]
+    test_eps = eps[25:]
+    assert set(e["name"] for e in train_eps).isdisjoint(set(e["name"] for e in test_eps))
+    return train_eps, test_eps
 
 
 # --------------------------------------------------------------------------- 4. Real Silicone Biaxial (Zenodo 15187640)
@@ -587,5 +750,26 @@ def main() -> None:
     print(json.dumps(pareto_out, indent=2))
 
 
+def to_list(obj: object) -> object:
+    if hasattr(obj, "tolist"):
+        return obj.tolist()
+    if isinstance(obj, dict):
+        return {k: to_list(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [to_list(v) for v in obj]
+    return obj
+
+
+def make_pack() -> None:
+    """The four train / test splits as one gzipped JSON, the input of benchmarks/modal_ultibench.py."""
+    loaders = {"mit_push": load_mit_push_unsubsampled, "copper_rings": load_copper_rings_splits,
+               "ur12e_gripper": load_real_ur12e_all, "silicone_biaxial": load_real_elastomer_splits}
+    pack = {name: dict(zip(("train", "test"), to_list(list(load())))) for name, load in loaders.items()}
+    out = DATA / "ultibench_v3_pack.json.gz"
+    with gzip.open(out, "wt", encoding="utf-8") as f:
+        json.dump(pack, f)
+    print(f"Packed {out} ({out.stat().st_size / 1e6:.2f} MB)")
+
+
 if __name__ == "__main__":
-    main()
+    make_pack() if sys.argv[1:] == ["--make-pack"] else main()
