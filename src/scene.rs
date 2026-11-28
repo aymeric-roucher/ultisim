@@ -1164,6 +1164,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct WorldLeanResult {
     pub initial_tilt_deg: f64,
+    pub final_tilt_deg: f64,
     pub drift_deg: f64,
     /// Largest gap among the contacts carrying load at the end (0 = touching, the real value).
     pub rest_gap_max_m: f64,
@@ -1223,23 +1224,51 @@ fn load_bearing_gap_max(w: &World) -> f64 {
         .fold(0.0, f64::max)
 }
 
-fn tilt_deg(a: Mat3) -> f64 {
+pub fn tilt_deg(a: Mat3) -> f64 {
     a.col(2).normalized().0[2].clamp(-1.0, 1.0).acos().to_degrees()
 }
 
-/// Leaning M24x70 bolt against a fixture wall (same geometry as `run_leaning_bolt_test`) in the
+/// Leaning M24x70 bolt against a fixture wall (dimensions of `run_leaning_bolt_test`, head on a hex edge) in the
 /// monolithic World with small d_hat: settle 0.25 s, then measure tilt drift over `duration_s`.
 pub fn world_leaning_bolt(lean_over_deg: f64, duration_s: f64, opts: SolverOptions) -> WorldLeanResult {
+    let mass: f64 = 0.035;
+    let mut w = leaning_bolt_world(lean_over_deg, opts);
+    let t0 = Instant::now();
+    w.advance_to(0.25);
+    let initial_tilt_deg = tilt_deg(w.body_mat(0));
+    w.advance_to(0.25 + duration_s);
+    let wall_s = t0.elapsed().as_secs_f64();
+    WorldLeanResult {
+        initial_tilt_deg,
+        final_tilt_deg: tilt_deg(w.body_mat(0)),
+        drift_deg: (tilt_deg(w.body_mat(0)) - initial_tilt_deg).abs(),
+        rest_gap_max_m: load_bearing_gap_max(&w),
+        min_gap_m: w.stats.min_gap,
+        steps: w.stats.steps,
+        newton_iters: w.stats.newton_iters,
+        support_ratio: support_ratio(&w, mass * 9.81),
+        wall_s,
+    }
+}
+
+/// The leaning bolt World at t = 0 (bolt 0.5 d_hat off the floor and the wall).
+pub fn leaning_bolt_world(lean_over_deg: f64, opts: SolverOptions) -> World {
     let len: f64 = 0.070;
     let r_head: f64 = 0.018;
     let r_shank: f64 = 0.012;
     let mass: f64 = 0.035;
-    let tip_over_deg = (r_head / (0.5 * len)).atan().to_degrees();
+    // The hexagonal head rests on an EDGE (two vertices at +-30 deg about the lean plane), the
+    // pose a real hex head settles into. Resting on a single vertex is an unstable equilibrium:
+    // with one floor point and one wall point the bolt is an inverted pendulum about the line
+    // through them (growth rate 13.9 1/s at +8 deg), held only while round-off keeps the mirror
+    // symmetry exact, so its "zero creep" depended on where Newton started.
+    let r_support = r_head * (std::f64::consts::PI / 6.0).cos();
+    let tip_over_deg = (r_support / (0.5 * len)).atan().to_degrees();
     let theta = (tip_over_deg + lean_over_deg).to_radians();
     let rot = Mat3::rot_y(-theta);
     let mut samples = Vec::new();
     for k in 0..6 {
-        let ang = (k as f64) * std::f64::consts::TAU / 6.0;
+        let ang = (k as f64 + 0.5) * std::f64::consts::TAU / 6.0;
         let (s, c) = ang.sin_cos();
         samples.push(Vec3::new(r_head * c, r_head * s, -0.5 * len));
         samples.push(Vec3::new(r_shank * c, r_shank * s, 0.5 * len));
@@ -1267,21 +1296,7 @@ pub fn world_leaning_bolt(lean_over_deg: f64, duration_s: f64, opts: SolverOptio
     w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), friction);
     w.add_static(plane(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)), friction);
     w.add_body(body, Pose::new(rot, pos0), Vec3::ZERO, Vec3::ZERO);
-    let t0 = Instant::now();
-    w.advance_to(0.25);
-    let initial_tilt_deg = tilt_deg(w.body_mat(0));
-    w.advance_to(0.25 + duration_s);
-    let wall_s = t0.elapsed().as_secs_f64();
-    WorldLeanResult {
-        initial_tilt_deg,
-        drift_deg: (tilt_deg(w.body_mat(0)) - initial_tilt_deg).abs(),
-        rest_gap_max_m: load_bearing_gap_max(&w),
-        min_gap_m: w.stats.min_gap,
-        steps: w.stats.steps,
-        newton_iters: w.stats.newton_iters,
-        support_ratio: support_ratio(&w, mass * 9.81),
-        wall_s,
-    }
+    w
 }
 
 /// Fastener ring dropped off-centre onto a chamfered hole or hex pocket (same geometry as
