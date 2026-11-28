@@ -1,0 +1,7 @@
+Copied unchanged from reality-check-contestant-pack/reality-check-practice/engine/rc_engine/assets.
+bolt_m16x50.obj, nut_m16.obj, washer_m16.obj: "SimReady Hardware" by projectsim,
+https://huggingface.co/datasets/projectsim/simready-hardware (revision 827f45cdffe6), CC BY 4.0,
+converted and decimated by the Reality Check team. Metres, simulator body frame (bolt along +X, head at +X;
+nut and washer Z up). Visual meshes with decimated cosmetic threads.
+fixture_body.stl, fixture_v3.json: Reality Check printed fixture v3 (binary STL in millimetres, fixture frame:
+origin at footprint centre on the table, z up).

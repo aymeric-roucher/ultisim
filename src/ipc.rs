@@ -1,4 +1,8 @@
+use std::sync::Arc;
+
 use crate::math::{Mat3, Vec3};
+use crate::mesh::MeshSdf;
+use crate::thread::IsoThread;
 
 #[derive(Clone, Copy, Debug)]
 pub struct IpcParams {
@@ -84,7 +88,7 @@ pub fn ipc_friction(
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum ContactGeometry {
     Plane {
         point: Vec3,
@@ -111,6 +115,16 @@ pub enum ContactGeometry {
     VerticalCylinder {
         center_xy: [f64; 2],
         radius: f64,
+    },
+    /// Static closed triangle mesh in world coordinates (e.g. the fixture STL): exact signed distance inside
+    /// the field's exact band, sparse grid beyond (see `mesh::MeshSdf`).
+    Mesh(Arc<MeshSdf>),
+    /// Static vertical threaded rod (a bolt held in a fixture): ISO thread field about the vertical axis
+    /// through `center_xy`, capped by the planes z = z_range[0] and z = z_range[1] (max of the fields).
+    ThreadedRod {
+        center_xy: [f64; 2],
+        z_range: [f64; 2],
+        thread: IsoThread,
     },
 }
 
@@ -249,6 +263,19 @@ impl ContactGeometry {
                     } else {
                         (d_floor, Vec3::new(0.0, 0.0, 1.0))
                     }
+                }
+            }
+            ContactGeometry::Mesh(ref sdf) => sdf.signed_distance_and_normal(p),
+            ContactGeometry::ThreadedRod { center_xy, z_range, thread } => {
+                let local = Vec3::new(p.0[0] - center_xy[0], p.0[1] - center_xy[1], p.0[2]);
+                let (d, n) = thread.signed_distance_and_normal(local);
+                let (d_bot, d_top) = (z_range[0] - p.0[2], p.0[2] - z_range[1]);
+                if d >= d_bot && d >= d_top {
+                    (d, n)
+                } else if d_top >= d_bot {
+                    (d_top, Vec3::new(0.0, 0.0, 1.0))
+                } else {
+                    (d_bot, Vec3::new(0.0, 0.0, -1.0))
                 }
             }
             ContactGeometry::VerticalCylinder { center_xy, radius } => {
