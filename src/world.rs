@@ -115,6 +115,16 @@ impl Pose {
         self.r.transpose().mul_vec(x - self.t)
     }
 
+    /// Composition: apply `o`, then `self`.
+    pub fn mul(&self, o: &Pose) -> Pose {
+        Pose { r: self.r.mul_mat(o.r), t: self.r.mul_vec(o.t) + self.t }
+    }
+
+    pub fn inverse(&self) -> Pose {
+        let rt = self.r.transpose();
+        Pose { r: rt, t: -rt.mul_vec(self.t) }
+    }
+
     /// Geodesic interpolation (screw-free: rotation by slerp, translation linear).
     pub fn lerp(a: &Pose, b: &Pose, s: f64) -> Pose {
         let w = a.r.transpose().mul_mat(b.r).log_so3();

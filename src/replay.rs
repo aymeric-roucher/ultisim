@@ -6,14 +6,14 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::arm::{gripper_base_pose, Pose};
+use crate::arm::gripper_base_pose;
 use crate::fem::{FemMesh, Material};
 use crate::gripper::{DriveParams, GripperDrive, LinkageState, Robotiq2F140, PAD_HALF_LENGTH, PAD_HALF_THICKNESS};
 use crate::ipc::{ContactGeometry, FrictionParams};
 use crate::math::{Mat3, Vec3};
 use crate::mesh::TriMesh;
 use crate::scene::{mesh_part, PLA_FRICTION};
-use crate::world::{Pose as WPose, PointSrc, ShapeSrc, SolverOptions, World};
+use crate::world::{PointSrc, Pose, ShapeSrc, SolverOptions, World};
 
 /// One recorded frame. `part_width` > 0 means a part of that width is between the pads (the harness
 /// estimates where); `supported` means something other than the pads carries it (table, fixture).
@@ -114,7 +114,7 @@ pub fn replay_episode(
     // with the gap, which is constant while a part is held; a mid-stroke pose stands in.
     let mid_stroke = table.gripper.solve(-0.4);
     let mid_local = mid_stroke.pad_midpoint();
-    let n_local = mid_stroke.pads[0].rot.col(2);
+    let n_local = mid_stroke.pads[0].r.col(2);
     for k in 0..n {
         let f = frames[k];
         let w = f.part_width;
@@ -131,7 +131,7 @@ pub fn replay_episode(
         } else {
             Vec3::ZERO
         };
-        let normal = poses[k].rot.mul_vec(n_local);
+        let normal = poses[k].r.mul_vec(n_local);
         for s in 0..substeps {
             let t = (k as f64 + s as f64 / substeps as f64) * dt_frame - p.delay_s;
             let ki = if t <= 0.0 { 0 } else { ((t / dt_frame).floor() as usize).min(n - 1) };
@@ -254,10 +254,6 @@ fn pad_block(e: f64, inner: f64) -> FemMesh {
     m
 }
 
-fn world_pose(p: &Pose) -> WPose {
-    WPose::new(p.rot, p.pos)
-}
-
 /// The same episode as `replay_episode`, but each grasp window runs in the coupled World: the 2F-140 pads
 /// are kinematic fingers posed by the measured arm (UR12e forward kinematics, joints linear between
 /// frames) and the drive's linkage state, each carrying an elastomer finite-element pad pinned at its back;
@@ -293,10 +289,10 @@ pub fn replay_episode_world(
         }
         gripper_base_pose(&q)
     };
-    let pad_poses = |t: f64, gap: f64| -> [WPose; 2] {
+    let pad_poses = |t: f64, gap: f64| -> [Pose; 2] {
         let base = base_at(t);
         let st = table.state(gap);
-        [world_pose(&base.mul(&st.pads[0])), world_pose(&base.mul(&st.pads[1]))]
+        [base.mul(&st.pads[0]), base.mul(&st.pads[1])]
     };
     let mut drive = GripperDrive::new(p, opening0 * p.stroke_m);
     let mut out = WorldReplayOut::default();
@@ -323,7 +319,7 @@ pub fn replay_episode_world(
                     let win = windows[wi];
                     // The estimated pose puts the part exactly on the table; start 0.5 mm above it to settle.
                     let lift = Vec3([0.0, 0.0, 5e-4]);
-                    w.add_body(part.body.clone(), WPose::new(win.rot, win.pos + win.rot.mul_vec(part.com) + lift), Vec3::ZERO, Vec3::ZERO);
+                    w.add_body(part.body.clone(), Pose::new(win.rot, win.pos + win.rot.mul_vec(part.com) + lift), Vec3::ZERO, Vec3::ZERO);
                     let pads = pad_poses(t, drive.gap);
                     for (i, pose) in pads.iter().enumerate() {
                         let other = pads[1 - i].t - pose.t;
