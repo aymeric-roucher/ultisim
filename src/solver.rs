@@ -36,7 +36,9 @@ pub fn solve_dense_spd(a: &[f64], b: &[f64], n: usize) -> Vec<f64> {
         shift = if attempt == 0 { 1e-6 } else { shift * 100.0 };
     }
 
-    cholesky_solve(&l, b, n)
+    let mut x = b.to_vec();
+    cholesky_solve(&l, &mut x, n);
+    x
 }
 
 /// Matrix-free Block-Jacobi Preconditioned Conjugate Gradient for 3D nodal systems.
@@ -117,7 +119,9 @@ where
 /// so an indefinite Newton Hessian is reported instead of being silently shifted.
 pub fn solve_dense_spd_strict(a: &[f64], b: &[f64], n: usize) -> Vec<f64> {
     let l = cholesky_strict(a, n);
-    cholesky_solve(&l, b, n)
+    let mut x = b.to_vec();
+    cholesky_solve(&l, &mut x, n);
+    x
 }
 
 pub fn cholesky_strict(a: &[f64], n: usize) -> Vec<f64> {
@@ -142,24 +146,16 @@ pub fn cholesky_strict(a: &[f64], n: usize) -> Vec<f64> {
     l
 }
 
-pub fn cholesky_solve(l: &[f64], b: &[f64], n: usize) -> Vec<f64> {
-    let mut y = vec![0.0; n];
+/// Solves L L^T x = b in place.
+pub fn cholesky_solve(l: &[f64], x: &mut [f64], n: usize) {
     for i in 0..n {
-        let mut s = b[i];
-        for k in 0..i {
-            s -= l[i * n + k] * y[k];
-        }
-        y[i] = s / l[i * n + i];
+        let s: f64 = (0..i).map(|k| l[i * n + k] * x[k]).sum();
+        x[i] = (x[i] - s) / l[i * n + i];
     }
-    let mut x = vec![0.0; n];
     for i in (0..n).rev() {
-        let mut s = y[i];
-        for k in (i + 1)..n {
-            s -= l[k * n + i] * x[k];
-        }
-        x[i] = s / l[i * n + i];
+        let s: f64 = ((i + 1)..n).map(|k| l[k * n + i] * x[k]).sum();
+        x[i] = (x[i] - s) / l[i * n + i];
     }
-    x
 }
 
 /// Dense LU solve with partial pivoting of a general n x n system. Panics on a singular matrix.
@@ -307,13 +303,13 @@ impl GroupPrecond {
     }
 
     pub fn apply(&self, r: &[Vec3], z: &mut [Vec3]) {
+        let mut x = vec![0.0; 3 * r.len()];
         for (g, l) in self.groups.iter().zip(&self.chol) {
             let n = g.len() * 3;
-            let mut b = vec![0.0; n];
             for (gi, &bi) in g.iter().enumerate() {
-                b[gi * 3..gi * 3 + 3].copy_from_slice(&r[bi].0);
+                x[gi * 3..gi * 3 + 3].copy_from_slice(&r[bi].0);
             }
-            let x = cholesky_solve(l, &b, n);
+            cholesky_solve(l, &mut x[..n], n);
             for (gi, &bi) in g.iter().enumerate() {
                 z[bi] = Vec3([x[gi * 3], x[gi * 3 + 1], x[gi * 3 + 2]]);
             }
