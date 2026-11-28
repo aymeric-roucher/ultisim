@@ -546,19 +546,6 @@ impl SimWorld {
         (min_gap, radial_err_mm, depth_mm)
     }
 
-    pub fn run_leaning_bolt_test(
-        lean_over_deg: f64,
-        duration_s: f64,
-        dt: f64,
-    ) -> LeaningBoltResult {
-        Self::run_leaning_bolt_with_profile(
-            lean_over_deg,
-            duration_s,
-            dt,
-            PrecisionProfile::BALANCED,
-        )
-    }
-
     pub fn run_leaning_bolt_with_profile(
         lean_over_deg: f64,
         duration_s: f64,
@@ -649,10 +636,6 @@ impl SimWorld {
             min_clearance_m: min_clearance,
             stalled_steps: body.stalled_steps,
         }
-    }
-
-    pub fn run_parallel_pad_pinch_test(pinch_force_n: f64) -> PinchResult {
-        Self::run_parallel_pad_pinch_with_profile(pinch_force_n, PrecisionProfile::BALANCED)
     }
 
     pub fn run_parallel_pad_pinch_with_profile(
@@ -945,31 +928,6 @@ impl SimWorld {
 
     /// Simulate a real planar pushing trajectory (MIT Push `rect1` protocol) using variational
     /// rigid-body IPC barrier contact + Stribeck pusher friction + 16-patch elastoplastic table support.
-    pub fn run_planar_push(
-        obj_init_xy: [f64; 2],
-        obj_init_theta: f64,
-        tip_traj_xy: &[[f64; 2]],
-        dt: f64,
-        half_extents: [f64; 2],
-        mass: f64,
-        pusher_radius: f64,
-        mu_table: f64,
-        mu_pusher: f64,
-    ) -> PlanarPushResult {
-        Self::run_planar_push_with_profile(
-            obj_init_xy,
-            obj_init_theta,
-            tip_traj_xy,
-            dt,
-            half_extents,
-            mass,
-            pusher_radius,
-            mu_table,
-            mu_pusher,
-            PrecisionProfile::BALANCED,
-        )
-    }
-
     pub fn run_planar_push_with_profile(
         obj_init_xy: [f64; 2],
         obj_init_theta: f64,
@@ -1770,7 +1728,7 @@ pub fn tilt_deg(a: Mat3) -> f64 {
         .to_degrees()
 }
 
-/// Leaning M24x70 bolt against a fixture wall (dimensions of `run_leaning_bolt_test`, head on a hex edge) in the
+/// Leaning M24x70 bolt against a fixture wall (dimensions of `run_leaning_bolt_with_profile`, head on a hex edge) in the
 /// monolithic World with small d_hat: settle 0.25 s, then measure tilt drift over `duration_s`.
 pub fn world_leaning_bolt(
     lean_over_deg: f64,

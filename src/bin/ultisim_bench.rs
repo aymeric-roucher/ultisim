@@ -1359,7 +1359,7 @@ fn throughput_batch() {
 
 /// UltiBench regime 4 (leaning M24x70 bolt, 12 tilts, 60 s idle, real drift 0) run through the batch,
 /// per physics config, scored with UltiBench's formula: similarity = 100 * max(0, 1 - |drift| / 10 deg).
-/// Same protocol as `SimWorld::run_leaning_bolt_test` (5 settle steps at 16 Newton iterations, then 1200
+/// Same protocol as `SimWorld::run_leaning_bolt_with_profile` (5 settle steps at 16 Newton iterations, then 1200
 /// steps at 10); the reference config must reproduce it bit for bit.
 fn ultibench_leaning_batch() {
     let tilts = [
@@ -1434,7 +1434,7 @@ fn ultibench_leaning_batch() {
             .collect();
         if label == "reference" {
             for (&lean, &d) in tilts.iter().zip(&drift) {
-                let want = SimWorld::run_leaning_bolt_test(lean, 60.0, 0.05).drift_deg;
+                let want = SimWorld::run_leaning_bolt_with_profile(lean, 60.0, 0.05, PrecisionProfile::BALANCED).drift_deg;
                 assert!(
                     (d - want).abs() < 1e-12,
                     "batch reference drifts {d} at {lean} deg, serial {want}"
