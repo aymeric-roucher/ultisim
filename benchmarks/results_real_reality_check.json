@@ -164,14 +164,14 @@
     "n_grasps": 12
    },
    "holdout": {
-    "opening_rmse": 0.0309538834118839,
-    "opening_rmse_mm": 4.333543677663747,
-    "stop_width_mae_mm": 2.314219112941078,
-    "stop_width_bias_mm": -1.7457475251018681,
-    "close_timing_mae_ms": 110.77188838302402,
-    "open_timing_mae_ms": 198.82136410066437,
+    "opening_rmse": 0.012096771727185346,
+    "opening_rmse_mm": 1.6935480418059488,
+    "stop_width_mae_mm": 0.864967552665544,
+    "stop_width_bias_mm": -0.17084978597143327,
+    "close_timing_mae_ms": 63.879845731277236,
+    "open_timing_mae_ms": 27.967931628797093,
     "timing_missing": 0,
-    "grasp_held_agreement": 0.9565217391304348,
+    "grasp_held_agreement": 1.0,
     "n_episodes": 24,
     "n_frames": 5806,
     "n_grasps": 23
@@ -183,16 +183,16 @@
     "accel": 2.0,
     "squeeze_m": 0.002
    },
-   "wall_s_fit_and_eval": 31.403359083000396
+   "wall_s_fit_and_eval": 42.80827983299969
   },
   "mujoco_default": {
    "train": {
-    "opening_rmse": 0.06687570178804848,
-    "opening_rmse_mm": 9.362598250326789,
-    "stop_width_mae_mm": 7.998113352299783,
-    "stop_width_bias_mm": 4.754854216094399,
-    "close_timing_mae_ms": 172.1975750783038,
-    "open_timing_mae_ms": 479.36521430306186,
+    "opening_rmse": 0.06687465448243443,
+    "opening_rmse_mm": 9.362451627540821,
+    "stop_width_mae_mm": 7.968142459481775,
+    "stop_width_bias_mm": 4.724902057306936,
+    "close_timing_mae_ms": 176.44571308412154,
+    "open_timing_mae_ms": 479.57167354244814,
     "timing_missing": 0,
     "grasp_held_agreement": 0.9090909090909091,
     "n_episodes": 21,
@@ -200,12 +200,12 @@
     "n_grasps": 22
    },
    "test": {
-    "opening_rmse": 0.07030738221396757,
-    "opening_rmse_mm": 9.843033509955461,
-    "stop_width_mae_mm": 9.019119359590215,
-    "stop_width_bias_mm": 3.4257148499527728,
-    "close_timing_mae_ms": 224.96715223227804,
-    "open_timing_mae_ms": 431.0583976070093,
+    "opening_rmse": 0.07031038347629755,
+    "opening_rmse_mm": 9.843453686681658,
+    "stop_width_mae_mm": 9.01907487669161,
+    "stop_width_bias_mm": 3.425727536889037,
+    "close_timing_mae_ms": 224.96634244763194,
+    "open_timing_mae_ms": 431.0589766128446,
     "timing_missing": 0,
     "grasp_held_agreement": 0.9166666666666666,
     "n_episodes": 14,
@@ -213,41 +213,41 @@
     "n_grasps": 12
    },
    "holdout": {
-    "opening_rmse": 0.06613605675768909,
-    "opening_rmse_mm": 9.259047946076473,
-    "stop_width_mae_mm": 8.595823886120984,
-    "stop_width_bias_mm": 2.735821734421232,
-    "close_timing_mae_ms": 242.81216359056495,
-    "open_timing_mae_ms": 500.9598923087014,
+    "opening_rmse": 0.06613687140407744,
+    "opening_rmse_mm": 9.259161996570842,
+    "stop_width_mae_mm": 8.595480138015446,
+    "stop_width_bias_mm": 2.7360515155580205,
+    "close_timing_mae_ms": 242.75331802240714,
+    "open_timing_mae_ms": 500.95962503432224,
     "timing_missing": 0,
     "grasp_held_agreement": 0.8260869565217391,
     "n_episodes": 24,
     "n_frames": 5806,
     "n_grasps": 23
    },
-   "wall_s_fit_and_eval": 34.374354499996116
+   "wall_s_fit_and_eval": 27.455503500001214
   },
   "mujoco_tuned": {
    "train": {
-    "opening_rmse": 0.039884094786959735,
-    "opening_rmse_mm": 5.583773270174363,
-    "stop_width_mae_mm": 1.6506718971359817,
-    "stop_width_bias_mm": -1.3529184988895913,
-    "close_timing_mae_ms": 136.54880666213077,
-    "open_timing_mae_ms": 306.3458651289857,
+    "opening_rmse": 0.04149759196229785,
+    "opening_rmse_mm": 5.8096628747217,
+    "stop_width_mae_mm": 1.6040783756493247,
+    "stop_width_bias_mm": -1.2718945669012138,
+    "close_timing_mae_ms": 138.31341957270445,
+    "open_timing_mae_ms": 312.656194929657,
     "timing_missing": 0,
-    "grasp_held_agreement": 0.9545454545454546,
+    "grasp_held_agreement": 0.9090909090909091,
     "n_episodes": 21,
     "n_frames": 4897,
     "n_grasps": 22
    },
    "test": {
-    "opening_rmse": 0.03114096971854394,
-    "opening_rmse_mm": 4.359735760596152,
-    "stop_width_mae_mm": 1.0590796914160536,
-    "stop_width_bias_mm": 1.0590796914160536,
-    "close_timing_mae_ms": 83.33062574022392,
-    "open_timing_mae_ms": 159.80967485479894,
+    "opening_rmse": 0.03261360869016857,
+    "opening_rmse_mm": 4.565905216623601,
+    "stop_width_mae_mm": 1.0793677756391677,
+    "stop_width_bias_mm": 1.079367775639168,
+    "close_timing_mae_ms": 82.37062455742118,
+    "open_timing_mae_ms": 160.81616431905792,
     "timing_missing": 0,
     "grasp_held_agreement": 1.0,
     "n_episodes": 14,
@@ -255,14 +255,14 @@
     "n_grasps": 12
    },
    "holdout": {
-    "opening_rmse": 0.05023406283982756,
-    "opening_rmse_mm": 7.032768797575859,
-    "stop_width_mae_mm": 3.6815901327701908,
-    "stop_width_bias_mm": -2.905617648031542,
-    "close_timing_mae_ms": 184.5667466771439,
-    "open_timing_mae_ms": 477.4824478891379,
+    "opening_rmse": 0.049986625674051655,
+    "opening_rmse_mm": 6.998127594367232,
+    "stop_width_mae_mm": 3.657080743318056,
+    "stop_width_bias_mm": -2.851970940456876,
+    "close_timing_mae_ms": 197.09083325720735,
+    "open_timing_mae_ms": 472.31388653452535,
     "timing_missing": 0,
-    "grasp_held_agreement": 0.8695652173913043,
+    "grasp_held_agreement": 0.9130434782608695,
     "n_episodes": 24,
     "n_frames": 5806,
     "n_grasps": 23
@@ -271,20 +271,20 @@
     "delay_s": 0.15,
     "damping": 6.0
    },
-   "wall_s_fit_and_eval": 272.1898141670026
+   "wall_s_fit_and_eval": 552.9122172499992
   }
  },
  "ultibench_regime": {
   "ultisim": {
    "mean_similarity_pct": 96.37848963282856,
-   "median_wall_ms": 0.3882,
+   "median_wall_ms": 0.6167499999999999,
    "points": [
     {
      "category": "rc_cell_replay",
      "id": "ep_20261128_084028.json",
      "episode_index": 30,
      "group": "nut",
-     "wall_ms": 0.6294,
+     "wall_ms": 1.22,
      "similarity_pct": 98.2007365031944,
      "opening_rmse_mm": 0.8228870897986201,
      "stop_err_mm": [
@@ -305,7 +305,7 @@
      "id": "ep_20261128_084115.json",
      "episode_index": 31,
      "group": "nut",
-     "wall_ms": 0.5273,
+     "wall_ms": 0.6693,
      "similarity_pct": 96.7556293429212,
      "opening_rmse_mm": 1.4857714357276186,
      "stop_err_mm": [
@@ -326,7 +326,7 @@
      "id": "ep_20261128_084214.json",
      "episode_index": 32,
      "group": "nut",
-     "wall_ms": 0.4439,
+     "wall_ms": 0.5277,
      "similarity_pct": 96.38328217140227,
      "opening_rmse_mm": 1.6205983186574933,
      "stop_err_mm": [
@@ -347,7 +347,7 @@
      "id": "ep_20261128_084307.json",
      "episode_index": 33,
      "group": "nut",
-     "wall_ms": 0.2617,
+     "wall_ms": 0.3094,
      "similarity_pct": 92.54578348124107,
      "opening_rmse_mm": 2.6619165159757916,
      "stop_err_mm": [],
@@ -360,7 +360,7 @@
      "id": "ep_20261128_084334.json",
      "episode_index": 34,
      "group": "nut",
-     "wall_ms": 0.4979,
+     "wall_ms": 0.8881,
      "similarity_pct": 97.2755166336824,
      "opening_rmse_mm": 1.303649877591721,
      "stop_err_mm": [
@@ -381,7 +381,7 @@
      "id": "ep_20261128_084420.json",
      "episode_index": 35,
      "group": "nut",
-     "wall_ms": 0.394,
+     "wall_ms": 0.6133,
      "similarity_pct": 95.68335782700625,
      "opening_rmse_mm": 1.9350215336288585,
      "stop_err_mm": [
@@ -402,7 +402,7 @@
      "id": "ep_20261128_084503.json",
      "episode_index": 36,
      "group": "nut",
-     "wall_ms": 0.3742,
+     "wall_ms": 0.6202,
      "similarity_pct": 98.0150904754689,
      "opening_rmse_mm": 0.8981260458876597,
      "stop_err_mm": [
@@ -423,7 +423,7 @@
      "id": "ep_20261128_084540.json",
      "episode_index": 37,
      "group": "nut",
-     "wall_ms": 0.4872,
+     "wall_ms": 0.7781,
      "similarity_pct": 97.28150781020145,
      "opening_rmse_mm": 1.1527396296112011,
      "stop_err_mm": [
@@ -444,7 +444,7 @@
      "id": "ep_20261128_084633.json",
      "episode_index": 38,
      "group": "nut",
-     "wall_ms": 0.3824,
+     "wall_ms": 0.6969,
      "similarity_pct": 95.78058291530525,
      "opening_rmse_mm": 1.7888206013510193,
      "stop_err_mm": [
@@ -465,7 +465,7 @@
      "id": "ep_20261128_084708.json",
      "episode_index": 39,
      "group": "nut",
-     "wall_ms": 0.3636,
+     "wall_ms": 0.527,
      "similarity_pct": 95.93397080076993,
      "opening_rmse_mm": 1.7647490060101978,
      "stop_err_mm": [
@@ -486,7 +486,7 @@
      "id": "ep_20261128_084756.json",
      "episode_index": 40,
      "group": "nut",
-     "wall_ms": 0.3798,
+     "wall_ms": 0.6557,
      "similarity_pct": 96.99019659170477,
      "opening_rmse_mm": 1.335920655513153,
      "stop_err_mm": [
@@ -507,7 +507,7 @@
      "id": "ep_20261128_084858.json",
      "episode_index": 41,
      "group": "nut",
-     "wall_ms": 0.3746,
+     "wall_ms": 0.554,
      "similarity_pct": 96.0881623119057,
      "opening_rmse_mm": 1.826620277776698,
      "stop_err_mm": [
@@ -528,7 +528,7 @@
      "id": "ep_20261128_084931.json",
      "episode_index": 42,
      "group": "nut",
-     "wall_ms": 0.2158,
+     "wall_ms": 0.3308,
      "similarity_pct": 95.3400851785298,
      "opening_rmse_mm": 1.5283627017336923,
      "stop_err_mm": [],
@@ -541,7 +541,7 @@
      "id": "ep_20261128_084949.json",
      "episode_index": 43,
      "group": "nut",
-     "wall_ms": 0.4227,
+     "wall_ms": 0.6065,
      "similarity_pct": 97.02495281626649,
      "opening_rmse_mm": 1.2750452817514628,
      "stop_err_mm": [
@@ -560,25 +560,25 @@
    ]
   },
   "mujoco_tuned": {
-   "mean_similarity_pct": 89.89163847644814,
-   "median_wall_ms": 459.9271664992557,
+   "mean_similarity_pct": 89.3866254569859,
+   "median_wall_ms": 1595.9021665003092,
    "points": [
     {
      "category": "rc_cell_replay",
      "id": "ep_20261128_084028.json",
      "episode_index": 30,
      "group": "nut",
-     "wall_ms": 306.1303750000661,
-     "similarity_pct": 92.83526403277098,
-     "opening_rmse_mm": 3.2767678217870317,
+     "wall_ms": 3417.8624999985914,
+     "similarity_pct": 92.38189880701302,
+     "opening_rmse_mm": 3.484112878196064,
      "stop_err_mm": [
-      1.1427302150556875
+      1.1563365817013163
      ],
      "close_err_ms": [
-      -101.94759886042792
+      -103.71948087202298
      ],
      "open_err_ms": [
-      328.98707416979
+      331.03422855768724
      ],
      "grasp_held_agree": [
       true
@@ -589,17 +589,17 @@
      "id": "ep_20261128_084115.json",
      "episode_index": 31,
      "group": "nut",
-     "wall_ms": 414.98862500156974,
-     "similarity_pct": 88.88602902312745,
-     "opening_rmse_mm": 5.089683750811299,
+     "wall_ms": 4538.081750004494,
+     "similarity_pct": 88.51968731975425,
+     "opening_rmse_mm": 5.257451276818265,
      "stop_err_mm": [
-      1.167922380008175
+      1.1785948338425811
      ],
      "close_err_ms": [
-      -112.42943146433237
+      -118.14631833007195
      ],
      "open_err_ms": [
-      109.98450803358928
+      111.56041511659964
      ],
      "grasp_held_agree": [
       true
@@ -610,17 +610,17 @@
      "id": "ep_20261128_084214.json",
      "episode_index": 32,
      "group": "nut",
-     "wall_ms": 274.4581669976469,
-     "similarity_pct": 89.52430956710329,
-     "opening_rmse_mm": 4.694003543237738,
+     "wall_ms": 2185.2904170009424,
+     "similarity_pct": 89.15768104510366,
+     "opening_rmse_mm": 4.858284417356926,
      "stop_err_mm": [
-      1.1601451777172336
+      1.1722404284309351
      ],
      "close_err_ms": [
-      -55.17917782272619
+      -57.634784789506455
      ],
      "open_err_ms": [
-      80.33068731417004
+      82.13498071413383
      ],
      "grasp_held_agree": [
       true
@@ -631,9 +631,9 @@
      "id": "ep_20261128_084307.json",
      "episode_index": 33,
      "group": "nut",
-     "wall_ms": 272.752416000003,
-     "similarity_pct": 87.53861588885835,
-     "opening_rmse_mm": 4.449986674506873,
+     "wall_ms": 1665.847042000678,
+     "similarity_pct": 86.75845515136079,
+     "opening_rmse_mm": 4.728583727199725,
      "stop_err_mm": [],
      "close_err_ms": [],
      "open_err_ms": [],
@@ -644,17 +644,17 @@
      "id": "ep_20261128_084334.json",
      "episode_index": 34,
      "group": "nut",
-     "wall_ms": 449.98362499609357,
-     "similarity_pct": 89.67826007030963,
-     "opening_rmse_mm": 4.938894163285505,
+     "wall_ms": 1428.7884579971433,
+     "similarity_pct": 89.29206720619328,
+     "opening_rmse_mm": 5.123685263960329,
      "stop_err_mm": [
-      1.1649614546921674
+      1.1775118994199185
      ],
      "close_err_ms": [
-      -120.02444285562319
+      -122.30153589163706
      ],
      "open_err_ms": [
-      359.99273643470883
+      362.65729235551805
      ],
      "grasp_held_agree": [
       true
@@ -665,17 +665,17 @@
      "id": "ep_20261128_084420.json",
      "episode_index": 35,
      "group": "nut",
-     "wall_ms": 480.88516700227046,
-     "similarity_pct": 88.45834095792512,
-     "opening_rmse_mm": 5.173780425892487,
+     "wall_ms": 599.6035000061966,
+     "similarity_pct": 88.03199849002542,
+     "opening_rmse_mm": 5.364896998224502,
      "stop_err_mm": [
-      1.1682491798371997
+      1.1808509829670912
      ],
      "close_err_ms": [
-      -150.955711378149
+      -151.2229172608359
      ],
      "open_err_ms": [
-      284.38849591320724
+      285.79766709423996
      ],
      "grasp_held_agree": [
       true
@@ -686,17 +686,17 @@
      "id": "ep_20261128_084503.json",
      "episode_index": 36,
      "group": "nut",
-     "wall_ms": 469.8707080024178,
-     "similarity_pct": 93.29301960135284,
-     "opening_rmse_mm": 3.0347548393703208,
+     "wall_ms": 918.1243749990244,
+     "similarity_pct": 92.72749132691239,
+     "opening_rmse_mm": 3.2906434159949236,
      "stop_err_mm": [
-      0.5630428477854799
+      0.6613495666978175
      ],
      "close_err_ms": [
-      31.34655888958804
+      25.48248917292195
      ],
      "open_err_ms": [
-      113.31523313494074
+      114.30357742703734
      ],
      "grasp_held_agree": [
       true
@@ -707,17 +707,17 @@
      "id": "ep_20261128_084540.json",
      "episode_index": 37,
      "group": "nut",
-     "wall_ms": 495.793957998103,
-     "similarity_pct": 91.0930857294442,
-     "opening_rmse_mm": 3.776855823146604,
+     "wall_ms": 1783.828083993285,
+     "similarity_pct": 90.49887384623653,
+     "opening_rmse_mm": 4.028823288320793,
      "stop_err_mm": [
-      0.5732244038190183
+      0.5858809227829821
      ],
      "close_err_ms": [
-      16.346334989111533
+      -1.6871445425410414
      ],
      "open_err_ms": [
-      164.23117902846585
+      164.80891235647908
      ],
      "grasp_held_agree": [
       true
@@ -728,17 +728,17 @@
      "id": "ep_20261128_084633.json",
      "episode_index": 38,
      "group": "nut",
-     "wall_ms": 510.9401660010917,
-     "similarity_pct": 91.17080654411727,
-     "opening_rmse_mm": 3.743133904559043,
+     "wall_ms": 1626.6853330016602,
+     "similarity_pct": 90.68428614483766,
+     "opening_rmse_mm": 3.949394081199501,
      "stop_err_mm": [
-      1.1643383814135746
+      1.1768079669443068
      ],
      "close_err_ms": [
-      34.70232138005436
+      28.70614645148084
      ],
      "open_err_ms": [
-      6.77273322010663
+      6.472238409239495
      ],
      "grasp_held_agree": [
       true
@@ -749,17 +749,17 @@
      "id": "ep_20261128_084708.json",
      "episode_index": 39,
      "group": "nut",
-     "wall_ms": 433.0869170007645,
-     "similarity_pct": 87.99940110972383,
-     "opening_rmse_mm": 5.208532434334741,
+     "wall_ms": 1372.9461249968153,
+     "similarity_pct": 87.58175660451661,
+     "opening_rmse_mm": 5.389799633687278,
      "stop_err_mm": [
-      1.1512943627764338
+      1.1620658474447367
      ],
      "close_err_ms": [
-      -13.705364290785838
+      -15.847729665180665
      ],
      "open_err_ms": [
-      80.55486234803944
+      80.38101545919486
      ],
      "grasp_held_agree": [
       true
@@ -770,17 +770,17 @@
      "id": "ep_20261128_084756.json",
      "episode_index": 40,
      "group": "nut",
-     "wall_ms": 557.0212920065387,
-     "similarity_pct": 90.19979399732188,
-     "opening_rmse_mm": 4.349884644019753,
+     "wall_ms": 1565.1189999989583,
+     "similarity_pct": 89.76642203064092,
+     "opening_rmse_mm": 4.542239586609629,
      "stop_err_mm": [
-      1.1738505201993323
+      1.1872864345466483
      ],
      "close_err_ms": [
       -177.29998755215883
      ],
      "open_err_ms": [
-      53.94520304889028
+      53.56929889369866
      ],
      "grasp_held_agree": [
       true
@@ -791,17 +791,17 @@
      "id": "ep_20261128_084858.json",
      "episode_index": 41,
      "group": "nut",
-     "wall_ms": 520.3886250019423,
-     "similarity_pct": 89.26842964309213,
-     "opening_rmse_mm": 5.011072950694139,
+     "wall_ms": 1706.5084999994724,
+     "similarity_pct": 88.8055975380621,
+     "opening_rmse_mm": 5.227190943224086,
      "stop_err_mm": [
-      1.145236762602866
+      1.164200097875846
      ],
      "close_err_ms": [
       -137.38888955704988
      ],
      "open_err_ms": [
-      160.62497971016754
+      161.28194079018778
      ],
      "grasp_held_agree": [
       true
@@ -812,9 +812,9 @@
      "id": "ep_20261128_084931.json",
      "episode_index": 42,
      "group": "nut",
-     "wall_ms": 287.15391600417206,
-     "similarity_pct": 87.68902990856516,
-     "opening_rmse_mm": 4.0377621117056615,
+     "wall_ms": 922.5825829998939,
+     "similarity_pct": 86.90512835510515,
+     "opening_rmse_mm": 4.29486678894553,
      "stop_err_mm": [],
      "close_err_ms": [],
      "open_err_ms": [],
@@ -825,17 +825,17 @@
      "id": "ep_20261128_084949.json",
      "episode_index": 43,
      "group": "nut",
-     "wall_ms": 548.0237919982756,
-     "similarity_pct": 90.84855259656179,
-     "opening_rmse_mm": 3.9221259739172485,
+     "wall_ms": 893.3341250012745,
+     "similarity_pct": 90.30141253204077,
+     "opening_rmse_mm": 4.156619181802857,
      "stop_err_mm": [
-      1.133960611085476
+      1.1492877450158359
      ],
      "close_err_ms": [
-      -48.6416898426798
+      -49.01007060364648
      ],
      "open_err_ms": [
-      174.58840590151146
+      175.79240465467905
      ],
      "grasp_held_agree": [
       true
@@ -911,14 +911,14 @@
  },
  "estimated_part_centre_above_table_mm": {
   "tray_bolt": {
-   "median": 45.98300221661813,
-   "min": 34.18507462111342,
-   "max": 57.824233743926534
+   "median": 45.29300523381705,
+   "min": 33.486600298167,
+   "max": 57.14962005436014
   },
   "nut": {
-   "median": 46.98750198216115,
-   "min": 39.116051577303494,
-   "max": 58.08270327633952
+   "median": 45.849766159568624,
+   "min": 37.97741591550058,
+   "max": 56.96340274402015
   }
  },
  "real_grasps_dropped": [
@@ -929,7 +929,7 @@
  ],
  "mujoco_stock_loop_closure_violation_mm": 0.5393796731340376,
  "pad_tip_min_above_table_mm": -0.5699476084601862,
- "mujoco_arm_tracking_err_mrad_max": 12.624973327733159,
+ "mujoco_arm_tracking_err_mrad_max": 14.72832566348159,
  "units": {
   "opening_rmse": "register (0 closed, 1 open)",
   "*_mm": "pad gap mm (register x 140 mm)",
