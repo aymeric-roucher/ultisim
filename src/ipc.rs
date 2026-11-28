@@ -84,6 +84,19 @@ pub fn ipc_friction(
     }
 }
 
+/// Free space around a pocket is the union of the half space above the top face and the pocket, so below the
+/// top face the signed distance is the larger of the two: a point just under the top face, outside the mouth,
+/// is shallow (normal +z) rather than measured against the mouth's walls.
+#[inline]
+fn clip_to_top_face(pocket: (f64, Vec3), z: f64, top_z: f64) -> (f64, Vec3) {
+    let d_top = z - top_z;
+    if d_top < 0.0 && d_top > pocket.0 {
+        (d_top, Vec3::new(0.0, 0.0, 1.0))
+    } else {
+        pocket
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum ContactGeometry {
     Plane {
@@ -160,7 +173,7 @@ impl ContactGeometry {
                 // Signed distance to the chamfer cone plane in (r, z)
                 let d_cone = (r - hole_radius) * n_chamfer_r + (z - z_chamfer) * n_chamfer_z;
 
-                if z >= z_chamfer {
+                let pocket = if z >= z_chamfer {
                     // Above or in chamfer zone: closest of chamfer cone, top face, or bore lip
                     if z > top_z {
                         // Above opening: distance to rim circle (chamfer_radius, top_z) or cone
@@ -198,7 +211,8 @@ impl ContactGeometry {
                     } else {
                         (d_floor, Vec3::new(0.0, 0.0, 1.0))
                     }
-                }
+                };
+                clip_to_top_face(pocket, z, top_z)
             }
             ContactGeometry::HexPocket {
                 center_xy,
@@ -234,7 +248,7 @@ impl ContactGeometry {
                 }
 
                 let d_floor = z - z_floor;
-                if z >= z_chamfer {
+                let pocket = if z >= z_chamfer {
                     let s2 = std::f64::consts::FRAC_1_SQRT_2;
                     let d_cone = -(worst_proj - inradius) * s2 + (z - z_chamfer) * s2;
                     if d_cone <= d_floor {
@@ -249,7 +263,8 @@ impl ContactGeometry {
                     } else {
                         (d_floor, Vec3::new(0.0, 0.0, 1.0))
                     }
-                }
+                };
+                clip_to_top_face(pocket, z, top_z)
             }
             ContactGeometry::VerticalCylinder { center_xy, radius } => {
                 let dx = p.0[0] - center_xy[0];

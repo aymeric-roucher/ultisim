@@ -159,3 +159,19 @@ fn test_throughput_faster_than_mujoco() {
         res.single_core_steps_per_sec
     );
 }
+
+#[test]
+fn test_pocket_sdf_just_below_top_face_outside_mouth_is_shallow() {
+    // A point 0.2 mm under the socket's top face, well outside the mouth, is 0.2 mm deep (normal +z), not
+    // measured against the mouth's chamfer cone (found replaying the real hex-peg data, Zenodo 22802802).
+    use ultisim::{ContactGeometry, Vec3};
+    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, inradius: 0.0277, yaw: 0.0 };
+    let hole = ContactGeometry::ChamferedHole {
+        center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, hole_radius: 0.014, chamfer_depth: 0.008, chamfer_radius: 0.022,
+    };
+    for (g, r) in [(hex, 0.043), (hole, 0.035), (hex, 0.080), (hole, 0.060)] {
+        let (d, n) = g.signed_distance_and_normal(Vec3::new(r, 0.0, 0.0498));
+        assert!((d + 2.0e-4).abs() < 1e-9, "depth {d} at r = {r}, want -0.0002");
+        assert!((n.0[2] - 1.0).abs() < 1e-12, "normal {:?}, want +z", n.0);
+    }
+}
