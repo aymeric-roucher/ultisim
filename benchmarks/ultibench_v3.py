@@ -616,14 +616,36 @@ def aggregate_real_4(pts: list[dict]) -> dict:
     ).model_dump()
 
 
-def main() -> None:
-    print("Loading 4 strictly held-out REAL hardware datasets (zero analytic tests)...")
-    mit_tr, mit_te = load_mit_push_unsubsampled()
-    cr_tr, cr_te = load_copper_rings_splits()
-    gr_tr, gr_te = load_real_ur12e_all()
-    el_tr, el_te = load_real_elastomer_splits()
-    print(f"Held-out counts: MIT Push={len(mit_te)}, Copper Rings={len(cr_te)}, UR12e Gripper={len(gr_te)}, Silicone Biaxial={len(el_te)} (total={len(mit_te)+len(cr_te)+len(gr_te)+len(el_te)})")
+CATEGORIES = ("mit_push", "copper_rings", "ur12e_gripper", "silicone_biaxial")
 
+
+def load_data() -> dict[str, tuple]:
+    """category -> (train, test), read from data/."""
+    return dict(zip(CATEGORIES, (load_mit_push_unsubsampled(), load_copper_rings_splits(), load_real_ur12e_all(),
+                                 load_real_elastomer_splits())))
+
+
+def to_arrays(obj: object) -> object:
+    """Numeric lists (any depth) of a pack back to float64 arrays."""
+    if isinstance(obj, dict):
+        return {k: to_arrays(v) for k, v in obj.items()}
+    if isinstance(obj, list) and obj and isinstance(obj[0], dict):
+        return [to_arrays(v) for v in obj]
+    return np.asarray(obj, dtype=np.float64) if isinstance(obj, list) else obj
+
+
+def load_pack(path: Path) -> dict[str, tuple]:
+    """The same as load_data(), read from the pack written by --make-pack (identical inputs on Modal)."""
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        pack = json.load(f)
+    return {c: (to_arrays(pack[c]["train"]), to_arrays(pack[c]["test"])) for c in CATEGORIES}
+
+
+def calibrate_and_sweep(data: dict[str, tuple]) -> dict:
+    """Fit both simulators on the train splits, then run the four profiles on the test splits.
+
+    Returns fits per simulator and category, the profile curves and the balanced-profile trials."""
+    (mit_tr, mit_te), (cr_tr, cr_te), (gr_tr, gr_te), (el_tr, el_te) = (data[c] for c in CATEGORIES)
     # 1. Fair disjoint System ID for BOTH Ultisim and MuJoCo 4.0.1
     print("Calibrating MIT Push on 20 train pushes (incl. torsional friction for MuJoCo)...")
     best_u, ul_mit = -1.0, (0.35, 0.25)
@@ -680,18 +702,11 @@ def main() -> None:
     print("Calibrating 3D FEM Silicone Biaxial Young's modulus E on test1 for Ultisim & MuJoCo <flexcomp>...")
     ul_el, mj_el = fit_elastomer_youngs(el_tr)
 
-    fits = {
-        "mit_push": {"ultisim_mu": ul_mit, "mujoco_mu_slide_tor_push": mj_mit},
-        "copper_rings": {"ultisim_params": ul_cr, "mujoco_params": mj_cr},
-        "ur12e_gripper": {"ultisim_params": ul_gr, "mujoco_damp_stop_lag": mj_gr},
-        "silicone_biaxial": {"ultisim_E": ul_el, "mujoco_flexcomp_E": mj_el},
-    }
-
     # 2. Full 4-setting Pareto sweep on all 362 strictly held-out real hardware trials
     ul_curve, mj_curve = {}, {}
     ul_bal, mj_bal = [], []
     for prof in PROFILES:
-        print(f"Evaluating profile={prof} on all 362 real hardware trials...")
+        print(f"Evaluating profile={prof} on the held-out trials...", flush=True)
         up = (
             run_ul_mit_push(mit_te, *ul_mit, prof)
             + run_ul_copper_rings(cr_te, *ul_cr, prof)
@@ -708,6 +723,20 @@ def main() -> None:
         mj_curve[prof] = aggregate_real_4(mp)
         if prof == "balanced":
             ul_bal, mj_bal = up, mp
+
+    return {"fits": {"ultisim": dict(zip(CATEGORIES, (ul_mit, ul_cr, ul_gr, ul_el))),
+                     "mujoco_4_0_1": dict(zip(CATEGORIES, (mj_mit, mj_cr, mj_gr, mj_el)))},
+            "pareto_ultisim": ul_curve, "pareto_mujoco_4_0_1": mj_curve, "balanced_ultisim": ul_bal,
+            "balanced_mujoco_4_0_1": mj_bal}
+
+
+def main() -> None:
+    res = calibrate_and_sweep(load_data())
+    ul_curve, mj_curve, ul_bal, mj_bal = (res[k] for k in ("pareto_ultisim", "pareto_mujoco_4_0_1", "balanced_ultisim",
+                                                           "balanced_mujoco_4_0_1"))
+    fit_keys = {"mit_push": ("ultisim_mu", "mujoco_mu_slide_tor_push"), "copper_rings": ("ultisim_params", "mujoco_params"),
+                "ur12e_gripper": ("ultisim_params", "mujoco_damp_stop_lag"), "silicone_biaxial": ("ultisim_E", "mujoco_flexcomp_E")}
+    fits = {c: {ul: res["fits"]["ultisim"][c], mj: res["fits"]["mujoco_4_0_1"][c]} for c, (ul, mj) in fit_keys.items()}
 
     # Save canonical JSONs for render_charts.py (and any other chart agent)
     ub_out = {
@@ -762,9 +791,7 @@ def to_list(obj: object) -> object:
 
 def make_pack() -> None:
     """The four train / test splits as one gzipped JSON, the input of benchmarks/modal_ultibench.py."""
-    loaders = {"mit_push": load_mit_push_unsubsampled, "copper_rings": load_copper_rings_splits,
-               "ur12e_gripper": load_real_ur12e_all, "silicone_biaxial": load_real_elastomer_splits}
-    pack = {name: dict(zip(("train", "test"), to_list(list(load())))) for name, load in loaders.items()}
+    pack = {c: {"train": to_list(train), "test": to_list(test)} for c, (train, test) in load_data().items()}
     out = DATA / "ultibench_v3_pack.json.gz"
     with gzip.open(out, "wt", encoding="utf-8") as f:
         json.dump(pack, f)
