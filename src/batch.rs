@@ -4,14 +4,14 @@
 //! (q, q_dot, friction anchors) lives either in structure-of-arrays storage (`Layout::Soa`: one
 //! contiguous array per field, static data such as sample points shared once) or as one full
 //! `AffineBody` per environment (`Layout::Aos`, the unoptimised reference). Steps are spread over
-//! `threads` OS threads in contiguous chunks. Every switch is a pure scheduling / memory-layout
+//! `threads` threads of a persistent pool (spawned once per batch, not per step) in chunks. Every switch is a pure scheduling / memory-layout
 //! choice, so results must be bitwise identical to stepping each environment alone (tested below);
 //! `max_newton` is the one switch that trades accuracy for speed.
 //!
 //! The monolithic world of the solver track can plug in later by providing the same three
 //! operations on its own state type: step one environment, snapshot, restore.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 
 use crate::abd::AffineBody;
@@ -79,6 +79,7 @@ pub struct AbdBatch {
     pub clearance: Vec<f64>,
     n_slots: usize,
     storage: Storage,
+    pool: ThreadPool,
 }
 
 /// splitmix64 mapped to [-1, 1).
@@ -250,7 +251,7 @@ impl AbdBatch {
             },
             Layout::Aos => Storage::Aos(seeds.iter().map(|&s| scene.body(s)).collect()),
         };
-        Self { scene, cfg, seeds, clearance: vec![f64::INFINITY; n], n_slots, storage }
+        Self { scene, cfg, seeds, clearance: vec![f64::INFINITY; n], n_slots, storage, pool: ThreadPool::new(cfg.threads) }
     }
 
     pub fn len(&self) -> usize {
@@ -268,6 +269,7 @@ impl AbdBatch {
         let max_newton = self.cfg.max_newton;
         let n = self.seeds.len();
         let threads = self.cfg.threads;
+        let pool = &self.pool;
         let lens = match self.cfg.chunk {
             0 => chunk_lens(n, threads),
             c => (0..n.div_ceil(c)).map(|j| c.min(n - j * c)).collect(),
@@ -292,7 +294,7 @@ impl AbdBatch {
                         }
                     }
                 };
-                dispatch(jobs, threads, run);
+                pool.run_each(jobs, run);
             }
             Storage::Soa { q, q_dot, anchors } => {
                 let (mut qr, mut qdr, mut ar): (&mut [[f64; 12]], &mut [[f64; 12]], &mut [Option<Vec3>]) =
@@ -325,7 +327,7 @@ impl AbdBatch {
                         an[i * n_slots..(i + 1) * n_slots].copy_from_slice(&b.anchors);
                     }
                 };
-                dispatch(jobs, threads, run);
+                pool.run_each(jobs, run);
             }
         }
     }
@@ -407,36 +409,177 @@ impl AbdBatch {
     }
 }
 
-/// Run `jobs` on `threads` scoped workers that pull from one shared queue.
-fn dispatch<J: Send, F: Fn(J) + Sync>(jobs: Vec<J>, threads: usize, run: F) {
-    let workers = threads.min(jobs.len());
-    if workers <= 1 {
-        jobs.into_iter().for_each(&run);
-        return;
-    }
-    let queue = Mutex::new(jobs);
-    thread::scope(|s| {
-        let handles: Vec<_> = (0..workers)
+type Task = dyn Fn(usize) + Sync + 'static;
+
+struct PoolState {
+    epoch: u64,
+    /// Current task with its lifetime erased; only dereferenced while `ThreadPool::run` blocks.
+    task: Option<*const Task>,
+    n_jobs: usize,
+    next: usize,
+    /// Workers that have not yet finished the current epoch.
+    busy: usize,
+    panic: Option<Box<dyn std::any::Any + Send>>,
+    shutdown: bool,
+}
+
+// SAFETY: the raw task pointer is only dereferenced between publication and the end of
+// `ThreadPool::run`, which waits until every worker is done with it; the task is `Sync`.
+unsafe impl Send for PoolState {}
+
+struct PoolShared {
+    state: Mutex<PoolState>,
+    work: Condvar,
+    done: Condvar,
+}
+
+/// Persistent worker threads (std only). `run(n, f)` calls `f(0..n)` once each, spread over the
+/// workers and the calling thread, and returns when all calls are done. Threads are spawned once,
+/// at construction, instead of once per step.
+pub struct ThreadPool {
+    shared: Arc<PoolShared>,
+    workers: Vec<thread::JoinHandle<()>>,
+}
+
+impl ThreadPool {
+    /// `threads` includes the calling thread, so `threads - 1` workers are spawned.
+    pub fn new(threads: usize) -> Self {
+        assert!(threads >= 1, "threads must be >= 1");
+        let shared = Arc::new(PoolShared {
+            state: Mutex::new(PoolState { epoch: 0, task: None, n_jobs: 0, next: 0, busy: 0, panic: None, shutdown: false }),
+            work: Condvar::new(),
+            done: Condvar::new(),
+        });
+        let workers = (1..threads)
             .map(|_| {
-                s.spawn(|| loop {
-                    let job = queue.lock().expect("batch queue poisoned").pop();
-                    match job {
-                        Some(j) => run(j),
-                        None => break,
+                let sh = Arc::clone(&shared);
+                thread::spawn(move || {
+                    let mut seen = 0u64;
+                    let mut st = sh.state.lock().expect("pool state poisoned");
+                    loop {
+                        while st.epoch == seen && !st.shutdown {
+                            st = sh.work.wait(st).expect("pool state poisoned");
+                        }
+                        if st.shutdown {
+                            return;
+                        }
+                        seen = st.epoch;
+                        st = Self::drain(&sh, st);
+                        st.busy -= 1;
+                        if st.busy == 0 {
+                            sh.done.notify_all();
+                        }
                     }
                 })
             })
             .collect();
-        for h in handles {
-            h.join().expect("batch worker panicked");
+        Self { shared, workers }
+    }
+
+    pub fn threads(&self) -> usize {
+        self.workers.len() + 1
+    }
+
+    /// Claim and run jobs of the current task until none is left (lock released while a job runs).
+    fn drain<'a>(sh: &'a PoolShared, mut st: MutexGuard<'a, PoolState>) -> MutexGuard<'a, PoolState> {
+        let task = st.task.expect("drain without a task");
+        while st.next < st.n_jobs {
+            let j = st.next;
+            st.next += 1;
+            drop(st);
+            // SAFETY: see `PoolState`; `run` keeps the task alive until `busy` reaches 0.
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { (*task)(j) }));
+            st = sh.state.lock().expect("pool state poisoned");
+            if let Err(e) = r {
+                st.panic.get_or_insert(e);
+            }
         }
-    });
+        st
+    }
+
+    /// Run `f(j)` for every j in 0..n_jobs; a panic in any job is re-raised here after all jobs end.
+    pub fn run<'a>(&self, n_jobs: usize, f: &'a (dyn Fn(usize) + Sync + 'a)) {
+        if self.workers.is_empty() || n_jobs <= 1 {
+            (0..n_jobs).for_each(f);
+            return;
+        }
+        let sh = &*self.shared;
+        // SAFETY: erases the borrow's lifetime; every use ends before this function returns.
+        let ptr: *const Task = unsafe { std::mem::transmute::<&'a (dyn Fn(usize) + Sync + 'a), &'static Task>(f) };
+        let mut st = sh.state.lock().expect("pool state poisoned");
+        st.task = Some(ptr);
+        st.n_jobs = n_jobs;
+        st.next = 0;
+        st.busy = self.workers.len();
+        st.epoch += 1;
+        sh.work.notify_all();
+        st = Self::drain(sh, st);
+        while st.busy > 0 {
+            st = sh.done.wait(st).expect("pool state poisoned");
+        }
+        st.task = None;
+        let panic = st.panic.take();
+        drop(st);
+        if let Some(p) = panic {
+            std::panic::resume_unwind(p);
+        }
+    }
+
+    /// Consume `jobs`, running `run` on each once.
+    pub fn run_each<J: Send, F: Fn(J) + Sync>(&self, jobs: Vec<J>, run: F) {
+        let slots: Vec<Mutex<Option<J>>> = jobs.into_iter().map(|j| Mutex::new(Some(j))).collect();
+        self.run(slots.len(), &|i| {
+            let job = slots[i].lock().expect("job slot poisoned").take().expect("job ran twice");
+            run(job)
+        });
+    }
+}
+
+impl Drop for ThreadPool {
+    fn drop(&mut self) {
+        self.shared.state.lock().expect("pool state poisoned").shutdown = true;
+        self.shared.work.notify_all();
+        for w in self.workers.drain(..) {
+            w.join().expect("pool worker panicked outside a job");
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::scene::SimWorld;
+
+    /// The pool keeps its threads across calls (no per-step spawning), runs every job exactly once,
+    /// and re-raises a job's panic in the caller while staying usable.
+    #[test]
+    fn pool_reuses_threads_runs_each_job_once_and_propagates_panics() {
+        use std::collections::HashSet;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        for threads in [1usize, 3, 8] {
+            let pool = ThreadPool::new(threads);
+            let ids = Mutex::new(HashSet::new());
+            for round in 0..50 {
+                let counts: Vec<AtomicUsize> = (0..17).map(|_| AtomicUsize::new(0)).collect();
+                pool.run(counts.len(), &|j| {
+                    counts[j].fetch_add(1, Ordering::Relaxed);
+                    ids.lock().unwrap().insert(thread::current().id());
+                });
+                assert!(counts.iter().all(|c| c.load(Ordering::Relaxed) == 1), "threads {threads} round {round}");
+            }
+            let n_ids = ids.lock().unwrap().len();
+            assert!(n_ids <= threads, "threads {threads}: jobs ran on {n_ids} distinct threads");
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                pool.run(9, &|j| assert!(j != 5, "job 5 fails"));
+            }));
+            assert!(r.is_err(), "threads {threads}: a job panic must reach the caller");
+            let done = AtomicUsize::new(0);
+            pool.run(9, &|_| {
+                done.fetch_add(1, Ordering::Relaxed);
+            });
+            assert_eq!(done.load(Ordering::Relaxed), 9, "threads {threads}: pool unusable after a panic");
+        }
+    }
 
     fn reference(scene: &AbdScene, seeds: &[u64], steps: usize, max_newton: usize) -> Vec<[f64; 12]> {
         seeds
