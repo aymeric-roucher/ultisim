@@ -13,9 +13,12 @@ one JSON. Fits use train only:
   * World toggles reuse those fitted values frozen, so differences come from the solver option alone;
   * the legacy unit fits its own friction (same fit_friction, same train pushes);
   * gripper units fit their own parameters on train (v0.3 grids).
-Ground truth: MIT Push (real), Reality Check UR12e + 2F-140 (real), copper rings and hex peg (real, legacy only: no
-World scene on this branch), leaning bolt (analytic), free flight (analytic), M16 bolt seat in the real fixture
-mesh (no measurement: lateral and tilt against the bore axis, reported as geometry, not reality).
+Ground truth: MIT Push (real), Reality Check UR12e + 2F-140 (real), copper rings and hex peg (real, run here on
+the legacy solver only; their World scenes are scored by benchmarks/ultibench_merged.py), leaning bolt
+(analytic), free flight (analytic), M16 bolt seat in the real fixture mesh (no measurement: lateral and tilt
+against the bore axis, reported as geometry, not reality).
+The binary must have every mode a unit calls: `legacy_seat`, `gripper_8dof` and `gripper_drive` exist only on
+track/ablation's binary, and a unit that needs one stops with an error on any other build.
 """
 from __future__ import annotations
 
@@ -38,8 +41,9 @@ import ultibench_cases as UC  # noqa: E402
 from ultibench import hardware, load_splits  # noqa: E402
 
 BIN = str(UC.BIN)
-# Vanilla: main's ultisim at 3f1880f (git worktree add --detach tmp/vanilla 3f1880f; cargo build --release there).
-VANILLA_BIN = os.environ.get("ULTISIM_VANILLA_BIN", str(ROOT / "tmp" / "vanilla" / "target" / "release" / "ultisim_bench"))
+# Vanilla: the legacy solvers. This build's legacy modes are bitwise main's, so the default is this binary;
+# ULTISIM_VANILLA_BIN points at another build with the same `mit_push` and `insertion_replay` columns.
+VANILLA_BIN = os.environ.get("ULTISIM_VANILLA_BIN", BIN)
 JOBS = int(os.environ.get("ULTIBENCH_WORLD_JOBS", "8"))
 OUT_JSON = Path(__file__).resolve().parent / "results_ablation.json"
 STROKE = 0.140
@@ -88,6 +92,8 @@ def run_bin(args: list[str], stdin: str = "", timeout: float | None = None) -> t
     except subprocess.TimeoutExpired:
         return False, f"timeout: over {timeout:.0f} s wall"
     if p.returncode != 0:
+        if "unknown mode" in p.stderr or "unknown world scene" in p.stderr:  # not a solver failure
+            raise RuntimeError(f"{BIN} has no `{' '.join(args[:2])}`: {p.stderr.strip()[-300:]}")
         return False, " | ".join(ln for ln in p.stderr.splitlines() if "panicked" in ln or "failed" in ln) or p.stderr[-400:]
     return True, p.stdout
 
@@ -144,7 +150,7 @@ def push_world(names: list[str], world: dict, mu: tuple[float, float]) -> dict:
 
 
 def push_legacy(names: list[str], mu: tuple[float, float]) -> dict:
-    """Vanilla's legacy planar-push solver (main 3f1880f binary, `mit_push`, balanced profile)."""
+    """Vanilla: the legacy planar-push solver (`mit_push`, balanced profile)."""
     trials = [UC.push_trial(n) for n in names]
     lines = []
     for tr in trials:
@@ -152,10 +158,11 @@ def push_legacy(names: list[str], mu: tuple[float, float]) -> dict:
         tips = " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in tr["tip_xy"])
         lines.append(f"{ox:.8f} {oy:.8f} {oth:.8f} {tr['dt']:.8f} {mu[0]:.6f} {mu[1]:.6f} {len(tr['tip_xy'])} {tips}")
     out = subprocess.check_output([VANILLA_BIN, "mit_push"], input="\n".join(lines) + "\n", text=True).strip().splitlines()
-    rows = [[float(v) for v in ln.split()] for ln in out]  # final_x final_y final_th min_gap steps_per_s wall_ms
-    assert len(rows) == len(trials) and all(len(r) == 6 for r in rows), "unexpected vanilla mit_push output"
+    rows = [[float(v) for v in ln.split()] for ln in out]  # final_x final_y final_th min_gap median_gap steps_per_s wall_ms
+    assert len(rows) == len(trials) and all(len(r) == 7 for r in rows), "unexpected vanilla mit_push output"
     r = UC.push_errors(trials, [(x[0], x[1], x[2]) for x in rows])
-    r.update(min_gap_mm=min(x[3] for x in rows) * 1e3, per_trial_ms=float(np.mean([x[5] for x in rows])), n=len(rows))
+    r.update(min_gap_mm=min(x[3] for x in rows) * 1e3, median_contact_gap_mm=float(np.nanmedian([x[4] for x in rows])) * 1e3,
+             per_trial_ms=float(np.mean([x[6] for x in rows])), n=len(rows))
     return r
 
 
@@ -477,7 +484,7 @@ def grip_set_b(model: str, pad_fix: bool, fits: dict, quick: bool) -> dict:
 # ---------------------------------------------------------------------------------------------- legacy-only real cases
 
 def ring_legacy() -> dict:
-    """Vanilla's insertion_replay (main 3f1880f binary; same stdin and stdout protocol as this branch)."""
+    """Vanilla: the legacy insertion_replay."""
     UC.BIN = Path(VANILLA_BIN)
     r = UC.ring_run_ultisim(load_splits()["copper_rings"], {})
     UC.BIN = Path(BIN)
