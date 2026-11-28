@@ -1208,6 +1208,8 @@ pub struct WorldDropResult {
     pub wall_s: f64,
     pub steps: usize,
     pub coarse_steps: usize,
+    /// Work: Newton iterations (assemble + linear solve + line search each).
+    pub newton_iters: usize,
 }
 
 fn plane(point: Vec3, normal: Vec3) -> Arc<dyn crate::world::Sdf> {
@@ -1399,6 +1401,7 @@ pub fn world_drop_episode(opts: SolverOptions) -> WorldDropResult {
         wall_s: t0.elapsed().as_secs_f64(),
         steps: w.stats.steps,
         coarse_steps: w.stats.coarse_body_steps,
+        newton_iters: w.stats.newton_iters,
     }
 }
 
