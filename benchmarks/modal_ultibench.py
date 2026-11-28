@@ -175,6 +175,32 @@ def _collect_hardware_info() -> dict:
     }
 
 
+def _mj_worker(args: tuple[int, int]) -> int:
+    import mujoco
+
+    n_local, steps = args
+    xml = """
+    <mujoco model="batch_mj">
+      <option timestep="0.005" integrator="implicitfast" cone="elliptic" impratio="10"/>
+      <worldbody>
+        <geom type="plane" size="2 2 0.1" friction="0.3 0.02 0.0001" condim="4" solref="0.002 1"/>
+        <body pos="0 0 0.02">
+          <freejoint/>
+          <inertial pos="0 0 0" mass="0.837" diaginertia="0.000576 0.000576 0.001130"/>
+          <geom type="box" size="0.045 0.045 0.0065" friction="0.3 0.02 0.0001" condim="4" solref="0.002 1"/>
+        </body>
+      </worldbody>
+    </mujoco>
+    """
+    m = mujoco.MjModel.from_xml_string(xml)
+    d = mujoco.MjData(m)
+    for _ in range(n_local):
+        mujoco.mj_resetData(m, d)
+        for _ in range(steps):
+            mujoco.mj_step(m, d)
+    return n_local * steps
+
+
 def _bench_batched_cpu_and_mjwarp(n_envs: int = 1024, n_steps: int = 200) -> dict:
     """Measure batch=1024 throughput on the exact same Modal A10G + 8-vCPU container for:
     Ultisim (8 CPU threads), MuJoCo 4.0.1 (8 CPU processes), and mujoco-warp (A10G GPU).
@@ -193,29 +219,6 @@ def _bench_batched_cpu_and_mjwarp(n_envs: int = 1024, n_steps: int = 200) -> dic
     }
 
     # 2. MuJoCo 4.0.1 (8 CPU processes, 1024 total envs split 128 envs/worker x 200 steps)
-    def _mj_worker(args):
-        n_local, steps = args
-        xml = """
-        <mujoco model="batch_mj">
-          <option timestep="0.005" integrator="implicitfast" cone="elliptic" impratio="10"/>
-          <worldbody>
-            <geom type="plane" size="2 2 0.1" friction="0.3 0.02 0.0001" condim="4" solref="0.002 1"/>
-            <body pos="0 0 0.02">
-              <freejoint/>
-              <inertial pos="0 0 0" mass="0.837" diaginertia="0.000576 0.000576 0.001130"/>
-              <geom type="box" size="0.045 0.045 0.0065" friction="0.3 0.02 0.0001" condim="4" solref="0.002 1"/>
-            </body>
-          </worldbody>
-        </mujoco>
-        """
-        m = mujoco.MjModel.from_xml_string(xml)
-        d = mujoco.MjData(m)
-        for _ in range(n_local):
-            mujoco.mj_resetData(m, d)
-            for _ in range(steps):
-                mujoco.mj_step(m, d)
-        return n_local * steps
-
     t0 = time.perf_counter()
     with get_context("fork").Pool(8) as pool:
         tot_mj = sum(pool.map(_mj_worker, [(n_envs // 8, n_steps)] * 8))
@@ -458,6 +461,235 @@ def run_all_remote() -> dict:
             "isaac_sim": isaac_res["fits"],
         },
     }
+
+
+@app.function(gpu="A10G", cpu=8.0, memory=32768, timeout=1800, max_containers=1)
+def run_cpu_and_mjwarp_remote() -> dict:
+    """Fast (~3 min) Modal A10G run for Ultisim + MuJoCo 4.0.1 (all 4 profiles) + batch=1024 incl. mujoco-warp."""
+    import sys
+
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["OPENBLAS_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
+    hw = _collect_hardware_info()
+    print("[modal-cpu] Hardware:", json.dumps(hw), flush=True)
+
+    sys.path.insert(0, "/work/ultisim/benchmarks")
+    import ultibench_v3 as v3
+
+    v3.BIN = Path("/work/ultisim/target/release/ultisim_bench")
+    v3.XML_2F140 = Path("/work/ultisim/assets_2f140/2f140.xml")
+    subprocess.check_call(["cargo", "build", "--release", "--bin", "ultisim_bench"], cwd="/work/ultisim")
+
+    with gzip.open("/work/ultisim/data/ultibench_v3_pack.json.gz", "rt", encoding="utf-8") as f:
+        pack = json.load(f)
+
+    import numpy as np
+
+    prep_mit = lambda lst: [{**t, "obj_init": np.asarray(t["obj_init"], dtype=np.float64), "obj_final": np.asarray(t["obj_final"], dtype=np.float64), "tip_xy": np.asarray(t["tip_xy"], dtype=np.float64)} for t in lst]
+    prep_cr = lambda lst: [{**e, "x_real": np.asarray(e["x_real"], dtype=np.float64), "x_ref": np.asarray(e["x_ref"], dtype=np.float64), "fz_real": np.asarray(e["fz_real"], dtype=np.float64)} for e in lst]
+    prep_gr = lambda lst: [{**e, "cmds": np.asarray(e["cmds"], dtype=np.float64), "meas": np.asarray(e["meas"], dtype=np.float64)} for e in lst]
+    prep_el = lambda s: {**s, "dx_m": np.asarray(s["dx_m"], dtype=np.float64), "fx_n": np.asarray(s["fx_n"], dtype=np.float64), "dy_m": np.asarray(s["dy_m"], dtype=np.float64), "fy_n": np.asarray(s["fy_n"], dtype=np.float64)}
+
+    mit_tr, mit_te = prep_mit(pack["mit_push"]["train"]), prep_mit(pack["mit_push"]["test"])
+    cr_tr, cr_te = prep_cr(pack["copper_rings"]["train"]), prep_cr(pack["copper_rings"]["test"])
+    gr_tr, gr_te = prep_gr(pack["ur12e_gripper"]["train"]), prep_gr(pack["ur12e_gripper"]["test"])
+    el_tr = {m: prep_el(s) for m, s in pack["silicone_biaxial"]["train"].items()}
+    el_te = [prep_el(s) for s in pack["silicone_biaxial"]["test"]]
+
+    best_u, ul_mit = -1.0, (0.35, 0.25)
+    for mt in (0.20, 0.30, 0.45):
+        for mp in (0.08, 0.15, 0.25, 0.40):
+            s = float(np.mean([p["similarity_pct"] for p in v3.run_ul_mit_push(mit_tr, mt, mp, "balanced")]))
+            if s > best_u:
+                best_u, ul_mit = s, (mt, mp)
+
+    best_m, mj_mit = -1.0, (0.30, 0.020, 0.15)
+    for mt in (0.20, 0.30, 0.45):
+        for mtor in (0.005, 0.020, 0.035):
+            for mp in (0.08, 0.15, 0.25):
+                s = float(np.mean([p["similarity_pct"] for p in v3.run_mj_mit_push_fair(mit_tr, mt, mtor, mp, "balanced")]))
+                if s > best_m:
+                    best_m, mj_mit = s, (mt, mtor, mp)
+
+    cr_grid = [
+        (kp_xy, kp_z, kd, hr, tz, 0.25)
+        for kp_xy in (400.0, 900.0)
+        for kp_z in (400.0, 900.0)
+        for kd in (30.0, 60.0)
+        for hr in (0.0012, 0.0018)
+        for tz in (0.0045, 0.0055)
+    ]
+    best_u, ul_cr = -1.0, cr_grid[0]
+    best_m, mj_cr = -1.0, cr_grid[0]
+    for p in cr_grid:
+        su = float(np.mean([x["similarity_pct"] for x in v3.run_ul_copper_rings(cr_tr, *p, "balanced")]))
+        if su > best_u:
+            best_u, ul_cr = su, p
+        sm = float(np.mean([x["similarity_pct"] for x in v3.run_mj_copper_rings_fair(cr_tr, *p, "balanced")]))
+        if sm > best_m:
+            best_m, mj_cr = sm, p
+
+    best_u, ul_gr = -1.0, (1.0, 0.8, 0.21, 0.08, 2)
+    for vc in (0.8, 1.2, 1.8):
+        for vo in (0.6, 1.0, 1.6):
+            for ps in (0.19, 0.21, 0.23):
+                for pc in (0.04, 0.10):
+                    for lag in (0, 1, 2):
+                        s = float(np.mean([p["similarity_pct"] for p in v3.run_ul_gripper_8dof(gr_tr, vc, vo, ps, pc, lag, "balanced")]))
+                        if s > best_u:
+                            best_u, ul_gr = s, (vc, vo, ps, pc, lag)
+
+    best_m, mj_gr = -1.0, (4.0, 0.21, 1)
+    for damp in (2.0, 4.0, 8.0, 16.0):
+        for st in (0.19, 0.20, 0.21, 0.22, 0.24):
+            for lag in (0, 1, 2):
+                s = float(np.mean([p["similarity_pct"] for p in v3.run_mj_gripper_fair(gr_tr, damp, st, lag, "balanced")]))
+                if s > best_m:
+                    best_m, mj_gr = s, (damp, st, lag)
+
+    ul_el, mj_el = v3.fit_elastomer_youngs(el_tr)
+
+    ul_curve, mj_curve = {}, {}
+    ul_bal, mj_bal = [], []
+    for prof in v3.PROFILES:
+        up = (
+            v3.run_ul_mit_push(mit_te, *ul_mit, prof)
+            + v3.run_ul_copper_rings(cr_te, *ul_cr, prof)
+            + v3.run_ul_gripper_8dof(gr_te, *ul_gr, prof)
+            + v3.run_ul_biaxial(el_te, ul_el, prof)
+        )
+        mp = (
+            v3.run_mj_mit_push_fair(mit_te, *mj_mit, prof)
+            + v3.run_mj_copper_rings_fair(cr_te, *mj_cr, prof)
+            + v3.run_mj_gripper_fair(gr_te, *mj_gr, prof)
+            + v3.run_mj_biaxial(el_te, mj_el, prof)
+        )
+        ul_curve[prof] = v3.aggregate_real_4(up)
+        mj_curve[prof] = v3.aggregate_real_4(mp)
+        if prof == "balanced":
+            ul_bal, mj_bal = up, mp
+
+    batched = _bench_batched_cpu_and_mjwarp(1024, 200)
+    return {
+        "hardware": hw,
+        "pareto_ultisim": ul_curve,
+        "pareto_mujoco_4_0_1": mj_curve,
+        "balanced_ultisim": ul_bal,
+        "balanced_mujoco_4_0_1": mj_bal,
+        "batched": batched,
+        "fits": {
+            "ultisim": {"mit_push": ul_mit, "copper_rings": ul_cr, "ur12e_gripper": ul_gr, "silicone_biaxial": ul_el},
+            "mujoco_4_0_1": {"mit_push": mj_mit, "copper_rings": mj_cr, "ur12e_gripper": mj_gr, "silicone_biaxial": mj_el},
+        },
+    }
+
+
+@app.function(gpu="A10G", cpu=8.0, memory=32768, timeout=2400, max_containers=2)
+def run_isaac_profile_remote(prof: str) -> dict:
+    """Run ONE Isaac Sim 6.2 profile (fast/balanced/accurate/ultra) in isolation (max 2 GPUs)."""
+    os.environ["OMP_NUM_THREADS"] = "1"
+    out = Path(f"/tmp/isaac_{prof}.json")
+    subprocess.check_call(
+        [
+            "python",
+            "-u",
+            "/work/ultisim/benchmarks/isaac_worker.py",
+            "/work/ultisim/data/ultibench_v3_pack.json.gz",
+            str(out),
+            prof,
+        ]
+    )
+    return json.loads(out.read_text())
+
+
+@app.local_entrypoint()
+def run_fast_split():
+    """Run Ultisim + MuJoCo + mujoco-warp (1 GPU) + 4 Isaac profiles (max 2 GPUs) with incremental local saves."""
+    print("[local] Step 1: Running Ultisim + MuJoCo 4.0.1 + mujoco-warp on Modal A10G (1 GPU)...", flush=True)
+    base = run_cpu_and_mjwarp_remote.remote()
+    base_path = ROOT / "benchmarks" / "modal_base_v3.json"
+    base_path.write_text(json.dumps(base, indent=2) + "\n")
+    print("[local] Saved base (Ultisim + MuJoCo + mujoco-warp) ->", base_path, flush=True)
+
+    print("[local] Step 2: Running 4 Isaac Sim 6.2 profiles across max 2 A10G GPUs (skipping 25-min re-cal)...", flush=True)
+    isaac_curve = {}
+    isaac_bal = []
+    isaac_fits = {}
+    isaac_boot_s = None
+    isaac_batched = None
+    for prof, r in zip(("fast", "balanced", "accurate", "ultra"), run_isaac_profile_remote.map(("fast", "balanced", "accurate", "ultra"))):
+        isaac_curve[prof] = r["pareto"][prof]
+        isaac_fits = r["fits"]
+        if r.get("kit_boot_s") is not None:
+            isaac_boot_s = r["kit_boot_s"]
+        if r.get("batched_1024_gpu") is not None:
+            isaac_batched = r["batched_1024_gpu"]
+        if prof == "balanced":
+            isaac_bal = r["balanced_trials"]
+        print(f"[local] Isaac profile={prof} done: {isaac_curve[prof]['macro_sim_pct']:.2f}% @ {isaac_curve[prof]['median_ms']:.2f} ms", flush=True)
+
+    batched = dict(base["batched"])
+    batched["isaac_physx_gpu"] = isaac_batched
+    batched["isaac_kit_boot_s"] = isaac_boot_s
+    res = {
+        "hardware": base["hardware"],
+        "version": "v0.3-real-only-fair-4engine",
+        "total_held_out_trials": len(base["balanced_ultisim"]),
+        "pareto_ultisim": base["pareto_ultisim"],
+        "pareto_mujoco_4_0_1": base["pareto_mujoco_4_0_1"],
+        "pareto_isaac_sim": isaac_curve,
+        "batched_1024_throughput": batched,
+        "balanced_trials": {
+            "ultisim": base["balanced_ultisim"],
+            "mujoco_4_0_1": base["balanced_mujoco_4_0_1"],
+            "isaac_sim": isaac_bal,
+        },
+        "disjoint_train_fits": {**base["fits"], "isaac_sim": isaac_fits},
+    }
+    (ROOT / "benchmarks" / "modal_3sim_v3_results.json").write_text(json.dumps(res, indent=2) + "\n")
+    (ROOT / "benchmarks" / "pareto_results.json").write_text(
+        json.dumps(
+            {
+                "version": res["version"],
+                "hardware": res["hardware"],
+                "total_held_out_trials": res["total_held_out_trials"],
+                "pareto_ultisim": res["pareto_ultisim"],
+                "pareto_mujoco_4_0_1": res["pareto_mujoco_4_0_1"],
+                "pareto_isaac_sim": res["pareto_isaac_sim"],
+                "batched_1024_throughput": res["batched_1024_throughput"],
+                "disjoint_train_fits": res["disjoint_train_fits"],
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    (ROOT / "benchmarks" / "ultibench_results.json").write_text(
+        json.dumps(
+            {
+                "summary": {
+                    "version": res["version"],
+                    "hardware": res["hardware"],
+                    "total_held_out_trials": res["total_held_out_trials"],
+                    "active_categories": ["mit_push", "copper_rings", "ur12e_gripper", "silicone_biaxial"],
+                    "headline": {
+                        "ultisim_macro_similarity_pct": res["pareto_ultisim"]["balanced"]["macro_sim_pct"],
+                        "mujoco_macro_similarity_pct": res["pareto_mujoco_4_0_1"]["balanced"]["macro_sim_pct"],
+                        "isaac_macro_similarity_pct": res["pareto_isaac_sim"]["balanced"]["macro_sim_pct"],
+                        "ultisim_median_wall_ms": res["pareto_ultisim"]["balanced"]["median_ms"],
+                        "mujoco_median_wall_ms": res["pareto_mujoco_4_0_1"]["balanced"]["median_ms"],
+                        "isaac_median_wall_ms": res["pareto_isaac_sim"]["balanced"]["median_ms"],
+                    },
+                    "batched_1024_throughput": res["batched_1024_throughput"],
+                    "disjoint_train_fits": res["disjoint_train_fits"],
+                },
+                "trials": res["balanced_trials"],
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    print("[local] ALL 4 ENGINES SAVED -> benchmarks/modal_3sim_v3_results.json", flush=True)
 
 
 @app.local_entrypoint()
