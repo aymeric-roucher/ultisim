@@ -118,22 +118,22 @@ def run_mit_push_isaac(trials: list[dict], mu_t: float, mu_p: float, prof: str) 
     )
     set_physx_iters(rect.prim, cfg["pos_iters"], cfg["vel_iters"])
 
-    # Kinematic cylindrical pusher rod (r=4.75 mm)
-    pusher_prim = UsdGeom.Cylinder.Define(stage, "/World/Pusher")
-    pusher_prim.CreateRadiusAttr(0.00475)
-    pusher_prim.CreateHeightAttr(0.030)
-    pusher_prim.CreateAxisAttr("Z")
-    UsdPhysics.CollisionAPI.Apply(pusher_prim.GetPrim())
-    rb = UsdPhysics.RigidBodyAPI.Apply(pusher_prim.GetPrim())
-    rb.CreateKinematicEnabledAttr(True)
-    UsdShade.MaterialBindingAPI.Apply(pusher_prim.GetPrim()).Bind(
-        UsdShade.Material(stage.GetPrimAtPath("/World/MatPush")),
-        UsdShade.Tokens.weakerThanDescendants,
-        "physics",
+    # Kinematic cylindrical pusher rod (r=4.75 mm) driven via Isaac RigidPrim.set_world_pose
+    # so PhysX computes exact swept contact velocity rather than raw USD teleporting
+    from isaacsim.core.api.objects import DynamicCylinder
+
+    pusher = world.scene.add(
+        DynamicCylinder(
+            prim_path="/World/Pusher",
+            name="pusher",
+            position=np.array([0.0, 0.06, 0.015]),
+            radius=0.00475,
+            height=0.030,
+            mass=50.0,
+            physics_material=mat_push,
+        )
     )
-    xform_push = UsdGeom.Xformable(pusher_prim.GetPrim())
-    tr_op = xform_push.AddTranslateOp()
-    tr_op.Set(Gf.Vec3d(0.0, 0.06, 0.015))
+    UsdPhysics.RigidBodyAPI(pusher.prim).CreateKinematicEnabledAttr(True)
     world.reset()
 
     pts = []
@@ -148,14 +148,16 @@ def run_mit_push_isaac(trials: list[dict], mu_t: float, mu_p: float, prof: str) 
         )
         rect.set_linear_velocity(np.zeros(3))
         rect.set_angular_velocity(np.zeros(3))
-        tr_op.Set(Gf.Vec3d(float(tips[0][0]), float(tips[0][1]), 0.015))
+        pusher.set_world_pose(position=np.array([float(tips[0][0]), float(tips[0][1]), 0.015]))
         world.step(render=False)
 
         for k in range(1, len(tips)):
             p0, p1 = tips[k - 1], tips[k]
             for s in range(1, sub + 1):
                 f = s / sub
-                tr_op.Set(Gf.Vec3d(float(p0[0] + f * (p1[0] - p0[0])), float(p0[1] + f * (p1[1] - p0[1])), 0.015))
+                pusher.set_world_pose(
+                    position=np.array([float(p0[0] + f * (p1[0] - p0[0])), float(p0[1] + f * (p1[1] - p0[1])), 0.015])
+                )
                 world.step(render=False)
         wall_ms = (time.perf_counter() - t0) * 1e3
         pos, quat = rect.get_world_pose()
@@ -445,7 +447,42 @@ def run_biaxial_warp_isaac(specs: list[dict], e_by_mat: dict[str, float], prof: 
     return pts
 
 
+def bench_batched_physx_gpu(n_envs: int = 1024, n_steps: int = 200) -> dict:
+    """Measure PhysX 5 GPU batched throughput (1,024 rigid blocks in contact on plane)."""
+    omni.usd.get_context().new_stage()
+    world = World(stage_units_in_meters=1.0, physics_dt=0.005, rendering_dt=0.005, backend="torch", device="cuda:0")
+    world.scene.add_default_ground_plane()
+    grid = int(math.ceil(math.sqrt(n_envs)))
+    for i in range(n_envs):
+        gx, gy = (i % grid) * 0.25, (i // grid) * 0.25
+        world.scene.add(
+            DynamicCuboid(
+                prim_path=f"/World/B_{i}",
+                name=f"b_{i}",
+                position=np.array([gx, gy, 0.02]),
+                scale=np.array([0.09, 0.09, 0.013]),
+                mass=0.837,
+            )
+        )
+    world.reset()
+    # Warmup 5 steps
+    for _ in range(5):
+        world.step(render=False)
+    t0 = time.perf_counter()
+    for _ in range(n_steps):
+        world.step(render=False)
+    wall_s = time.perf_counter() - t0
+    world.clear_instance()
+    return {
+        "n_envs": n_envs,
+        "n_steps": n_steps,
+        "wall_s": round(wall_s, 4),
+        "env_steps_per_sec": round((n_envs * n_steps) / max(wall_s, 1e-9), 1),
+    }
+
+
 def main() -> None:
+    isaac_boot_s = time.perf_counter() - t_boot0
     pack_path = Path(sys.argv[1])
     out_path = Path(sys.argv[2])
     with gzip.open(pack_path, "rt", encoding="utf-8") as f:
@@ -526,9 +563,14 @@ def main() -> None:
         if prof == "balanced":
             bal_pts = pts
 
+    print("[isaac_worker] Running PhysX 5 GPU batched throughput (batch=1024, 200 steps)...", flush=True)
+    batched_gpu = bench_batched_physx_gpu(1024, 200)
+
     out_path.write_text(
         json.dumps(
             {
+                "kit_boot_s": round(isaac_boot_s, 2),
+                "batched_1024_gpu": batched_gpu,
                 "fits": {"mit_push": mit_p, "copper_rings": cr_p, "ur12e_gripper": gr_p, "silicone_biaxial": el_fit},
                 "pareto": curve,
                 "balanced_trials": bal_pts,
