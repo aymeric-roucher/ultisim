@@ -44,6 +44,14 @@ modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla   # CPU contain
 env -u PYTHONPATH .venv/bin/python benchmarks/render_merged_charts.py FILE   # merged charts from a results file
 ```
 
+## Source size budget (`tools/size_report.py`)
+
+`env -u PYTHONPATH .venv/bin/python tools/size_report.py` prints the characters of tracked source (.rs, .py, .wgsl,
+.toml, .md) per top-level area, redraws `assets/size_over_time.png` (every commit on main) and fails when the total
+is over `tools/size_budget.json`. The budget only goes down: lower it in every commit that removes source.
+
+![Tracked source size at every commit on main](assets/size_over_time.png)
+
 ## Real-world datasets used and Isaac Sim comparison
 
 - **MIT Push Dataset** (https://mcube.mit.edu/push-dataset/): 35,130 real robotic pushes on `rect1` (used in Benchmark 1).
