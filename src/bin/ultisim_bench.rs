@@ -164,6 +164,7 @@ fn main() {
             }
         }
         "throughput_batch" => throughput_batch(),
+        "ultibench_leaning_batch" => ultibench_leaning_batch(),
         other => panic!("unknown mode: {other}"),
     }
 }
@@ -331,4 +332,51 @@ fn throughput_batch() {
         ));
     }
     println!("{{\"threads_available\": {max_threads}, \"timing\": \"median of {REPEATS} runs, wall time of step calls only\", {}}}", out.join(", "));
+}
+
+/// UltiBench regime 4 (leaning M24x70 bolt, 12 tilts, 60 s idle, real drift 0) run through the batch,
+/// per physics config, scored with UltiBench's formula: similarity = 100 * max(0, 1 - |drift| / 10 deg).
+/// Same protocol as `SimWorld::run_leaning_bolt_test` (5 settle steps at 16 Newton iterations, then 1200
+/// steps at 10); the reference config must reproduce it bit for bit.
+fn ultibench_leaning_batch() {
+    let tilts = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0];
+    let max_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let configs = [
+        ("reference", BatchConfig { threads: 1, layout: Layout::Aos, max_newton: 10, chunk: 0 }),
+        ("full_fast", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 10, chunk: 1 }),
+        ("full_fast_shortcut_newton", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 3, chunk: 1 }),
+    ];
+    let mut rows = Vec::new();
+    for (label, cfg) in configs {
+        let kind = SceneKind::LeaningBolt { lean_deg: 0.0, jitter_deg: 0.0 };
+        let mut batch = AbdBatch::new(AbdScene::new(kind), tilts.len(), BatchConfig { max_newton: 16, ..cfg }, 0);
+        for (i, &lean) in tilts.iter().enumerate() {
+            let q = AbdScene::new(SceneKind::LeaningBolt { lean_deg: lean, jitter_deg: 0.0 }).initial_q(0);
+            let mut st = batch.snapshot(i);
+            st.q = q;
+            batch.restore(i, &st);
+        }
+        let t0 = Instant::now();
+        batch.step_n(5);
+        let init: Vec<f64> = (0..tilts.len()).map(|i| tilt_deg(&batch.q(i))).collect();
+        batch.cfg.max_newton = cfg.max_newton;
+        batch.step_n(1200);
+        let wall = t0.elapsed().as_secs_f64();
+        let drift: Vec<f64> = (0..tilts.len()).map(|i| (tilt_deg(&batch.q(i)) - init[i]).abs()).collect();
+        if label == "reference" {
+            for (&lean, &d) in tilts.iter().zip(&drift) {
+                let want = SimWorld::run_leaning_bolt_test(lean, 60.0, 0.05).drift_deg;
+                assert!((d - want).abs() < 1e-12, "batch reference drifts {d} at {lean} deg, serial {want}");
+            }
+        }
+        let sim: Vec<f64> = drift.iter().map(|d| 100.0 * (1.0 - d / 10.0).max(0.0)).collect();
+        rows.push(format!(
+            "{{\"variant\": \"{label}\", \"threads\": {}, \"layout\": \"{:?}\", \"max_newton_after_settle\": {}, \"wall_s\": {wall:.4}, \"mean_similarity_pct\": {:.4}, \"mean_drift_deg\": {:.6}, \"drift_deg\": [{}]}}",
+            cfg.threads, cfg.layout, cfg.max_newton,
+            sim.iter().sum::<f64>() / sim.len() as f64,
+            drift.iter().sum::<f64>() / drift.len() as f64,
+            drift.iter().map(|d| format!("{d:.6}")).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    println!("{{\"regime\": \"UltiBench 4: leaning M24x70 bolt, 12 tilts +2..+20 deg, 60 s idle, real drift 0\", \"metric\": \"similarity_pct = 100 * max(0, 1 - |drift_deg| / 10), UltiBench formula\", \"rows\": [{}]}}", rows.join(", "));
 }
