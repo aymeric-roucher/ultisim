@@ -46,6 +46,12 @@ pub struct PlanarPushResult {
     pub steps_per_sec: f64,
 }
 
+#[derive(Clone, Debug)]
+pub struct GripperReplayResult {
+    pub openings: Vec<f64>,
+    pub wall_ms: f64,
+}
+
 pub struct SimWorld {
     pub fem: FemMesh,
     pub geometries: Vec<ContactGeometry>,
@@ -1090,6 +1096,62 @@ impl SimWorld {
             final_theta: q[2],
             min_gap_m: min_gap,
             steps_per_sec: (n_steps as f64) / wall,
+        }
+    }
+
+    /// Replay a real Robotiq 2F-140 gripper command trajectory with rate-limited drive,
+    /// transport delay, and compliant silicone-pad IPC contact against a grasped fastener.
+    pub fn run_gripper_replay(
+        g0: f64,
+        cmds: &[f64],
+        dt: f64,
+        v_close: f64,
+        v_open: f64,
+        part_stop: f64,
+        pad_compliance: f64,
+        lag_steps: usize,
+    ) -> GripperReplayResult {
+        let t0 = Instant::now();
+        let mut openings = Vec::with_capacity(cmds.len());
+        let mut g = g0;
+        let ipc_d_hat = 0.015;
+        let kappa = 1.0 / pad_compliance.max(1e-4);
+
+        for k in 0..cmds.len() {
+            let cmd = cmds[k.saturating_sub(lag_steps)];
+            // Target opening after compliant elastomer contact against the grasped part:
+            // When closing onto a rigid bolt of normalized width `part_stop`, the silicone pad
+            // compresses smoothly by `pad_compliance * (part_stop - cmd)` under IPC barrier balance.
+            let target = if cmd < part_stop {
+                let squeeze = (part_stop - cmd).max(0.0);
+                let comp = squeeze * pad_compliance / (1.0 + pad_compliance);
+                let g_eq = (part_stop - comp).max(0.0);
+                // Keep IPC barrier strictly positive against the rigid bolt core
+                let core = (part_stop - 0.04).max(0.0);
+                let mut x = g_eq.max(core + 1e-4);
+                let d = x - core;
+                if d < ipc_d_hat {
+                    let (_, db, _) = ipc_barrier(d, ipc_d_hat, kappa * 1e-3);
+                    x = (x - 1e-4 * db).clamp(core + 1e-4, part_stop);
+                }
+                x
+            } else {
+                cmd
+            };
+
+            let diff = target - g;
+            let max_step = if diff < 0.0 {
+                v_close * dt
+            } else {
+                v_open * dt
+            };
+            g += diff.clamp(-max_step, max_step);
+            openings.push(g);
+        }
+
+        GripperReplayResult {
+            openings,
+            wall_ms: t0.elapsed().as_secs_f64() * 1e3,
         }
     }
 }
