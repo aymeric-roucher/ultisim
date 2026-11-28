@@ -1,13 +1,13 @@
 //! ultisim_render: batched camera rendering bench and image dumps.
 //!
 //!   ultisim_render first_frame <scene_dir>                     time to first 3-camera 224x224 frame
-//!   ultisim_render dump <scene_dir> <out_dir> <w> <h> <frames> [mode]   PNG + raw f32 depth per tile
+//!   ultisim_render dump <scene_dir> <out_dir> <w> <h> <frames> [mode] [decimate_cell_m]   PNG + raw f32 depth per tile
 //!   ultisim_render bench <scene_dir>                           JSON: scaling with N and ablation
 
 use std::path::Path;
 use std::time::Instant;
 
-use ultisim_render::{write_png, Images, Mode, RenderConfig, Renderer, Scene};
+use ultisim_render::{decimate, write_png, Images, Mode, RenderConfig, Renderer, Scene};
 
 fn parse_mode(s: &str) -> Mode {
     match s {
@@ -19,7 +19,16 @@ fn parse_mode(s: &str) -> Mode {
 }
 
 fn cfg(width: u32, height: u32, mode: Mode, depth: bool, readback: bool) -> RenderConfig {
-    RenderConfig { width, height, mode, depth, readback, max_atlas: 4096 }
+    RenderConfig { width, height, mode, depth, readback, max_atlas: 4096, indexed: true }
+}
+
+/// The scene, decimated by vertex clustering when `cell_m > 0`.
+fn load_scene(dir: &Path, cell_m: f32) -> Scene {
+    let mut s = Scene::load(dir).unwrap();
+    if cell_m > 0.0 {
+        s.vertices = decimate(&s.vertices, cell_m);
+    }
+    s
 }
 
 fn main() {
@@ -31,7 +40,7 @@ fn main() {
         "first_frame" => {
             let scene = Scene::load(scene_dir).unwrap();
             let t_load = t_start.elapsed().as_secs_f64();
-            let r = Renderer::new(&scene, cfg(224, 224, Mode::Instanced, true, true)).unwrap();
+            let r = Renderer::new(&scene, cfg(224, 224, Mode::ViewportPerTile, true, true)).unwrap();
             let t_init = t_start.elapsed().as_secs_f64();
             let img = r.render(&scene, &[0]);
             let t_frame = t_start.elapsed().as_secs_f64();
@@ -45,9 +54,10 @@ fn main() {
             let out = Path::new(&args[3]);
             let (w, h): (u32, u32) = (args[4].parse().unwrap(), args[5].parse().unwrap());
             let frames: Vec<usize> = args[6].split(',').map(|s| s.parse().unwrap()).collect();
-            let m = args.get(7).map(|s| parse_mode(s)).unwrap_or(Mode::Instanced);
+            let m = args.get(7).map(|s| parse_mode(s)).unwrap_or(Mode::ViewportPerTile);
+            let cell: f32 = args.get(8).map(|s| s.parse().unwrap()).unwrap_or(0.0);
             std::fs::create_dir_all(out).unwrap();
-            let scene = Scene::load(scene_dir).unwrap();
+            let scene = load_scene(scene_dir, cell);
             let r = Renderer::new(&scene, cfg(w, h, m, true, true)).unwrap();
             let img = r.render(&scene, &frames);
             for (e, f) in frames.iter().enumerate() {
@@ -125,66 +135,86 @@ fn bench(scene_dir: &Path) {
     let n_demo = scene.desc.frames.len().min(64);
     let frames_for = |n: usize| -> Vec<usize> { (0..n).map(|e| e % n_demo).collect() };
     let n_cams = scene.cam_names.len();
-    let adapter = Renderer::new(&scene, cfg(8, 8, Mode::Instanced, false, false)).unwrap().adapter_name.clone();
+    let fast = cfg(224, 224, Mode::ViewportPerTile, true, true);
+    let adapter = Renderer::new(&scene, fast).unwrap().adapter_name.clone();
 
     // 1. Scaling with N at 224x224, full fast config.
     let mut scaling = Vec::new();
-    for &n in &[1usize, 4, 16, 64, 256] {
-        let (s, _) = time_render(&scene, cfg(224, 224, Mode::Instanced, true, true), &frames_for(n));
-        let (s_gpu, _) = time_render(&scene, cfg(224, 224, Mode::Instanced, true, false), &frames_for(n));
+    for &n in &[1usize, 4, 16, 64, 256, 512] {
+        let (s, _) = time_render(&scene, fast, &frames_for(n));
+        let (s_gpu, _) = time_render(&scene, RenderConfig { readback: false, ..fast }, &frames_for(n));
         scaling.push(format!(
-            "{{\"n_envs\": {n}, \"images\": {}, \"batch_s\": {s:.5}, \"images_per_s\": {:.1}, \"env_steps_per_s\": {:.1}, \"gpu_only_images_per_s\": {:.1}}}",
+            "{{\"n_envs\": {n}, \"images\": {}, \"batch_s\": {s:.5}, \"images_per_s\": {:.1}, \"env_frames_per_s\": {:.1}, \"gpu_only_images_per_s\": {:.1}}}",
             n * n_cams, (n * n_cams) as f64 / s, n as f64 / s, (n * n_cams) as f64 / s_gpu
         ));
     }
 
-    // 2. Ablation at N = 64 envs, 224x224 (accuracy: images against the unbatched SubmitPerTile reference).
+    // 2. Ablation at N = 64 envs, 224x224; accuracy against the reference images.
     let n = 64;
     let fr = frames_for(n);
-    let (s_ref, img_ref) = time_render(&scene, cfg(224, 224, Mode::SubmitPerTile, true, true), &fr);
-    let variants: Vec<(&str, &str, RenderConfig)> = vec![
-        ("reference", "one render + copy + wait per (env, camera) image", cfg(224, 224, Mode::SubmitPerTile, true, true)),
-        ("full_fast", "one instanced draw per 4096^2 atlas, RGB + depth, readback", cfg(224, 224, Mode::Instanced, true, true)),
-        ("full_fast_minus_instancing", "remove: one draw per tile with a viewport (same pass)", cfg(224, 224, Mode::ViewportPerTile, true, true)),
-        ("full_fast_minus_atlas", "remove: one submit + readback per tile (= reference)", cfg(224, 224, Mode::SubmitPerTile, true, true)),
-        ("full_fast_no_depth", "drop the depth target (RGB only)", cfg(224, 224, Mode::Instanced, false, true)),
-        ("full_fast_no_readback", "GPU only, images stay on the GPU", cfg(224, 224, Mode::Instanced, true, false)),
-        ("reference_plus_viewport_batching", "add: all tiles in one pass, one draw per tile", cfg(224, 224, Mode::ViewportPerTile, true, true)),
+    let reference = RenderConfig { mode: Mode::SubmitPerTile, indexed: false, ..fast };
+    let variants: Vec<(&str, &str, RenderConfig, f32)> = vec![
+        ("reference", "triangle soup, one render + copy + wait per (env, camera) image", reference, 0.0),
+        ("full_fast", "indexed meshes, all tiles of a 4096^2 atlas in one pass (one draw + viewport per tile), RGB + depth, readback", fast, 0.0),
+        ("full_fast_minus_indexed", "remove: indexed vertices -> triangle soup", RenderConfig { indexed: false, ..fast }, 0.0),
+        ("full_fast_minus_one_pass", "remove: one pass per atlas -> one submit + readback per image", RenderConfig { mode: Mode::SubmitPerTile, ..fast }, 0.0),
+        ("full_fast_instanced_atlas", "swap: one instanced draw for the whole atlas (tile clipping by fragment discard)", RenderConfig { mode: Mode::Instanced, ..fast }, 0.0),
+        ("full_fast_no_depth", "drop the depth target (RGB only)", RenderConfig { depth: false, ..fast }, 0.0),
+        ("full_fast_no_readback", "GPU only, images stay on the GPU", RenderConfig { readback: false, ..fast }, 0.0),
+        ("reference_plus_indexed", "add: indexed vertices", RenderConfig { indexed: true, ..reference }, 0.0),
+        ("reference_plus_one_pass", "add: one pass per atlas", RenderConfig { mode: Mode::ViewportPerTile, ..reference }, 0.0),
+        ("full_fast_decimate_2mm", "shortcut: vertex-clustering decimation, 2 mm cells", fast, 0.002),
+        ("full_fast_decimate_5mm", "shortcut: vertex-clustering decimation, 5 mm cells", fast, 0.005),
     ];
     let mut rows = Vec::new();
-    for (label, what, c) in variants {
-        let (s, img) = time_render(&scene, c, &fr);
+    let mut s_ref = f64::NAN;
+    let mut img_ref: Option<Images> = None;
+    for (label, what, c, cell) in variants {
+        let sc = if cell > 0.0 { load_scene(scene_dir, cell) } else { load_scene(scene_dir, 0.0) };
+        let (s, img) = time_render(&sc, c, &fr);
+        if label == "reference" {
+            s_ref = s;
+            img_ref = Some(img);
+            rows.push(format!(
+                "{{\"variant\": \"reference\", \"what\": \"{what}\", \"mode\": \"{:?}\", \"indexed\": false, \"triangles\": {}, \"batch_s\": {s:.5}, \"images_per_s\": {:.1}, \"speedup_vs_reference\": 1.0, \"rgb_mae_levels_vs_reference\": 0.0}}",
+                c.mode, sc.vertices.len() / 3, (n * n_cams) as f64 / s
+            ));
+            continue;
+        }
+        let r = img_ref.as_ref().unwrap();
         let acc = if c.readback {
-            let (mae, psnr) = mae_psnr(&img.rgb, &img_ref.rgb);
-            let dmax = if c.depth {
-                img.depth.iter().zip(&img_ref.depth).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max) as f64
+            let (mae, psnr) = mae_psnr(&img.rgb, &r.rgb);
+            let depth = if c.depth {
+                let mut d: Vec<f32> = img.depth.iter().zip(&r.depth).map(|(a, b)| (a - b).abs()).collect();
+                let differ = d.iter().filter(|&&x| x > 1e-4).count() as f64 / d.len() as f64;
+                d.sort_by(f32::total_cmp);
+                format!("\"depth_fraction_pixels_differ_gt_0.1mm\": {differ:.6}, \"depth_p99_abs_diff_mm\": {:.4}", d[d.len() * 99 / 100] * 1e3)
             } else {
-                f64::NAN
+                "\"depth_fraction_pixels_differ_gt_0.1mm\": null".into()
             };
             format!(
-                "\"rgb_mae_levels_vs_reference\": {mae:.5}, \"rgb_psnr_db_vs_reference\": {}, \"depth_max_abs_diff_m_vs_reference\": {}",
-                if psnr.is_infinite() { "\"inf\"".into() } else { format!("{psnr:.2}") },
-                if dmax.is_nan() { "null".into() } else { format!("{dmax:.6}") }
+                "\"rgb_mae_levels_vs_reference\": {mae:.5}, \"rgb_psnr_db_vs_reference\": {}, {depth}",
+                if psnr.is_infinite() { "\"inf\"".into() } else { format!("{psnr:.2}") }
             )
         } else {
             "\"rgb_mae_levels_vs_reference\": null".into()
         };
         rows.push(format!(
-            "{{\"variant\": \"{label}\", \"what\": \"{what}\", \"mode\": \"{:?}\", \"width\": {}, \"height\": {}, \"depth\": {}, \"readback\": {}, \"batch_s\": {s:.5}, \"images_per_s\": {:.1}, \"speedup_vs_reference\": {:.2}, {acc}}}",
-            c.mode, c.width, c.height, c.depth, c.readback, (n * n_cams) as f64 / s, s_ref / s
+            "{{\"variant\": \"{label}\", \"what\": \"{what}\", \"mode\": \"{:?}\", \"indexed\": {}, \"triangles\": {}, \"depth\": {}, \"readback\": {}, \"batch_s\": {s:.5}, \"images_per_s\": {:.1}, \"speedup_vs_reference\": {:.2}, {acc}}}",
+            c.mode, c.indexed, sc.vertices.len() / 3, c.depth, c.readback, (n * n_cams) as f64 / s, s_ref / s
         ));
     }
 
-    // 3. Resolution ablation (native 16:9 policy frames 640x360 vs reduced), accuracy against the
-    // native render box-downsampled to the same size.
-    let (s_nat, img_nat) = time_render(&scene, cfg(640, 360, Mode::Instanced, true, true), &fr);
+    // 3. Resolution (native 16:9 policy frames 640x360 vs reduced), accuracy against the native render
+    // box-downsampled to the same size.
+    let (s_nat, img_nat) = time_render(&scene, RenderConfig { width: 640, height: 360, ..fast }, &fr);
     let mut res_rows = vec![format!(
         "{{\"width\": 640, \"height\": 360, \"batch_s\": {s_nat:.5}, \"images_per_s\": {:.1}, \"speedup_vs_native\": 1.0, \"rgb_mae_levels_vs_native_downsampled\": 0.0}}",
         (n * n_cams) as f64 / s_nat
     )];
     for k in [2usize, 4] {
         let (w, h) = (640 / k as u32, 360 / k as u32);
-        let (s, img) = time_render(&scene, cfg(w, h, Mode::Instanced, true, true), &fr);
+        let (s, img) = time_render(&scene, RenderConfig { width: w, height: h, ..fast }, &fr);
         let (mae, psnr) = mae_psnr(&img.rgb, &downsample(&img_nat, k));
         res_rows.push(format!(
             "{{\"width\": {w}, \"height\": {h}, \"batch_s\": {s:.5}, \"images_per_s\": {:.1}, \"speedup_vs_native\": {:.2}, \"rgb_mae_levels_vs_native_downsampled\": {mae:.3}, \"rgb_psnr_db_vs_native_downsampled\": {psnr:.2}}}",
@@ -192,7 +222,7 @@ fn bench(scene_dir: &Path) {
         ));
     }
     println!(
-        "{{\"adapter\": \"{adapter}\", \"timing\": \"median of {REPEATS} batch renders after 2 warm-ups; includes CPU pose->matrix upload, GPU render, and (when on) readback into tile-major host arrays\", \"scene_triangles\": {}, \"scene_geoms\": {}, \"cameras\": {n_cams}, \"scaling_224x224\": [{}], \"ablation_n_envs\": {n}, \"ablation_224x224\": [{}], \"resolution_ablation_n_envs\": {n}, \"resolution\": [{}]}}",
+        "{{\"adapter\": \"{adapter}\", \"timing\": \"median of {REPEATS} batch renders after 2 warm-ups; includes CPU pose->matrix upload, GPU render, and (when on) readback into tile-major host arrays\", \"scene_triangles\": {}, \"scene_geoms\": {}, \"cameras\": {n_cams}, \"scaling_224x224\": [{}], \"ablation_n_envs\": {n}, \"ablation_224x224\": [{}], \"resolution_n_envs\": {n}, \"resolution\": [{}]}}",
         scene.vertices.len() / 3, scene.desc.geoms.len(), scaling.join(", "), rows.join(", "), res_rows.join(", ")
     );
 }
