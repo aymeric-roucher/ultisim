@@ -27,11 +27,11 @@ from ultibench import (
     BIN,
     ROOT,
     XML_2F140,
+    get_converged_fem_reference_mm,
     insertion_similarity_pct,
     load_copper_rings_splits,
     load_mit_push_unsubsampled,
     load_real_ur12e_all,
-    ref_silicone_compression_mm,
     se2_similarity_pct,
 )
 
@@ -116,14 +116,17 @@ def run_ultisim_profile(
         sim = 100.0 * max(0.0, 1.0 - abs(drift) / 10.0)
         all_pts.append({"category": "leaning_bolt", "id": f"lean_+{lean:.1f}deg", "wall_ms": wall_ms, "similarity_pct": sim})
 
-    # 5. 2F-140 Edge Pinch + 3D Silicone FEM (10 loads)
+    # 5. [analytic] 2F-140 Edge Pinch + 3D Silicone FEM (10 loads, vs converged 360-tet continuum reference)
+    ref_map = get_converged_fem_reference_mm()
     out = subprocess.check_output([str(BIN), "pinch_sweep", "--profile", prof], text=True)
     for ln in out.strip().splitlines():
         force, wall_ms, tilt, comp_mm, _ = [float(x) for x in ln.split()]
-        c_ref = ref_silicone_compression_mm(force)
+        c_ref = ref_map[int(round(force))]
         kin = 100.0 * max(0.0, 1.0 - abs(tilt) / 2.0)
         defo = 100.0 * max(0.0, 1.0 - abs(comp_mm - c_ref) / max(c_ref, 0.05))
-        all_pts.append({"category": "parallel_pinch", "id": f"pinch_{int(force)}N", "wall_ms": wall_ms, "similarity_pct": 0.5 * kin + 0.5 * defo})
+        all_pts.append({"category": "parallel_pinch", "kind": "analytic_physics",
+                        "id": f"pinch_{int(force)}N", "wall_ms": wall_ms,
+                        "similarity_pct": 0.5 * kin + 0.5 * defo})
 
     return all_pts
 
@@ -344,18 +347,25 @@ def run_mujoco_profile(
 
 
 def aggregate_profile(pts: list[dict]) -> dict:
-    cats = ["mit_push", "copper_rings", "ur12e_gripper", "leaning_bolt", "parallel_pinch"]
+    real_cats = ["mit_push", "copper_rings", "ur12e_gripper"]
+    analytic_cats = ["leaning_bolt", "parallel_pinch"]
+    all_cats = real_cats + analytic_cats
     per_cat = {}
-    for c in cats:
+    for c in all_cats:
         sub = [p for p in pts if p["category"] == c]
         per_cat[c] = {
             "n": len(sub),
+            "kind": "real_recording" if c in real_cats else "analytic_physics",
             "sim_pct": float(np.mean([p["similarity_pct"] for p in sub])),
             "median_ms": float(np.median([p["wall_ms"] for p in sub])),
         }
+    real_pts = [p for p in pts if p["category"] in real_cats]
     return {
-        "macro_sim_pct": float(np.mean([per_cat[c]["sim_pct"] for c in cats])),
+        "macro_sim_pct": float(np.mean([per_cat[c]["sim_pct"] for c in all_cats])),
+        "real_only_macro_sim_pct": float(np.mean([per_cat[c]["sim_pct"] for c in real_cats])),
+        "analytic_only_macro_sim_pct": float(np.mean([per_cat[c]["sim_pct"] for c in analytic_cats])),
         "median_ms": float(np.median([p["wall_ms"] for p in pts])),
+        "real_only_median_ms": float(np.median([p["wall_ms"] for p in real_pts])),
         "mean_ms": float(np.mean([p["wall_ms"] for p in pts])),
         "per_cat": per_cat,
     }

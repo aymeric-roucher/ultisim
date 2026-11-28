@@ -44,12 +44,12 @@ def apply_editorial_style(ax: plt.Axes) -> None:
     ax.set_facecolor(BG)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.spines["left"].set_color(SPINE)
-    ax.spines["bottom"].set_color(SPINE)
-    ax.spines["left"].set_linewidth(0.9)
-    ax.spines["bottom"].set_linewidth(0.9)
-    ax.tick_params(colors=MUTED, labelsize=9.5, length=4, width=0.8)
-    ax.grid(True, which="major", color=GRID, linewidth=0.8, zorder=0)
+    ax.spines["left"].set_color(INK)
+    ax.spines["bottom"].set_color(INK)
+    ax.spines["left"].set_linewidth(1.4)
+    ax.spines["bottom"].set_linewidth(1.4)
+    ax.tick_params(colors=INK, labelsize=10.5, length=5.5, width=1.3)
+    ax.grid(True, which="major", color=GRID, linewidth=0.9, zorder=0)
 
 
 def render_chart_1_pareto(pareto: dict) -> None:
@@ -98,20 +98,21 @@ def render_chart_1_pareto(pareto: dict) -> None:
     )
 
     ax.set_xlim(min(ul_x + mj_x) * 0.45, max(ul_x + mj_x) * 2.8)
-    ax.set_ylim(38, 95)
+    ax.set_ylim(40, 100)
+    ax.set_yticks([40, 50, 60, 70, 80, 90, 100])
     ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:g} ms"))
-    ax.set_xlabel("Median wall duration per trial (log scale)", fontsize=10.5, color=INK, labelpad=8)
-    ax.set_ylabel("Macro motion similarity vs reality (%)", fontsize=10.5, color=INK, labelpad=8)
+    ax.set_xlabel("Median wall duration per trial (log scale)", fontsize=11, fontweight="bold", color=INK, labelpad=8)
+    ax.set_ylabel("Macro motion similarity (%)", fontsize=11, fontweight="bold", color=INK, labelpad=8)
 
     fig.text(0.08, 0.945, "UltiBench v0.2: Speed vs Accuracy Pareto Frontier",
              fontsize=15, fontweight="bold", color=INK)
     fig.text(0.08, 0.903,
-             "379 strictly held-out real-world tests across 5 non-saturated regimes (disjoint train/test calibration)",
+             "347 held-out real hardware recordings (3 regimes) + 22 [analytic] physics checks (2 regimes)",
              fontsize=9.8, color=MUTED)
     handles, labels = ax.get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=1, frameon=True,
-               facecolor=PANEL, edgecolor=GRID, fontsize=8.6, bbox_to_anchor=(0.52, 0.015))
-    fig.subplots_adjust(left=0.08, right=0.96, top=0.85, bottom=0.27)
+               facecolor=PANEL, edgecolor=SPINE, fontsize=8.8, bbox_to_anchor=(0.52, 0.015))
+    fig.subplots_adjust(left=0.09, right=0.96, top=0.85, bottom=0.27)
 
     fig.savefig(ASSETS / "ultibench_pareto.png", dpi=220, facecolor=BG)
     fig.savefig(ASSETS / "ultibench_pareto.svg", facecolor=BG)
@@ -124,13 +125,13 @@ def render_chart_2_paired(ul_pts: list[dict], mj_pts: list[dict], opponent: str,
     apply_editorial_style(ax)
     ax.set_xscale("log")
 
-    # Warm editorial category colors (harmonized with Anthropic clay/sage/ochre/indigo/plum)
+    # Warm editorial category colors, explicitly labeled [real] vs [analytic]
     cat_style = {
-        "mit_push": ("Real MIT Push (n=191)", "#3D6A99", "o"),
-        "copper_rings": ("Real Franka Ring Insert (n=120)", "#D97757", "s"),
-        "ur12e_gripper": ("Real UR12e Gripper (n=46)", "#7A5C99", "^"),
-        "leaning_bolt": ("Leaning Bolt 60s Creep (n=12)", "#3E7C66", "D"),
-        "parallel_pinch": ("2F-140 Pinch + 3D FEM (n=10)", "#B54A6D", "P"),
+        "mit_push": ("[real] MIT Push (n=191)", "#3D6A99", "o"),
+        "copper_rings": ("[real] Franka Ring Insert (n=120)", "#D97757", "s"),
+        "ur12e_gripper": ("[real] UR12e Gripper (n=36)", "#7A5C99", "^"),
+        "leaning_bolt": ("[analytic] Leaning Bolt 60s (n=12)", "#3E7C66", "D"),
+        "parallel_pinch": ("[analytic] 2F-140 Pinch + 3D FEM (n=10)", "#B54A6D", "P"),
     }
 
     if not mj_pts:
@@ -183,8 +184,8 @@ def render_chart_2_paired(ul_pts: list[dict], mj_pts: list[dict], opponent: str,
     xs_all = [p["speed_ratio"] for p in paired]
     xmin = min(0.015, min(xs_all) * 0.55)
     xmax = max(2e5, max(xs_all) * 2.5)
-    ylo, yhi = -108.0, 114.0
-    zero_frac = (0.0 - ylo) / (yhi - ylo)
+    ylo, yhi = -100.0, 100.0
+    zero_frac = 0.5
 
     ax.axvspan(1.0, xmax, ymin=zero_frac, ymax=1.0, color=SOFT_SAGE, alpha=0.85, zorder=1)
     ax.axvspan(xmin, 1.0, ymin=0.0, ymax=zero_frac, color=SOFT_CLAY, alpha=0.80, zorder=1)
@@ -229,17 +230,18 @@ def render_chart_2_paired(ul_pts: list[dict], mj_pts: list[dict], opponent: str,
                 transform=ax.transAxes, ha="right", va="bottom", fontsize=8.2, color=MUTED, style="italic")
 
     ax.set_xlim(xmin, xmax)
-    ax.set_ylim(ylo, yhi)
+    ax.set_ylim(-100, 100)
+    ax.set_yticks([-100, -75, -50, -25, 0, 25, 50, 75, 100])
     ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:g}x"))
     ax.set_xlabel(f"Speed ratio vs {opponent} ({opponent} time / Ultisim time, log scale; >1x = Ultisim faster)",
-                  fontsize=10.2, color=INK, labelpad=8)
-    ax.set_ylabel(f"Percentage of {opponent} error reduced away (%, +100% = zero error)",
-                  fontsize=10.2, color=INK, labelpad=8)
+                  fontsize=10.8, fontweight="bold", color=INK, labelpad=8)
+    ax.set_ylabel(f"Percentage of {opponent} error reduced away (%)",
+                  fontsize=10.8, fontweight="bold", color=INK, labelpad=8)
 
     fig.text(0.08, 0.945, f"Ultisim vs {opponent}: Paired Per-Trial Advantage",
              fontsize=15, fontweight="bold", color=INK)
     fig.text(0.08, 0.903,
-             "379 strictly held-out real-world tests (Balanced profile) | larger markers show per-regime medians",
+             "347 real hardware recordings + 22 [analytic] physics checks (Balanced profile) | large markers = medians",
              fontsize=9.8, color=MUTED)
     ax.legend(loc="lower left", bbox_to_anchor=(0.01, 0.11), frameon=True, facecolor=PANEL,
               edgecolor=GRID, fontsize=8.4, framealpha=0.96)

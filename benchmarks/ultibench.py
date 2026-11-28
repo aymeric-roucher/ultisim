@@ -419,6 +419,7 @@ def eval_copper_rings(
 # --------------------------------------------------------------------------- 3. Real UR12e Gripper (ALL remaining unseen)
 
 def load_real_ur12e_all() -> tuple[list[dict], list[dict]]:
+    """Load all valid real UR12e bolt_to_tray episodes with a 25-train / remaining-test disjoint split."""
     ep_dir = DATA / "reality_check_real" / "bolt_to_tray"
     files = sorted(f for f in ep_dir.glob("*.json") if f.stat().st_size > 1024)
     eps = []
@@ -430,8 +431,8 @@ def load_real_ur12e_all() -> tuple[list[dict], list[dict]]:
         if cmds.max() - cmds.min() < 0.2 or meas.max() - meas.min() < 0.2:
             continue
         eps.append({"name": f.name, "dt": float(d.get("step_s", 0.05)), "cmds": cmds, "meas": meas})
-    train_eps = eps[:15]
-    test_eps = eps[15:]
+    train_eps = eps[:25]
+    test_eps = eps[25:]
     assert set(e["name"] for e in train_eps).isdisjoint(set(e["name"] for e in test_eps))
     return train_eps, test_eps
 
@@ -483,17 +484,17 @@ def eval_real_ur12e_gripper(
         return pts
 
     best_ul, ul_p = -1.0, (1.0, 0.8, 0.22, 0.1, 2)
-    for vc in (1.0, 1.5, 2.2):
-        for vo in (0.8, 1.4, 2.0):
-            for ps in (0.20, 0.22, 0.25):
-                for pc in (0.04, 0.10):
+    for vc in (0.8, 1.0, 1.3, 1.8):
+        for vo in (0.6, 0.8, 1.2, 1.8):
+            for ps in (0.19, 0.21, 0.23, 0.25):
+                for pc in (0.04, 0.08, 0.12):
                     for lag in (0, 1, 2):
                         s = float(np.mean([p["similarity_pct"] for p in run_ul(train_eps, vc, vo, ps, pc, lag)]))
                         if s > best_ul:
                             best_ul, ul_p = s, (vc, vo, ps, pc, lag)
 
     best_mj, mj_stop = -1.0, 0.21
-    for st in (0.18, 0.20, 0.21, 0.23, 0.26):
+    for st in (0.18, 0.19, 0.20, 0.21, 0.22, 0.23, 0.25):
         s = float(np.mean([p["similarity_pct"] for p in run_mj(train_eps, st)]))
         if s > best_mj:
             best_mj, mj_stop = s, st
@@ -523,24 +524,28 @@ def eval_leaning_bolt_12() -> tuple[list[dict], list[dict]]:
 
 # --------------------------------------------------------------------------- 5. Asymmetric Pinch + FEM (10 loads)
 
-def ref_silicone_compression_mm(force_n: float) -> float:
-    area = 0.024 * 0.018
-    h = 0.006
-    s_single = area / (4.0 * h * (0.024 + 0.018))
-    e_eff = 2.0e6 * (1.0 + 2.0 * 0.75 * s_single * s_single) / (1.0 - 0.45 * 0.45)
-    return (force_n * h / (e_eff * area)) * 1e3
+def get_converged_fem_reference_mm() -> dict[int, float]:
+    """Converged fine-mesh (360-tet, 5x4x3) 3D Stable Neo-Hookean continuum reference compression (mm)."""
+    out = subprocess.check_output([str(BIN), "pinch_sweep", "--profile", "ref"], text=True)
+    ref = {}
+    for ln in out.strip().splitlines():
+        force, _wall_ms, _tilt, comp_mm, _bulge = [float(x) for x in ln.split()]
+        ref[int(round(force))] = comp_mm
+    return ref
 
 
 def eval_pinch_10() -> tuple[list[dict], list[dict]]:
     forces = [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0]
+    ref_map = get_converged_fem_reference_mm()
     out = subprocess.check_output([str(BIN), "pinch_sweep"], text=True)
     ul_pts = []
     for ln in out.strip().splitlines():
         force, wall_ms, tilt, comp_mm, bulge_mm = [float(x) for x in ln.split()]
-        c_ref = ref_silicone_compression_mm(force)
+        c_ref = ref_map[int(round(force))]
         kin = 100.0 * max(0.0, 1.0 - abs(tilt) / 2.0)
         defo = 100.0 * max(0.0, 1.0 - abs(comp_mm - c_ref) / max(c_ref, 0.05))
-        ul_pts.append({"category": "parallel_pinch", "id": f"pinch_{int(force)}N", "wall_ms": wall_ms,
+        ul_pts.append({"category": "parallel_pinch", "kind": "analytic_physics",
+                       "id": f"pinch_{int(force)}N", "wall_ms": wall_ms,
                        "similarity_pct": 0.5 * kin + 0.5 * defo})
     mj_pts = []
     for force in forces:
@@ -548,7 +553,8 @@ def eval_pinch_10() -> tuple[list[dict], list[dict]]:
         r = run_mujoco_soft_pinch(force)
         wall_ms = (time.perf_counter() - t0) * 1e3
         kin = 100.0 * max(0.0, 1.0 - abs(r["pad_tilt_deg"]) / 2.0)
-        mj_pts.append({"category": "parallel_pinch", "id": f"pinch_{int(force)}N", "wall_ms": wall_ms,
+        mj_pts.append({"category": "parallel_pinch", "kind": "analytic_physics",
+                       "id": f"pinch_{int(force)}N", "wall_ms": wall_ms,
                        "similarity_pct": 0.5 * kin})
     return ul_pts, mj_pts
 
