@@ -7,7 +7,7 @@
 Writes benchmarks/results_real_reality_check.json and benchmarks/real_reality_check_splits.json.
 Also an UltiBench regime (benchmarks/ultibench.py on main): load_reality_check_cell() and
 eval_reality_check_cell(train, test) -> (ultisim points, MuJoCo points, fit info), split mapped from UltiBench's
-regime 3 recordings (train = its first 15 bolt_to_tray recordings, the only data anything is fitted on).
+regime 3 recordings (train = its first 25 bolt_to_tray recordings, the only data anything is fitted on).
 
 Each real episode replays the measured arm joints (prescribed, 20 Hz, linear in between) and the real
 gripper command (0 closed .. 1 open, zero-order hold) in
@@ -233,7 +233,7 @@ def pad_tip_min_above_table_mm() -> float:
 
 def ultibench_split() -> tuple[list[str], list[str]]:
     """UltiBench regime 3 (benchmarks/ultibench.py on main): bolt_to_tray JSON recordings over 1 KB whose
-    command and measured opening both span 0.2, sorted; train = the first 15, test = all the others."""
+    command and measured opening both span 0.2, sorted; train = the first 25 (main f796890), test = all the others."""
     names = []
     for f in sorted(f for f in (DATA / "bolt_to_tray").glob("*.json") if f.stat().st_size > 1024):
         steps = json.loads(f.read_text())["steps"]
@@ -241,7 +241,7 @@ def ultibench_split() -> tuple[list[str], list[str]]:
         meas = np.array([st["proprio"]["gripper"] for st in steps], float)
         if cmd.max() - cmd.min() >= 0.2 and meas.max() - meas.min() >= 0.2:
             names.append(f.name)
-    return names[:15], names[15:]
+    return names[:25], names[25:]
 
 
 def recording_spans() -> dict[int, tuple[str, float, float]]:
@@ -259,7 +259,7 @@ def recording_spans() -> dict[int, tuple[str, float, float]]:
 
 
 def make_split() -> dict[str, list[int]]:
-    """train: episodes of UltiBench's 15 train recordings (the only ones anything is fitted on); test:
+    """train: episodes of UltiBench's 25 train recordings (the only ones anything is fitted on); test:
     episodes of UltiBench's test recordings; holdout: the rest (policy-rollout MCAPs and JSONs UltiBench
     skips), minus any whose time span overlaps a train recording. Restricted to the PARTS groups."""
     ub_train, ub_test = ultibench_split()
@@ -706,7 +706,7 @@ def main() -> None:
     report = {
         "case": CASE_NAME,
         "split": split,
-        "split_rule": "train = episodes of UltiBench regime 3's 15 train recordings; test = its test recordings; "
+        "split_rule": "train = episodes of UltiBench regime 3's 25 train recordings; test = its test recordings; "
                       "holdout = remaining episodes (policy MCAPs, JSONs UltiBench skips) not overlapping train in time",
         "ultibench_recordings": {"train": ub_train, "test": ub_test},
         "results": results,
