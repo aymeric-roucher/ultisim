@@ -584,7 +584,7 @@ def plot_headline(summary: dict) -> None:
                    textcoords="offset points", va="center", ha="right", fontsize=ANNOT_SIZE, fontweight="bold",
                    color=MUJOCO)
     clean_axis(ax_sc, "x", [ul_ms, mj_ms], scale="log", unit=" ms")
-    clean_axis(ax_sc, "y", [0.0, ul_sim, mj_sim], unit="%")
+    clean_axis(ax_sc, "y", [40.0, ul_sim, mj_sim], unit="%")
     ax_sc.text(0.03, 0.03, "\u2196 Better: up and left", transform=ax_sc.transAxes, ha="left", va="bottom",
                fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
     ax_sc.set_xlabel("Median wall time per trial (log scale; left is faster)")
@@ -615,15 +615,16 @@ def plot_headline(summary: dict) -> None:
 
     top = add_title(
         fig,
-        f"At balanced settings Ultisim is {mj_ms / ul_ms:.1f}x faster and {ul_sim - mj_sim:.0f} points closer to "
-        "reality than MuJoCo 4.0.1",
-        f"Weighted by trial count the gap is "
+        f"At balanced settings Ultisim is about {mj_ms / ul_ms:.0f}x faster than MuJoCo 4.0.1 and closer to "
+        f"reality by {ul_sim - mj_sim:.0f} points on the regime mean, "
+        f"{summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} per trial",
+        f"Exact speed-up {mj_ms / ul_ms:.1f}x. Weighted by trial count the gap is "
         f"{summary['headline']['ultisim_trial_weighted_pct'] - summary['headline']['mujoco_trial_weighted_pct']:.0f} points "
         f"({summary['headline']['ultisim_trial_weighted_pct']:.1f}% vs {summary['headline']['mujoco_trial_weighted_pct']:.1f}%): "
-        f"the {ul_sim - mj_sim:.0f}-point macro mean weighs the two small regimes (top bars) like the large ones. Headline run, speed-up "
-        f"is the ratio of median trial times; {n_tot} held-out tests, Apple M4.",
+        f"the regime mean weighs the two small regimes (top bars) like the large ones. Headline run; speed-up is "
+        f"the ratio of median trial times; {n_tot} tests, Apple M4.",
     )
-    bottom = footnote(fig, "Timings come from the headline run, separate from the profile sweep in the Pareto chart (whose balanced ratio "
+    bottom = footnote(fig, "Left panel y axis starts at 40%, as in the Pareto chart. Timings come from the headline run, separate from the profile sweep in the Pareto chart (whose balanced ratio "
              "differs slightly): compare ratios, not absolute times."
              "\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
     fig.subplots_adjust(left=0.1, right=0.93, top=top - 0.08, bottom=bottom)

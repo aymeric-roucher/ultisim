@@ -33,7 +33,7 @@ CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     # key: (label, colour, marker)
     # Okabe-Ito based, avoiding the Ultisim terracotta and MuJoCo navy used for simulators
     "mit_push": ("Real MIT push", "#2B2B2B", "o"),
-    "copper_rings": ("Real Franka ring insert", "#B39200", "s"),
+    "copper_rings": ("Real Franka ring insert", "#9C7F00", "s"),
     "ur12e_gripper": ("Real UR12e gripper", "#7A4FA0", "^"),
     "leaning_bolt": ("Leaning bolt 60 s creep", "#009E73", "D"),
     "parallel_pinch": ("2F-140 FEM pad pinch", "#B5478F", "P"),
