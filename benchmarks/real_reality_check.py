@@ -257,9 +257,10 @@ def pad_tip_min_above_table_mm() -> float:
     return lowest * 1e3
 
 
-def ultibench_split() -> tuple[list[str], list[str]]:
+def ultibench_split(n_train: int = 25) -> tuple[list[str], list[str]]:
     """UltiBench regime 3 (benchmarks/ultibench.py on main): bolt_to_tray JSON recordings over 1 KB whose
-    command and measured opening both span 0.2, sorted; train = the first 25 (main f796890), test = all the others."""
+    command and measured opening both span 0.2, sorted; train = the first n_train (25: main f796890), test = all the
+    others."""
     names = []
     for f in sorted(f for f in (DATA / "bolt_to_tray").glob("*.json") if f.stat().st_size > 1024):
         steps = json.loads(f.read_text())["steps"]
@@ -267,7 +268,7 @@ def ultibench_split() -> tuple[list[str], list[str]]:
         meas = np.array([st["proprio"]["gripper"] for st in steps], float)
         if cmd.max() - cmd.min() >= 0.2 and meas.max() - meas.min() >= 0.2:
             names.append(f.name)
-    return names[:25], names[25:]
+    return names[:n_train], names[n_train:]
 
 
 def recording_spans() -> dict[int, tuple[str, float, float]]:
@@ -284,11 +285,11 @@ def recording_spans() -> dict[int, tuple[str, float, float]]:
     return out
 
 
-def make_split() -> dict[str, list[int]]:
+def make_split(n_train: int = 25) -> dict[str, list[int]]:
     """train: episodes of UltiBench's 25 train recordings (the only ones anything is fitted on); test:
     episodes of UltiBench's test recordings; holdout: the rest (policy-rollout MCAPs and JSONs UltiBench
     skips), minus any whose time span overlaps a train recording. Restricted to the PARTS groups."""
-    ub_train, ub_test = ultibench_split()
+    ub_train, ub_test = ultibench_split(n_train)
     spans = recording_spans()
     eps = load_episodes()
     ids = sorted(i for i, e in eps.items() if e.group in PARTS)
