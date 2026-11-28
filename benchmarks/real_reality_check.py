@@ -453,6 +453,86 @@ def fit_ultisim(train: list[int]) -> dict:
     return prm
 
 
+# ----------------------------------------------------------------------------- ultisim World (coupled)
+
+PART_MESH = {"tray_bolt": "bolt_m30x100.obj", "nut": "nut_m30.obj"}
+WORLD_SUBSTEPS = 10
+WORLD_PART_SPACING = 0.004
+WORLD_PAD_E_GRID = (1.0e6, 3.0e6, 10.0e6)  # pad elastomer Young's modulus (Pa), fitted on train stop error
+WORLD_OPTS: list[str] = []  # key=value World solver options passed to the binary
+
+
+def world_line(i: int, prm: dict, pad_e: float) -> str:
+    e, pl = load_episodes()[i], placements()[i]
+    wins = []
+    for pos, rot, start, end in pl.pose:
+        wins += [start, end, *pos, float(np.arctan2(rot[1, 0], rot[0, 0]))]
+    head = [prm["delay_s"], prm["v_close"], prm["v_open"], prm["accel"], STROKE, GRIP_FORCE_N, pad_e, ULTISIM_MU,
+            TABLE_Z, PART_DENSITY, WORLD_PART_SPACING, WORLD_SUBSTEPS, e.opening[0], len(pl.pose), len(e.opening)]
+    body = np.column_stack([e.q, e.cmd, pl.width]).ravel()
+    return " ".join([PART_MESH[e.group], *(f"{v:.9g}" for v in [*head, *wins, *body])])
+
+
+def run_world_one(i: int, prm: dict, pad_e: float) -> tuple[int, str]:
+    out = subprocess.run([str(BIN), "real_replay_world", *WORLD_OPTS], input=world_line(i, prm, pad_e) + "\n", text=True,
+                         capture_output=True, check=True).stdout.strip()
+    return i, out
+
+
+WORLD_STATS: dict[int, dict] = {}
+
+
+def run_ultisim_world(ids: list[int], prm: dict, pad_e: float, jobs: int) -> dict[int, tuple[np.ndarray, list[bool]]]:
+    """One process per episode, `jobs` in parallel (episodes are independent forks of the same setup)."""
+    from concurrent.futures import ThreadPoolExecutor
+    eps = load_episodes()
+    with ThreadPoolExecutor(jobs) as ex:
+        outs = dict(ex.map(lambda i: run_world_one(i, prm, pad_e), ids))
+    res = {}
+    for i in ids:
+        v = np.array(outs[i].split(), float)
+        n = len(eps[i].opening)
+        WALL_MS[("ultisim_world", i)] = float(v[0])
+        WORLD_STATS[i] = {"world_s": float(v[1]), "world_frames": int(v[2]), "world_steps": int(v[3]), "frames": n}
+        opening, held = v[4:n + 4], v[n + 4:2 * n + 4] > 0.5
+        res[i] = (opening, [bool(held[ev.release_cmd]) for ev in eps[i].events])
+    return res
+
+
+def fit_world(train: list[int], prm: dict, jobs: int) -> tuple[float, dict]:
+    """Pad modulus on train stop-width error, drive parameters fixed at the ultisim drive fit (train)."""
+    scores = {}
+    for pad_e in WORLD_PAD_E_GRID:
+        scores[pad_e] = score(train, run_ultisim_world(train, prm, pad_e, jobs))["stop_width_mae_mm"]
+        print(f"world fit pad_e {pad_e:.1e}: train stop MAE {scores[pad_e]:.3f} mm", flush=True)
+    return min(scores, key=scores.get), scores
+
+
+def world_main(jobs: int, only: list[int] | None) -> None:
+    split = make_split()
+    prm = fitted_ultisim(tuple(split["train"]))
+    if only:
+        t0 = time.perf_counter()
+        runs = run_ultisim_world(only, prm, WORLD_PAD_E_GRID[1], jobs)
+        for i in only:
+            print(i, WORLD_STATS[i], score([i], {i: runs[i]}), "ultisim old:", score([i], run_ultisim([i], prm)), flush=True)
+        print(f"wall {time.perf_counter() - t0:.1f} s")
+        return
+    pad_e, fit_scores = fit_world(split["train"], prm, jobs)
+    out = {"fitted": {**prm, "pad_e": pad_e}, "fit_train_stop_mae_mm": {f"{k:.1e}": v for k, v in fit_scores.items()},
+           "substeps_per_frame": WORLD_SUBSTEPS, "part_spacing_m": WORLD_PART_SPACING, "solver_options": WORLD_OPTS}
+    for part in ("train", "test", "holdout"):
+        t0 = time.perf_counter()
+        out[part] = score(split[part], run_ultisim_world(split[part], prm, pad_e, jobs))
+        out[part]["wall_s"] = time.perf_counter() - t0
+        out[part]["world_stats"] = {str(i): WORLD_STATS[i] for i in split[part]}
+        print("ultisim_world", part, json.dumps({k: v for k, v in out[part].items() if k != "world_stats"}), flush=True)
+    report = json.loads(RESULTS.read_text())
+    report["results"]["ultisim_world"] = out
+    RESULTS.write_text(json.dumps(report, indent=1) + "\n")
+    print(f"wrote {RESULTS}")
+
+
 # ----------------------------------------------------------------------------- MuJoCo
 
 @functools.cache
@@ -680,9 +760,15 @@ def eval_reality_check_cell(train: list[int], test: list[int]) -> tuple[list[dic
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write-fixtures", action="store_true")
+    ap.add_argument("--world", action="store_true", help="add the coupled World replay to the existing results")
+    ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--only", type=int, nargs="*", help="--world on these episodes only, print and write nothing")
     args = ap.parse_args()
     if args.write_fixtures:
         write_fixtures()
+        return
+    if args.world:
+        world_main(args.jobs, args.only)
         return
     assert BIN.is_file(), f"build first: cargo build --release --bin ultisim_bench ({BIN})"
     eps = load_episodes()
