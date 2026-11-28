@@ -1,6 +1,9 @@
-use crate::ipc::{ipc_barrier, ipc_friction, ContactGeometry, FrictionParams, IpcParams};
+use crate::ipc::{ipc_barrier, ipc_friction_majorized, ContactGeometry, FrictionParams, IpcParams};
 use crate::math::{project_sym_psd, Mat3, Vec3};
 use crate::solver::solve_dense_spd;
+
+/// Force residual (N) above which a finished Newton loop counts as not converged.
+pub const STALL_RESIDUAL_N: f64 = 1.0e-6;
 
 /// 3D Affine Body (12 generalized coordinates: translation p + 3x3 affine matrix A).
 /// Any local surface point X maps linearly to world space: x(q) = p + A * X.
@@ -11,7 +14,7 @@ pub struct AffineBody {
     pub q: [f64; 12],
     pub q_dot: [f64; 12],
     pub mass: f64,
-    pub inertia_diag: [f64; 3],
+    pub second_moments: [f64; 3],
     pub volume: f64,
     pub kappa_ortho: f64,
     pub sample_points: Vec<Vec3>,
@@ -22,6 +25,10 @@ pub struct AffineBody {
     pub lin_damping: f64,
     pub ang_damping: f64,
     pub(crate) anchors: Vec<Option<Vec3>>,
+    /// Steps whose Newton loop ended (failed line search or iteration cap) with the force residual still
+    /// above `STALL_RESIDUAL_N`, and the largest such residual (N): those steps are not converged.
+    pub stalled_steps: u64,
+    pub max_stall_residual: f64,
 }
 
 impl AffineBody {
@@ -29,7 +36,7 @@ impl AffineBody {
         pos: Vec3,
         rot: Mat3,
         mass: f64,
-        inertia_diag: [f64; 3],
+        second_moments: [f64; 3],
         volume: f64,
         kappa_ortho: f64,
         sample_points: Vec<Vec3>,
@@ -44,7 +51,7 @@ impl AffineBody {
             q,
             q_dot: [0.0; 12],
             mass,
-            inertia_diag,
+            second_moments,
             volume,
             kappa_ortho,
             sample_points,
@@ -53,6 +60,8 @@ impl AffineBody {
             lin_damping: 0.0,
             ang_damping: 0.0,
             anchors: Vec::new(),
+            stalled_steps: 0,
+            max_stall_residual: 0.0,
         }
     }
 
@@ -75,14 +84,15 @@ impl AffineBody {
         Self::pos(q) + Self::mat_a(q).mul_vec(local)
     }
 
-    /// Block diagonal weights of the 12x12 ABD mass matrix M = diag(m I3, Ixx I3, Iyy I3, Izz I3).
+    /// Block diagonal weights of the 12x12 ABD mass matrix M = diag(m I3, Sx I3, Sy I3, Sz I3), with S the
+    /// second moments of mass along the body axes (NOT the moments of inertia: Ix = Sy + Sz).
     #[inline]
     pub fn mass_weights(&self) -> [f64; 4] {
         [
             self.mass,
-            self.inertia_diag[0],
-            self.inertia_diag[1],
-            self.inertia_diag[2],
+            self.second_moments[0],
+            self.second_moments[1],
+            self.second_moments[2],
         ]
     }
 
@@ -249,7 +259,7 @@ impl AffineBody {
                 let wp = Self::world_point(q, lp);
                 let disp = wp - anchor;
                 let u_t = disp - n * disp.dot(n);
-                let (ef, gf, hf) = ipc_friction(u_t, n, lambda_n, dt, friction);
+                let (ef, gf, hf) = ipc_friction_majorized(u_t, n, lambda_n, dt, friction);
                 e += ef;
                 let jc = [1.0, lp.0[0], lp.0[1], lp.0[2]];
                 for a in 0..4 {
@@ -319,6 +329,8 @@ impl AffineBody {
                 break;
             }
         }
+        let residual: f64 = eval_total(&q, false).1.iter().map(|v| v * v).sum::<f64>().sqrt();
+        let stalled = residual > STALL_RESIDUAL_N;
 
         // Elastoplastic return-mapping update for friction anchors:
         // Use a physical asperity micro-stick floor (5e-8 m) independent of substep dt so
@@ -337,12 +349,25 @@ impl AffineBody {
             }
         }
 
+        if stalled {
+            self.stalled_steps += 1;
+            self.max_stall_residual = self.max_stall_residual.max(residual);
+        }
         self.q = q;
         for i in 0..12 {
             self.q_dot[i] = (q[i] - q_prev[i]) / dt;
         }
         min_clearance
     }
+}
+
+/// Second moments of mass along the principal axes from the principal moments of inertia
+/// (Ix = Sy + Sz and cyclic), the weights the affine body mass matrix needs.
+pub fn second_moments_from_inertia(inertia: [f64; 3]) -> [f64; 3] {
+    let [ix, iy, iz] = inertia;
+    let s = [0.5 * (iy + iz - ix), 0.5 * (ix + iz - iy), 0.5 * (ix + iy - iz)];
+    assert!(s.iter().all(|&v| v > 0.0), "inertia {inertia:?} violates the triangle inequality");
+    s
 }
 
 /// Orthogonal elasticity with coeff = kappa_ortho * volume: E_ortho(A) = 0.5 * coeff * ||A^T A - I||_F^2, its gradient
@@ -383,4 +408,30 @@ pub fn ortho_energy_grad_hess(
         }
     }
     (energy, grad, h12)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A free body under a constant torque about a principal axis must spin up at torque / inertia.
+    #[test]
+    fn torque_spins_body_at_torque_over_inertia() {
+        let inertia = [4.0e-5, 4.0e-5, 6.0e-6];
+        for (axis, tau) in [(0usize, 1.0e-4), (2usize, 1.0e-5)] {
+            let mut body = AffineBody::new(Vec3::ZERO, Mat3::IDENTITY, 0.035, second_moments_from_inertia(inertia), 3.0e-5, 2.0e9, Vec::new());
+            body.ext_torque.0[axis] = tau;
+            let (dt, steps) = (1.0e-3, 20);
+            let ipc = IpcParams { d_hat: 1.0e-4, kappa: 1.0 };
+            let fr = FrictionParams { mu_static: 0.0, mu_kinetic: 0.0, v_stribeck: 0.01, eps_v: 1.0e-6 };
+            for _ in 0..steps {
+                body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 20);
+            }
+            // omega from A_dot = [omega]x A: with a small rotation about `axis`, the off-diagonal rate.
+            let (r, c) = [(2, 1), (0, 2), (1, 0)][axis];
+            let omega = body.q_dot[3 + c * 3 + r];
+            let expected = tau * dt * steps as f64 / inertia[axis];
+            assert!((omega - expected).abs() < 0.02 * expected, "axis {axis}: omega {omega} vs {expected}");
+        }
+    }
 }

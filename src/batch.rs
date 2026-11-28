@@ -88,7 +88,7 @@ pub struct AbdBatch {
 }
 
 /// splitmix64 mapped to [-1, 1).
-fn unit(seed: u64, stream: u64) -> f64 {
+pub fn unit(seed: u64, stream: u64) -> f64 {
     let mut z = seed
         .wrapping_mul(0x9E37_79B9_7F4A_7C15)
         .wrapping_add(stream.wrapping_mul(0xBF58_476D_1CE4_E5B9));
@@ -169,7 +169,7 @@ impl AbdScene {
                         Vec3::ZERO,
                         Mat3::IDENTITY,
                         mass,
-                        [i_side, i_side, mass * BOLT_R_HEAD * BOLT_R_HEAD / 2.0],
+                        crate::abd::second_moments_from_inertia([i_side, i_side, mass * BOLT_R_HEAD * BOLT_R_HEAD / 2.0]),
                         3.0e-5,
                         2.0e9,
                         samples,
@@ -606,6 +606,16 @@ impl Drop for Pool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The leaning bolt is a cylinder: its spin inertia (second moments x + y) must be m r^2 / 2.
+    #[test]
+    fn leaning_bolt_body_has_cylinder_spin_inertia() {
+        let body = AbdScene::new(SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 0.0 }).body(0);
+        let w = body.mass_weights();
+        let expected = 0.5 * body.mass * BOLT_R_HEAD * BOLT_R_HEAD;
+        assert!((w[1] + w[2] - expected).abs() < 1e-12, "spin inertia {} vs {}", w[1] + w[2], expected);
+    }
+
     use crate::scene::SimWorld;
 
     fn reference(scene: &AbdScene, seeds: &[u64], steps: usize, max_newton: usize) -> Vec<[f64; 12]> {
@@ -762,42 +772,6 @@ mod tests {
                 batch.states[2] = snap;
                 batch.advance_to(0.3);
                 assert!(batch.states[2] == after, "{name}: restored env did not replay its future");
-            }
-        }
-    }
-    /// Starts jittered by up to 1.5 mm per axis never fail a World step. With the pocket as ONE distance
-    /// field, 25 of 200 chamfered-hole starts and 3 of 200 hex-pocket starts ended in LineSearchFailed or
-    /// NewtonNotConverged at dt_min: a bottom sample sat on the bisector of the concave floor-wall corner,
-    /// where min(floor distance, wall distance) has a kink and the barrier energy rises on both sides.
-    #[test]
-    fn world_jittered_starts_never_fail() {
-        use crate::scene::{fixture_seat_world, hole_insertion_world, FixtureSeat};
-        use crate::world::SolverOptions;
-        let opts = SolverOptions::fast();
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-        // ULTISIM_JITTER_MESH_STARTS=200 runs the real-mesh case on 200 starts (about 30 s of CPU each).
-        let mesh_starts: u64 = std::env::var("ULTISIM_JITTER_MESH_STARTS").map_or(8, |v| v.parse().expect("ULTISIM_JITTER_MESH_STARTS: a count"));
-        let cases: [(&str, u64, f64, World); 4] = [
-            ("bolt in chamfered hole", 200, 1.0, hole_insertion_world(false, [0.0, 0.0], opts)),
-            ("part in hex pocket", 200, 1.0, hole_insertion_world(true, [0.0, 0.0], opts)),
-            ("M16 bolt in the analytic bore", 200, 0.6, fixture_seat_world(FixtureSeat::BoltM16Bore, true, [0.0, 0.0], opts).world),
-            ("M16 bolt in the real fixture mesh", mesh_starts, 0.6, fixture_seat_world(FixtureSeat::BoltM16Bore, false, [0.0, 0.0], opts).world),
-        ];
-        for (name, n, t_end, template) in cases {
-            let states: Vec<WorldState> = (0..n)
-                .map(|seed| {
-                    let mut s = template.snapshot();
-                    s.x[0] = s.x[0] + Vec3::new(0.0015 * unit(seed, 0), 0.0015 * unit(seed, 1), 0.0);
-                    s
-                })
-                .collect();
-            let mut batch = WorldBatch::new(template, states, threads, 1, true);
-            let steps = (t_end / 0.05_f64).round() as usize;
-            for k in 1..=steps {
-                batch.advance_to(0.05 * k as f64);
-            }
-            for (seed, s) in batch.states.iter().enumerate() {
-                assert!(s.stats.min_gap > 0.0 && s.x.iter().all(|v| v.0.iter().all(|c| c.is_finite())), "{name} seed {seed}");
             }
         }
     }
