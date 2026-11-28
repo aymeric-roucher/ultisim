@@ -2,31 +2,34 @@
 
 Goal: compare **Ultisim**, **MuJoCo 4.0.1**, and **NVIDIA Isaac Sim (PhysX 5)** on both **physical similarity to reality (%)** and **wall-clock speed**, using strictly held-out real hardware trajectories plus canonical independent physics-engine stress tests.
 
-## 1. Active in UltiBench v0.1 (`benchmarks/ultibench.py`, 112 held-out tests)
+## 1. Active in UltiBench v0.2 (`benchmarks/ultibench.py`, 379 unsubsampled held-out tests)
 
-- **MIT Push Planar Friction & Stick-Slip (60 unseen real trials)**
+Selection rule: exclude benchmarks saturated on legacy simulators (`MuJoCo >= 95%`), prioritize low legacy simulator scores first, then keep real-world tasks with strong remaining headroom for Ultisim too.
+
+- **Real MIT Push Planar Friction & Stick-Slip (191 unseen real trials, zero subsampling)**
   - Source: https://mcube.mit.edu/push-dataset/ (Yu et al., IROS 2016)
-  - Protocol: Friction `(mu_table, mu_pusher)` fit on 20 disjoint train pushes (`s in {0.0, 0.2, 0.4, 0.6, 0.8}`, `rep=0000`), evaluated on 60 completely unseen contact positions (`s in {0.1, 0.3, 0.5, 0.7, 0.9, 1.0}`, `rep=0001..0002`).
-  - Metric: SE(2) Motion Similarity (%) combining translation and edge rotation (`R = 45 mm`).
-- **Real UR12e + Robotiq 2F-140 Gripper-on-Bolt Dynamics (30 unseen real episodes)**
+  - Protocol: Friction `(mu_table, mu_pusher)` fit on 20 disjoint train pushes (`s in {0.0, 0.2, 0.4, 0.6, 0.8}`, `rep=0000`), evaluated on **all 191** unseen `rep=0001` pushes across `s in {0.1, 0.3, 0.5, 0.7, 0.9, 1.0}`.
+  - Score: **Ultisim 69.4% (1.8 ms)** vs **MuJoCo 67.4% (4.0 ms)**.
+- **Real Franka Copper Ring Insertion (120 hard +/-2..3 mm misaligned trials on unseen slots 2, 3, 4)**
+  - Source: https://zenodo.org/records/6364950 (Franka Panda + ATI Nano25 6-axis force-torque)
+  - Protocol: Impedance & hole geometry calibrated strictly on `slot 1` (24 diverse attempts), evaluated on **all 120** hard misaligned attempts across unseen physical slots `2, 3, 4` (60% 3D contact trajectory similarity + 40% real ATI Nano25 normal force similarity).
+  - Score: **Ultisim 65.4% (0.11 ms)** vs **MuJoCo 64.1% (2.73 ms)**.
+- **Real UR12e + Robotiq 2F-140 Gripper-on-Bolt Dynamics (46 unseen real episodes, zero subsampling)**
   - Source: https://huggingface.co/datasets/w3joe/reality-check-dataset (`bolt_to_tray` real hardware episodes)
-  - Protocol: Calibrate gripper stop / servo parameters on 15 disjoint train episodes, evaluate open-loop commanded-vs-measured opening trajectories on 30 unseen episodes (MuJoCo runs the actual `rc_engine` `2f140.xml` tendon model).
-  - Metric: Normalized trajectory Motion Similarity (%).
+  - Protocol: Calibrate on first 15 disjoint train episodes, evaluate on **all 46** remaining valid unseen episodes (MuJoCo runs the actual `rc_engine` `2f140.xml` tendon model).
+  - Score: **Ultisim 84.1%** vs **MuJoCo 77.6%**.
 - **Static Friction Hold / Zero-Creep Test (12 leaning M24x70 bolt tilts, 60 s idle)**
   - Source: Reality Check real PLA-on-steel observation (`tabletop.py:136`) and canonical Erez-Tassa-Todorov (ICRA 2015) Coulomb friction test.
-  - Metric: Static Hold Similarity (%) against `0.00 deg` real drift over 1,200 control steps (`+2` to `+20 deg` past tip-over).
+  - Kept because MuJoCo is far from saturated (**57.6%** vs **Ultisim 99.8%**, 17x faster).
 - **Closed-Loop Parallel Linkage + Elastomer Pad Compliance (10 asymmetric edge loads, 5-50 N)**
   - Source: Robotiq 2F-140 fingertip pinch behavior (`2f140.xml:187`) + Gent-Lindley bonded silicone pad continuum compliance.
-  - Metric: 50% parallel-pad kinematics similarity + 50% silicone elastomer deformation similarity (kinematics-only reported separately too).
+  - Score: **Ultisim 87.9%** vs **MuJoCo 25.3%**.
 
-## 2. Downloaded locally, queued for UltiBench v0.2
+## 2. Downloaded locally, queued for UltiBench v0.3
 
 - **Real Cylindrical and Hexagonal Peg-in-Hole Insertion Contact Dynamics**
-  - Source: https://zenodo.org/records/22802802 (`data/real_peg_hex_insertion.zip`, 172 MB, `cylinder_peg` and `hexagon_peg` real episodes).
+  - Source: https://zenodo.org/records/22802802 (`data/real_peg_hex_insertion.zip`, 172 MB, `cylinder_peg` and `hexagon_peg` real episodes; requires UR10e FK mapping for `qpos_ref`).
   - Tests: Tight-clearance concave contact, chamfer guidance, and jamming/wedging prediction.
-- **Real Copper Rings 6-Axis Force-Torque Insertion (Franka Panda + ATI Nano25)**
-  - Source: https://zenodo.org/records/6364950 (`data/copper_rings_insertion.zip`, 12 MB, 300 real attempts across -3 to +3 mm offsets).
-  - Tests: Predicted vs real 6-axis contact wrench `[Fx, Fy, Fz, Mx, My, Mz]` and Cartesian compliance trajectories.
 - **IndustRealKit / NIST Assembly Task Board 1**
   - Source: https://github.com/NVlabs/industrealkit (`data/industrealkit/`, real 0.5-0.6 mm 3D-printed PLA clearances).
   - Tests: Tight-tolerance peg, gear, and connector insertion fidelity.

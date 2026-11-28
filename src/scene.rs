@@ -52,6 +52,14 @@ pub struct GripperReplayResult {
     pub wall_ms: f64,
 }
 
+#[derive(Clone, Debug)]
+pub struct InsertionReplayResult {
+    pub positions: Vec<[f64; 3]>,
+    pub contact_fz: Vec<f64>,
+    pub min_gap_m: f64,
+    pub wall_ms: f64,
+}
+
 pub struct SimWorld {
     pub fem: FemMesh,
     pub geometries: Vec<ContactGeometry>,
@@ -1152,6 +1160,177 @@ impl SimWorld {
 
         GripperReplayResult {
             openings,
+            wall_ms: t0.elapsed().as_secs_f64() * 1e3,
+        }
+    }
+
+    /// Replay a real Cartesian impedance-controlled insertion trajectory (`x_ref(t)` relative to
+    /// slot center) against an exact analytic concave `ChamferedHole` using variational IPC + Stribeck friction.
+    pub fn run_insertion_replay(
+        x0: [f64; 3],
+        x_ref: &[[f64; 3]],
+        dt: f64,
+        kp_xy: f64,
+        kp_z: f64,
+        kd: f64,
+        hole_radius: f64,
+        chamfer_radius: f64,
+        top_z: f64,
+        mu: f64,
+    ) -> InsertionReplayResult {
+        let t0 = Instant::now();
+        let geom = ContactGeometry::ChamferedHole {
+            center_xy: [0.0, 0.0],
+            top_z,
+            depth: 0.020,
+            hole_radius,
+            chamfer_depth: (chamfer_radius - hole_radius).max(0.001),
+            chamfer_radius,
+        };
+        let mass = 0.5;
+        let inv_dt2 = 1.0 / (dt * dt);
+        let d_hat = 6.0e-4;
+        let kappa = 1.5e5;
+        let fric = FrictionParams {
+            mu_static: mu,
+            mu_kinetic: mu * 0.85,
+            v_stribeck: 0.015,
+            eps_v: 5.0e-4,
+        };
+
+        let mut x = Vec3(x0);
+        let mut v = Vec3::ZERO;
+        let mut positions = Vec::with_capacity(x_ref.len());
+        let mut contact_fz = Vec::with_capacity(x_ref.len());
+        let mut min_gap = f64::INFINITY;
+
+        for &xr_arr in x_ref {
+            let xr = Vec3(xr_arr);
+            let x_prev = x;
+            let x_tilde = x_prev + v * dt;
+
+            // Ensure strictly feasible start if initial pose was inside solid
+            let (d0, n0) = geom.signed_distance_and_normal(x);
+            if d0 <= 1e-6 {
+                x += n0 * (5.0e-5 - d0).max(0.0);
+            }
+
+            let mut lam_n = 0.0_f64;
+            let mut n_lag = n0;
+            for outer in 0..2 {
+                if outer == 1 {
+                    let (d1, n1) = geom.signed_distance_and_normal(x);
+                    n_lag = n1;
+                    lam_n = if d1 > 0.0 && d1 < d_hat {
+                        -ipc_barrier(d1, d_hat, kappa).1
+                    } else {
+                        0.0
+                    };
+                    if lam_n <= 0.0 {
+                        break;
+                    }
+                }
+
+                for _ in 0..8 {
+                    let mut g = Vec3::ZERO;
+                    let mut h = Mat3::ZERO;
+                    // Inertia + implicit viscous damping + Cartesian impedance spring K_p (x - x_ref)
+                    let mw = mass * inv_dt2;
+                    let dw = kd / dt;
+                    let kp = [kp_xy, kp_xy, kp_z];
+                    let mut e0 = 0.0;
+                    for a in 0..3 {
+                        let di = x.0[a] - x_tilde.0[a];
+                        let dv = x.0[a] - x_prev.0[a];
+                        let dr = x.0[a] - xr.0[a];
+                        e0 += 0.5 * mw * di * di + 0.5 * dw * dv * dv + 0.5 * kp[a] * dr * dr;
+                        g.0[a] += mw * di + dw * dv + kp[a] * dr;
+                        h.0[a][a] += mw + dw + kp[a] + 1e-6;
+                    }
+
+                    let (d, n) = geom.signed_distance_and_normal(x);
+                    if d <= 0.0 {
+                        break;
+                    }
+                    if d < d_hat {
+                        let (eb, db, d2b) = ipc_barrier(d, d_hat, kappa);
+                        e0 += eb;
+                        g += n * db;
+                        h.add_scaled(Mat3::outer(n, n), d2b.max(0.0));
+                    }
+                    if lam_n > 0.0 {
+                        let disp = x - x_prev;
+                        let u_t = disp - n_lag * disp.dot(n_lag);
+                        let (ef, gf, hf) = ipc_friction(u_t, n_lag, lam_n, dt, fric);
+                        e0 += ef;
+                        g += gf;
+                        h = h + hf;
+                    }
+
+                    if g.norm() < 1e-6 {
+                        break;
+                    }
+                    let h_flat = [
+                        h.0[0][0], h.0[0][1], h.0[0][2], h.0[1][0], h.0[1][1], h.0[1][2],
+                        h.0[2][0], h.0[2][1], h.0[2][2],
+                    ];
+                    let neg_g = [-g.0[0], -g.0[1], -g.0[2]];
+                    let dx = solve_dense_spd(&h_flat, &neg_g, 3);
+                    let mut alpha = 1.0;
+                    for _ in 0..14 {
+                        let xt = Vec3::new(
+                            x.0[0] + alpha * dx[0],
+                            x.0[1] + alpha * dx[1],
+                            x.0[2] + alpha * dx[2],
+                        );
+                        let (dt_gap, _) = geom.signed_distance_and_normal(xt);
+                        if dt_gap > 0.0 {
+                            // Evaluate energy at xt
+                            let mut et = 0.0;
+                            for a in 0..3 {
+                                let di = xt.0[a] - x_tilde.0[a];
+                                let dv = xt.0[a] - x_prev.0[a];
+                                let dr = xt.0[a] - xr.0[a];
+                                et +=
+                                    0.5 * mw * di * di + 0.5 * dw * dv * dv + 0.5 * kp[a] * dr * dr;
+                            }
+                            if dt_gap < d_hat {
+                                et += ipc_barrier(dt_gap, d_hat, kappa).0;
+                            }
+                            if lam_n > 0.0 {
+                                let disp = xt - x_prev;
+                                let u_t = disp - n_lag * disp.dot(n_lag);
+                                et += ipc_friction(u_t, n_lag, lam_n, dt, fric).0;
+                            }
+                            if et.is_finite() && et <= e0 + 1e-10 {
+                                x = xt;
+                                break;
+                            }
+                        }
+                        alpha *= 0.5;
+                    }
+                }
+            }
+
+            let (dg, ng) = geom.signed_distance_and_normal(x);
+            if dg < min_gap {
+                min_gap = dg;
+            }
+            let fz = if dg > 0.0 && dg < d_hat {
+                let (_, db, _) = ipc_barrier(dg, d_hat, kappa);
+                (-db) * ng.0[2]
+            } else {
+                0.0
+            };
+            v = (x - x_prev) * (1.0 / dt);
+            positions.push(x.0);
+            contact_fz.push(fz);
+        }
+
+        InsertionReplayResult {
+            positions,
+            contact_fz,
+            min_gap_m: min_gap,
             wall_ms: t0.elapsed().as_secs_f64() * 1e3,
         }
     }
