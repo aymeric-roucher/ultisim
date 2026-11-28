@@ -555,14 +555,26 @@ impl MeshSdf {
         }
     }
 
-    /// Contact query: exact signed distance and outward normal when |d| < exact_band, grid value beyond.
+    /// Contact query: exact signed distance and outward normal when |d| < exact_band; beyond, a same-sign
+    /// lower bound of |d| (trilinear value shrunk by its error bound sqrt(3) h), which continuous collision
+    /// (conservative advancement) needs.
     pub fn signed_distance_and_normal(&self, p: Vec3) -> (f64, Vec3) {
+        let err = 3f64.sqrt() * self.h;
         let (g, n, in_band) = self.grid_value(p);
-        if in_band && g.abs() < self.band + 3f64.sqrt() * self.h {
+        if !in_band {
+            (g, n)
+        } else if g.abs() < self.band + err {
             self.exact(p)
         } else {
-            (g, n)
+            (g - err * g.signum(), n)
         }
+    }
+}
+
+/// A mesh field as a World contact shape (body-local frame for bodies and kinematics, world for statics).
+impl crate::world::Sdf for MeshSdf {
+    fn sdf(&self, p: Vec3) -> (f64, Vec3) {
+        self.signed_distance_and_normal(p)
     }
 }
 
@@ -671,6 +683,28 @@ pub fn edge_edge_dist2_grad(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3) -> (f64, [Ve
 /// (feature samples kept first). Every surface point is within spacing + edge_spacing / 2 of a sample.
 pub fn sample_surface(mesh: &TriMesh, spacing: f64, edge_spacing: f64, feature_angle_deg: f64) -> Vec<Vec3> {
     assert!(spacing > 0.0 && edge_spacing > 0.0, "sample_surface: spacings must be positive");
+    let mut candidates = feature_edge_points(mesh, edge_spacing, feature_angle_deg);
+    for t in &mesh.tris {
+        let (a, b, c) = (mesh.verts[t[0]], mesh.verts[t[1]], mesh.verts[t[2]]);
+        let longest = (b - a).norm().max((c - b).norm()).max((a - c).norm());
+        let n = (longest / spacing).ceil().max(1.0) as usize;
+        for i in 0..=n {
+            for j in 0..=n - i {
+                candidates.push(a + (b - a) * (i as f64 / n as f64) + (c - a) * (j as f64 / n as f64));
+            }
+        }
+    }
+    thin_samples(candidates, 0.5 * edge_spacing)
+}
+
+/// Samples on the feature edges only (dihedral angle above `feature_angle_deg`), at `edge_spacing`: the
+/// sharp edges of static geometry, used against a part's field so an edge cannot poke between part samples.
+pub fn feature_edge_samples(mesh: &TriMesh, edge_spacing: f64, feature_angle_deg: f64) -> Vec<Vec3> {
+    assert!(edge_spacing > 0.0, "feature_edge_samples: spacing must be positive");
+    thin_samples(feature_edge_points(mesh, edge_spacing, feature_angle_deg), 0.5 * edge_spacing)
+}
+
+fn feature_edge_points(mesh: &TriMesh, edge_spacing: f64, feature_angle_deg: f64) -> Vec<Vec3> {
     let normal = |t: &[usize; 3]| (mesh.verts[t[1]] - mesh.verts[t[0]]).cross(mesh.verts[t[2]] - mesh.verts[t[0]]).normalized();
     let mut edge_faces: std::collections::HashMap<(usize, usize), Vec<usize>> = std::collections::HashMap::new();
     for (ti, t) in mesh.tris.iter().enumerate() {
@@ -694,18 +728,11 @@ pub fn sample_surface(mesh: &TriMesh, spacing: f64, edge_spacing: f64, feature_a
             candidates.push(a + (b - a) * (k as f64 / n as f64));
         }
     }
-    for t in &mesh.tris {
-        let (a, b, c) = (mesh.verts[t[0]], mesh.verts[t[1]], mesh.verts[t[2]]);
-        let longest = (b - a).norm().max((c - b).norm()).max((a - c).norm());
-        let n = (longest / spacing).ceil().max(1.0) as usize;
-        for i in 0..=n {
-            for j in 0..=n - i {
-                candidates.push(a + (b - a) * (i as f64 / n as f64) + (c - a) * (j as f64 / n as f64));
-            }
-        }
-    }
-    // Thin with a hash grid of cell r = edge_spacing / 2: keep a candidate only if no kept sample is within r.
-    let r = 0.5 * edge_spacing;
+    candidates
+}
+
+/// Thin with a hash grid of cell r: keep a candidate only if no kept sample is within r (earlier kept first).
+fn thin_samples(candidates: Vec<Vec3>, r: f64) -> Vec<Vec3> {
     let key = |p: Vec3| [(p.0[0] / r).floor() as i64, (p.0[1] / r).floor() as i64, (p.0[2] / r).floor() as i64];
     let mut grid: std::collections::HashMap<[i64; 3], Vec<usize>> = std::collections::HashMap::new();
     let mut kept: Vec<Vec3> = Vec::new();
@@ -966,6 +993,8 @@ mod tests {
                 if d.abs() < band {
                     assert_eq!(dh, d, "{name}: hybrid must be exact inside the band");
                 }
+                // The World's conservative advancement (continuous collision) needs a same-sign lower bound.
+                assert!(dh * d > 0.0 && dh.abs() <= d.abs() + 1e-12, "{name}: hybrid {dh} overestimates exact {d} at {p:?}");
                 if in_band {
                     max_grid_err = max_grid_err.max((dg - d).abs());
                     assert!((dg - d).abs() <= 3f64.sqrt() * h + 1e-9, "{name}: grid err {} > bound", (dg - d).abs());
