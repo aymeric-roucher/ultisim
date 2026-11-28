@@ -571,7 +571,7 @@ def plot_headline(summary: dict) -> None:
     mj_ms = summary["headline"]["mujoco_median_wall_ms"]
     n_tot = summary["total_held_out_trials"]
 
-    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(14, 7), gridspec_kw={"width_ratios": [0.8, 1.25], "wspace": 0.42})
+    fig, (ax_sc, ax_bar) = plt.subplots(1, 2, figsize=(14, 7), gridspec_kw={"width_ratios": [0.6, 1.25], "wspace": 0.42})
     style_axes(ax_sc)
     style_axes(ax_bar, grid_axis="x")
 
@@ -616,7 +616,7 @@ def plot_headline(summary: dict) -> None:
     top = add_title(
         fig,
         f"At balanced settings Ultisim is {ul_sim - mj_sim:.0f} points closer to reality than MuJoCo 4.0.1 "
-        f"and {mj_ms / ul_ms:.1f}x faster (ratio of median trial times)",
+        f"and {mj_ms / ul_ms:.1f}x faster in the headline run (ratio of median trial times)",
         f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores ({ul_sim:.1f}% vs {mj_sim:.1f}%; "
         f"{n_tot} held-out tests, Apple M4). Regimes sorted by Ultisim lead.",
     )

@@ -22,6 +22,7 @@ from chart_theme import (
     ISAAC,
     LOSS_WASH,
     MUJOCO,
+    TICK_SIZE,
     ULTISIM,
     WIN_WASH,
     add_title,
@@ -74,7 +75,7 @@ def render_chart_1_pareto(pareto: dict) -> None:
     best_mj = max(PROFILES, key=lambda p: mj[p]["macro_sim_pct"])
     top = add_title(
         fig,
-        f"Ultisim beats MuJoCo 4.0.1 at every precision profile: at balanced it is "
+        f"Ultisim beats MuJoCo 4.0.1 at every precision profile: in this sweep, at balanced, it is "
         f"{mj['balanced']['median_ms'] / ul['balanced']['median_ms']:.1f}x faster and "
         f"{ul['balanced']['macro_sim_pct'] - mj['balanced']['macro_sim_pct']:.0f} points closer to reality",
         f"Ultisim's fastest profile is still {mj[best_mj]['median_ms'] / ul['fast']['median_ms']:.0f}x faster than "
@@ -126,6 +127,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
     fig, ax = plt.subplots(figsize=(12, 7))
     style_axes(ax)
     clean_axis(ax, "x", x_values, scale="log", unit="x")
+    ax.tick_params(axis="x", labelsize=TICK_SIZE - 1.5)  # eight decade labels must not touch
     clean_axis(ax, "y", [-100.0, 100.0], unit="%", max_intervals=8)
     xlo, xhi = ax.get_xlim()
     ax.fill_between([xlo, 1.0], 0, 100, color=WIN_WASH, zorder=0.5, lw=0)
@@ -153,7 +155,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
                                       label=f"{lab} (n={sum(p['category'] == cat for p in reference)})")
                            for cat, (lab, c, mk) in CATEGORY_STYLE.items()],
                   loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE + 0.5,
-                  title="Regime", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
+                  title="Regime (markers used once data arrives)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
         bottom = footnote(fig, f"Error reduction = 1 \u2212 Ultisim error / {opponent} error; +100% means Ultisim has zero error.")
         fig.subplots_adjust(left=0.115, right=0.68, top=top - 0.04, bottom=bottom)
@@ -166,7 +168,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
         sy = [p["err_red_pct"] for p in sub]
         inside = [p["err_red_raw"] >= -100.0 for p in sub]
         ax.scatter([x for x, k in zip(sx, inside) if k], [y for y, k in zip(sy, inside) if k], c=color, marker=marker,
-                   alpha=0.6, s=34, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
+                   alpha=0.45, s=30, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
         ax.scatter([x for x, k in zip(sx, inside) if not k], [-100.0] * inside.count(False), facecolors="none",
                    edgecolors=color, marker=marker, s=30, linewidths=1.1, zorder=10, clip_on=False)
         mx, my = float(np.median(sx)), float(np.median(sy))
