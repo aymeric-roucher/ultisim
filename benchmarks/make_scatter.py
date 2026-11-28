@@ -176,18 +176,18 @@ def plot_scatter(
         clean_axis(ax, "y", [0.0] + [p[key] for p in ul + mj], max_intervals=6)
         if all(p[key] == 0.0 for p in ul):
             ax.annotate(f"all {len(ul)} Ultisim points at 0", (float(np.median([p["wall_ms"] for p in ul])), 0.0),
-                        xytext=(0, 22), textcoords="offset points", ha="center", fontsize=ANNOT_SIZE - 1,
-                        color=ULTISIM, fontweight="bold")
+                        xytext=(0, 22), textcoords="offset points", ha="center", fontsize=ANNOT_SIZE,
+                        color="#9E3B26", fontweight="bold")
         ax.set_title(title, fontsize=LABEL_SIZE + 0.5, color=INK, loc="left", pad=12)
         ax.set_xlabel("Wall time per trial (log; left is faster)")
         ax.set_ylabel(ylabel)
 
     panel(axes[0], mit_ul, mit_mj, "pos_err_mm", f"Real MIT push ({len(mit_ul)} trials)",
-          "Final position error vs real (mm)")
+          "Final position error (mm)\n(lower is better)")
     panel(axes[1], lean_ul, lean_mj, "drift_deg", f"Leaning bolt 60 s creep ({len(lean_ul)} tilts)",
-          "Friction angle drift vs real (deg)")
+          "Friction angle drift (deg)\n(lower is better)")
     panel(axes[2], pinch_ul, pinch_mj, "tilt_deg", f"2F-140 FEM pad pinch ({len(pinch_ul)} forces)",
-          "Pad tilt error vs real (deg)")
+          "Pad tilt error (deg)\n(lower is better)")
 
     top = add_title(
         fig,
@@ -214,7 +214,7 @@ def plot_scatter(
              color=ISAAC, fontweight="bold")
     bottom = footnote(fig, "Real bolt drift is 0 deg; real pad tilt is below 0.5 deg. Isaac Sim (PhysX 5) pending a Linux NVIDIA "
              "GPU run.", x=0.015)
-    fig.subplots_adjust(left=0.06, right=0.95, top=top - 0.15, bottom=bottom)
+    fig.subplots_adjust(left=0.07, right=0.95, top=top - 0.15, bottom=bottom)
     save(fig, "scatter_duration_vs_perf")
 
 

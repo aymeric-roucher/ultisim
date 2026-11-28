@@ -53,14 +53,14 @@ def render_chart_1_pareto(pareto: dict) -> None:
     ax.plot(mj_x, mj_y, "-s", color=MUJOCO, lw=3, markersize=9.5, markeredgecolor="white", markeredgewidth=1.5,
             zorder=4)
     ul_off = {"fast": (0, 13), "balanced": (0, 13), "accurate": (0, -24), "ultra": (-6, 13)}
-    mj_off = {"fast": (14, -4), "balanced": (14, -4), "accurate": (0, 13), "ultra": (0, -24)}
+    mj_off = {"fast": (14, -4), "balanced": (14, -4), "accurate": (-14, -4), "ultra": (0, -24)}
     for name, x, y in zip(PROFILES, ul_x, ul_y):
         ax.annotate(f"{name} {y:.1f}%", (x, y), xytext=ul_off[name], textcoords="offset points",
                     ha="left" if name == "ultra" else "center", fontsize=ANNOT_SIZE - 1, color=ULTISIM, fontweight="bold")
     for name, x, y in zip(PROFILES, mj_x, mj_y):
         dx, dy = mj_off[name]
         ax.annotate(f"{name} {y:.1f}%", (x, y), xytext=(dx, dy), textcoords="offset points",
-                    ha="left" if dx else "center", fontsize=ANNOT_SIZE - 1, color=MUJOCO, fontweight="bold")
+                    ha="right" if dx < 0 else ("left" if dx else "center"), fontsize=ANNOT_SIZE - 1, color=MUJOCO, fontweight="bold")
     for name, xs, ys, color in (("Ultisim", ul_x, ul_y, ULTISIM), ("MuJoCo 4.0.1", mj_x, mj_y, MUJOCO)):
         ax.annotate(name, (xs[-1], ys[-1]), xytext=(22, 0), textcoords="offset points", ha="left", va="center",
                     color=color, fontsize=ANNOT_SIZE + 2, fontweight="bold")
@@ -195,7 +195,8 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
               labelspacing=1.1, borderaxespad=0)
     bottom = footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials ({clipped_by}) fall below \u2212100% "
              f"(lowest \u2212{-lowest:,.0f}%) and are drawn at \u2212100%. "
-             f"Smallest median ratio {ratio_label(min_med)} means about {round_sig(1 / min_med):,.10g}x faster.\nError reduction = 1 \u2212 Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
+             f"Smallest median ratio {ratio_label(min_med)} means about {round_sig(1 / min_med):,.10g}x faster. Leaning "
+             "bolt median drawn at +99%.\nError reduction = 1 \u2212 Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
              "same run as the headline chart, whose ratio of median times differs from the median of per-trial ratios.")
     fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)
     save(fig, out_stem)
