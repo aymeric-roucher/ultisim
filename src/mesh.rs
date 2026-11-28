@@ -908,5 +908,63 @@ mod tests {
             }
         }
     }
+
+    /// The fixture mesh field vs the analytic ChamferedHole / HexPocket built from fixture_v3.json (M16 bore
+    /// and M24 hex pocket). Inside the straight bore and pocket, where the analytic field is an exact
+    /// distance, they must agree to 0.01 mm (the 96-gon bore has 0.005 mm sag). In the chamfer and lead-in
+    /// zones the gap is printed: the analytic fields take plane distances there and miss the rim edges.
+    #[test]
+    fn fixture_mesh_matches_analytic_hole_and_pocket() {
+        use crate::ipc::ContactGeometry;
+        let sdf = MeshSdf::new(load_asset_mesh("fixture_body.stl"), 1e-3, 3e-3).unwrap();
+        let mm = 1e-3;
+        let cases = [
+            (
+                "bore_m16",
+                ContactGeometry::ChamferedHole { center_xy: [7.2 * mm, 3.5 * mm], top_z: 115.0 * mm, depth: 55.0 * mm, hole_radius: 10.0 * mm, chamfer_depth: 8.0 * mm, chamfer_radius: 18.0 * mm },
+                [7.2 * mm, 3.5 * mm],
+                9.9 * mm,
+                (60.1 * mm, 106.9 * mm),
+                (107.0 * mm, 115.0 * mm),
+            ),
+            (
+                "hex_m24",
+                ContactGeometry::HexPocket { center_xy: [77.35 * mm, -82.5 * mm], top_z: 115.0 * mm, depth: 10.0 * mm, inradius: 20.5 * mm, yaw: std::f64::consts::FRAC_PI_6 },
+                [77.35 * mm, -82.5 * mm],
+                20.4 * mm,
+                (105.1 * mm, 110.9 * mm),
+                (111.0 * mm, 115.0 * mm),
+            ),
+        ];
+        let mut rng = Lcg(5);
+        for (name, geom, c, r_in, straight, lead) in cases {
+            let (mut max_straight, mut max_lead, mut mean_lead, mut n_lead) = (0f64, 0f64, 0f64, 0usize);
+            for i in 0..4000 {
+                let in_lead = i % 2 == 1;
+                let (z0, z1) = if in_lead { lead } else { straight };
+                let ang = std::f64::consts::TAU * rng.next();
+                let r = r_in * rng.next().sqrt();
+                let p = Vec3::new(c[0] + r * ang.cos(), c[1] + r * ang.sin(), z0 + (z1 - z0) * rng.next());
+                let (dm, _) = sdf.exact(p);
+                let (da, _) = geom.signed_distance_and_normal(p);
+                if dm <= 0.0 {
+                    continue;
+                }
+                let e = (dm - da).abs();
+                if in_lead {
+                    max_lead = max_lead.max(e);
+                    mean_lead += e;
+                    n_lead += 1;
+                } else {
+                    max_straight = max_straight.max(e);
+                }
+            }
+            println!(
+                "FIXTURE {name}: mesh vs analytic, straight section max {:.4} mm; lead-in zone max {:.3} mm, mean {:.3} mm",
+                max_straight / mm, max_lead / mm, mean_lead / n_lead as f64 / mm
+            );
+            assert!(max_straight < 0.01 * mm, "{name}: mesh and analytic differ by {} mm in the straight section", max_straight / mm);
+        }
+    }
 }
 
