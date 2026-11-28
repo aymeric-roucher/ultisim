@@ -3,9 +3,17 @@
 //! the pads. The part is held quasi-statically by Coulomb friction with stick anchors (zero creep):
 //! it slips only when the inertial plus gravity load in the pad plane exceeds 2 mu N.
 
+use std::sync::Arc;
+use std::time::Instant;
+
 use crate::arm::{gripper_base_pose, Pose};
-use crate::gripper::{DriveParams, GripperDrive, LinkageState, Robotiq2F140, PAD_HALF_LENGTH};
-use crate::math::Vec3;
+use crate::fem::{FemMesh, Material};
+use crate::gripper::{DriveParams, GripperDrive, LinkageState, Robotiq2F140, PAD_HALF_LENGTH, PAD_HALF_THICKNESS};
+use crate::ipc::{ContactGeometry, FrictionParams};
+use crate::math::{Mat3, Vec3};
+use crate::mesh::TriMesh;
+use crate::scene::{mesh_part, PLA_FRICTION};
+use crate::world::{Pose as WPose, PointSrc, ShapeSrc, SolverOptions, World};
 
 /// One recorded frame. `part_width` > 0 means a part of that width is between the pads (the harness
 /// estimates where); `supported` means something other than the pads carries it (table, fixture).
@@ -200,6 +208,192 @@ pub fn replay_episode(
         if want_fingertip {
             out.fingertip.push(poses[k].apply(table.state(drive.gap).pad_midpoint()));
         }
+    }
+    out
+}
+
+// ----- Coupled World replay -----
+
+/// One grasp window of a part: frames [start, end) and the part's mesh-frame pose on the table (UR base).
+#[derive(Clone, Copy, Debug)]
+pub struct PartWindow {
+    pub start: usize,
+    pub end: usize,
+    pub pos: Vec3,
+    pub rot: Mat3,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct WorldReplayParams {
+    /// Pad elastomer Young's modulus (Pa).
+    pub pad_e: f64,
+    /// Pad-on-part friction coefficient.
+    pub mu: f64,
+    /// Table top height in the UR base frame.
+    pub table_z: f64,
+    pub part_density: f64,
+    /// Part surface sample spacing (feature edges at half of it).
+    pub part_spacing: f64,
+    pub opts: SolverOptions,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct WorldReplayOut {
+    pub opening: Vec<f64>,
+    /// Both pads press the part at the end of the frame.
+    pub held: Vec<bool>,
+    /// Frames simulated in the coupled World, World steps, and the World's share of the wall time.
+    pub world_frames: usize,
+    pub world_steps: usize,
+    pub world_s: f64,
+}
+
+/// Pad elastomer block in its pad frame (z = pad normal): the 27 x 65 x 7.5 mm rc_engine pad box, back face
+/// (the side away from the other pad, `inner` = +1 or -1 is the inner face's z sign) pinned to the finger.
+fn pad_block(e: f64, inner: f64) -> FemMesh {
+    let half = [0.0135, PAD_HALF_LENGTH, PAD_HALF_THICKNESS];
+    let mat = Material { youngs_modulus: e, poisson_ratio: 0.45, density: 1150.0 };
+    let mut m = FemMesh::box_tet_mesh(Vec3([-half[0], -half[1], -half[2]]), Vec3([2.0 * half[0], 2.0 * half[1], 2.0 * half[2]]), [4, 8, 2], mat);
+    for (i, r) in m.rest_pos.iter().enumerate() {
+        m.pinned[i] = (r.0[2] + inner * half[2]).abs() < 1e-9;
+    }
+    m
+}
+
+fn world_pose(p: &Pose) -> WPose {
+    WPose::new(p.rot, p.pos)
+}
+
+/// The same episode as `replay_episode`, but each grasp window runs in the coupled World: the 2F-140 pads
+/// are kinematic fingers posed by the measured arm (UR12e forward kinematics, joints linear between
+/// frames) and the drive's linkage state, each carrying an elastomer finite-element pad pinned at its back;
+/// the part is a rigid body with its real mesh field on the table plane. The drive stalls when both pads
+/// press the part with the force limit (barrier contact forces from the World), so the stop width, the
+/// hold and slip come from the contact physics instead of the width, squeeze and 2 mu N rule. Outside the
+/// windows the drive runs free, as in `replay_episode`.
+#[allow(clippy::too_many_arguments)]
+pub fn replay_episode_world(
+    frames: &[Frame],
+    fps: f64,
+    p: DriveParams,
+    part_mesh: &TriMesh,
+    windows: &[PartWindow],
+    wp: WorldReplayParams,
+    opening0: f64,
+    substeps: usize,
+    table: &GapTable,
+) -> WorldReplayOut {
+    let n = frames.len();
+    assert!(n >= 3, "episode too short");
+    let dt_frame = 1.0 / fps;
+    let dt = dt_frame / substeps as f64;
+    let friction = FrictionParams { mu_static: wp.mu, mu_kinetic: wp.mu, v_stribeck: 0.01, eps_v: 1.0e-5 };
+    let part = mesh_part(part_mesh, wp.part_density, wp.part_spacing, 0.5 * wp.part_spacing, 1e-3, friction);
+    let base_at = |t: f64| -> Pose {
+        let x = (t / dt_frame).clamp(0.0, (n - 1) as f64);
+        let k = (x.floor() as usize).min(n - 2);
+        let s = x - k as f64;
+        let mut q = [0.0; 6];
+        for j in 0..6 {
+            q[j] = frames[k].q[j] + s * (frames[k + 1].q[j] - frames[k].q[j]);
+        }
+        gripper_base_pose(&q)
+    };
+    let pad_poses = |t: f64, gap: f64| -> [WPose; 2] {
+        let base = base_at(t);
+        let st = table.state(gap);
+        [world_pose(&base.mul(&st.pads[0])), world_pose(&base.mul(&st.pads[1]))]
+    };
+    let mut drive = GripperDrive::new(p, opening0 * p.stroke_m);
+    let mut out = WorldReplayOut::default();
+    let mut done = vec![false; windows.len()];
+    // Active World: (world, window index).
+    let mut active: Option<(World, usize)> = None;
+    let pad_forces = |w: &World| -> [f64; 2] {
+        let mut f = [0.0; 2];
+        for c in w.contacts() {
+            if let (PointSrc::Fem { f: pad, .. }, ShapeSrc::Body(0)) = (c.point, c.shape) {
+                f[pad] += c.force;
+            }
+        }
+        f
+    };
+    for k in 0..n {
+        let width = frames[k].part_width;
+        if active.is_none() {
+            if let Some(wi) = (0..windows.len()).find(|&i| !done[i] && windows[i].start <= k && k < windows[i].end) {
+                if width > 0.0 && drive.gap < width + 0.015 {
+                    let t = k as f64 * dt_frame;
+                    let mut w = World::new(Vec3([0.0, 0.0, -9.81]), wp.opts);
+                    w.add_static(Arc::new(ContactGeometry::Plane { point: Vec3([0.0, 0.0, wp.table_z]), normal: Vec3([0.0, 0.0, 1.0]) }), PLA_FRICTION);
+                    let win = windows[wi];
+                    // The estimated pose puts the part exactly on the table; start 0.5 mm above it to settle.
+                    let lift = Vec3([0.0, 0.0, 5e-4]);
+                    w.add_body(part.body.clone(), WPose::new(win.rot, win.pos + win.rot.mul_vec(part.com) + lift), Vec3::ZERO, Vec3::ZERO);
+                    let pads = pad_poses(t, drive.gap);
+                    for (i, pose) in pads.iter().enumerate() {
+                        let other = pads[1 - i].t - pose.t;
+                        let inner = other.dot(pose.r.col(2)).signum();
+                        let kid = w.add_kinematic(Vec::new(), None, friction, 0.0, *pose);
+                        let mut m = pad_block(wp.pad_e, inner);
+                        let attach = m.rest_pos.iter().zip(&m.pinned).map(|(r, &pin)| if pin { Some((kid, *r)) } else { None }).collect();
+                        for i in 0..m.pos.len() {
+                            m.pos[i] = pose.apply(m.rest_pos[i]);
+                        }
+                        w.add_fem(m, attach);
+                    }
+                    w.time = t;
+                    if w.min_gap() <= 0.0 {
+                        let worst = w.contacts().into_iter().min_by(|a, b| a.gap.total_cmp(&b.gap)).expect("contacts");
+                        panic!("World replay window {wi} at frame {k} starts overlapping: {worst:?}");
+                    }
+                    active = Some((w, wi));
+                }
+            }
+        }
+        for s in 0..substeps {
+            let t = (k as f64 + s as f64 / substeps as f64) * dt_frame;
+            let td = t - p.delay_s;
+            let ki = if td <= 0.0 { 0 } else { ((td / dt_frame).floor() as usize).min(n - 1) };
+            let target = frames[ki].cmd * p.stroke_m;
+            match active.as_mut() {
+                None => {
+                    drive.step(target, None, dt);
+                }
+                Some((w, _)) => {
+                    let f = pad_forces(w);
+                    if target < drive.gap && f[0].min(f[1]) >= p.force_n {
+                        drive.vel = 0.0; // stalled at the force limit
+                    } else {
+                        drive.step(target, None, dt);
+                    }
+                    let pads = pad_poses(t + dt, drive.gap);
+                    for (i, pose) in pads.iter().enumerate() {
+                        w.set_kinematic_target(i, *pose, w.time + dt);
+                    }
+                    let (t0, steps0) = (Instant::now(), w.stats.steps);
+                    let t_end = w.time + dt;
+                    w.advance_to(t_end);
+                    out.world_s += t0.elapsed().as_secs_f64();
+                    out.world_steps += w.stats.steps - steps0;
+                }
+            }
+        }
+        let mut held = false;
+        let mut finished = false;
+        if let Some((w, wi)) = active.as_ref() {
+            out.world_frames += 1;
+            let f = pad_forces(w);
+            held = f[0] > 0.5 && f[1] > 0.5;
+            let released = !held && drive.gap > width + 0.005;
+            finished = k + 1 >= windows[*wi].end || (released && k > windows[*wi].start + 1 && frames[k].cmd * p.stroke_m > drive.gap);
+        }
+        if finished {
+            let (_, wi) = active.take().expect("active window");
+            done[wi] = true;
+        }
+        out.opening.push(drive.gap / p.stroke_m);
+        out.held.push(held);
     }
     out
 }

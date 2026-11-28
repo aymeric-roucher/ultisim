@@ -3,10 +3,10 @@ use std::time::Instant;
 
 use ultisim::batch::{AbdBatch, AbdScene, BatchConfig, Layout, SceneKind};
 use ultisim::gripper::DriveParams;
-use ultisim::replay::{replay_episode, Frame, GapTable, PartPhysics};
+use ultisim::replay::{replay_episode, replay_episode_world, Frame, GapTable, PartPhysics, PartWindow, WorldReplayParams};
 use ultisim::scene;
 use ultisim::world::SolverOptions;
-use ultisim::{SimWorld, Vec3};
+use ultisim::{Mat3, SimWorld, Vec3};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -247,6 +247,48 @@ fn main() {
                 cols.push(st.residual);
                 let txt: Vec<String> = cols.iter().map(|c| format!("{c:.9e}")).collect();
                 println!("{}", txt.join(" "));
+            }
+        }
+        "real_replay_world" => {
+            // Coupled World replay of the Reality Check cell (benchmarks/real_reality_check.py --world).
+            // Args: [key=value solver options]. One episode per line:
+            // part_mesh delay v_close v_open accel stroke force_n pad_e mu table_z density spacing substeps opening0 W N
+            // then W windows of: start end x y z yaw, then N frames of: q0..q5 cmd part_width.
+            // Stdout per episode: wall_ms world_s world_frames world_steps, N openings, N held flags.
+            let opts = SolverOptions::from_kv(&args[2..]);
+            let table = GapTable::new();
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.expect("stdin read failed");
+                let mut tok = line.split_whitespace();
+                let mesh_name = tok.next().expect("real_replay_world: part mesh name").to_string();
+                let v: Vec<f64> = tok.map(|s| s.parse::<f64>().unwrap_or_else(|e| panic!("bad number {s:?}: {e}"))).collect();
+                assert!(v.len() >= 15, "real_replay_world: header too short");
+                let p = DriveParams { delay_s: v[0], v_close: v[1], v_open: v[2], accel: v[3], stroke_m: v[4], squeeze_m: 0.0, force_n: v[5] };
+                let wp = WorldReplayParams { pad_e: v[6], mu: v[7], table_z: v[8], part_density: v[9], part_spacing: v[10], opts };
+                let (substeps, opening0, nw, n) = (v[11] as usize, v[12], v[13] as usize, v[14] as usize);
+                assert_eq!(v.len(), 15 + 6 * nw + 8 * n, "real_replay_world: expected {nw} windows and {n} frames");
+                let windows: Vec<PartWindow> = (0..nw)
+                    .map(|i| {
+                        let r = &v[15 + 6 * i..21 + 6 * i];
+                        PartWindow { start: r[0] as usize, end: r[1] as usize, pos: Vec3([r[2], r[3], r[4]]), rot: Mat3::rot_z(r[5]) }
+                    })
+                    .collect();
+                let o = 15 + 6 * nw;
+                let frames: Vec<Frame> = (0..n)
+                    .map(|k| {
+                        let r = &v[o + 8 * k..o + 8 * k + 8];
+                        Frame { q: [r[0], r[1], r[2], r[3], r[4], r[5]], cmd: r[6], part_width: r[7], part_pos: Vec3::ZERO, supported: false }
+                    })
+                    .collect();
+                let mesh = scene::rc_asset_mesh(&mesh_name);
+                let t0 = Instant::now();
+                let out = replay_episode_world(&frames, 20.0, p, &mesh, &windows, wp, opening0, substeps, &table);
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                let mut cols = vec![format!("{wall_ms:.4}"), format!("{:.4}", out.world_s), out.world_frames.to_string(), out.world_steps.to_string()];
+                cols.extend(out.opening.iter().map(|o| format!("{o:.7}")));
+                cols.extend(out.held.iter().map(|&h| if h { "1".to_string() } else { "0".to_string() }));
+                println!("{}", cols.join(" "));
             }
         }
         "real_replay" => {
