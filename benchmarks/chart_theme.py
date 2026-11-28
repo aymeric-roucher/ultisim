@@ -65,7 +65,6 @@ def style_axes(ax: plt.Axes, grid_axis: Literal["both", "x", "y"] = "both") -> N
     for side in ("left", "bottom"):
         ax.spines[side].set_color(INK)
         ax.spines[side].set_linewidth(SPINE_WIDTH)
-        ax.spines[side].set_position(("outward", 8))  # markers on the axis limits stay clear of the spine
     ax.tick_params(which="major", colors=INK, labelcolor=INK, labelsize=TICK_SIZE, length=7, width=SPINE_WIDTH)
     ax.tick_params(which="minor", colors=INK, length=4, width=1.0)
     ax.grid(True, axis=grid_axis, which="major", color=GRID, linewidth=1.0, zorder=0)
