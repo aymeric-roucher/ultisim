@@ -584,11 +584,11 @@ def plot_headline(summary: dict) -> None:
                    textcoords="offset points", va="center", ha="right", fontsize=ANNOT_SIZE, fontweight="bold",
                    color=MUJOCO)
     clean_axis(ax_sc, "x", [ul_ms, mj_ms], scale="log", unit=" ms")
-    clean_axis(ax_sc, "y", [ul_sim, mj_sim], unit="%")
+    clean_axis(ax_sc, "y", [0.0, ul_sim, mj_sim], unit="%")
     ax_sc.text(0.03, 0.03, "\u2196 Better: up and left", transform=ax_sc.transAxes, ha="left", va="bottom",
                fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
     ax_sc.set_xlabel("Median wall time per trial (log scale)")
-    ax_sc.set_ylabel("Macro motion similarity to real robot")
+    ax_sc.set_ylabel("Motion similarity to real robot\n(mean of 5 regime scores)")
     ax_sc.set_title(f"All {n_tot} tests, balanced profile", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
 
     # Right: per-regime bars, largest Ultisim lead first
@@ -621,9 +621,10 @@ def plot_headline(summary: dict) -> None:
         f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores ({ul_sim:.1f}% vs {mj_sim:.1f}%; "
         f"{n_tot} held-out tests, Apple M4).",
     )
-    footnote(fig, "Left panel y axis starts at 55%. Timing run: headline. Absolute times differ from the profile sweep."
+    footnote(fig, "Timings come from the headline run, separate from the profile sweep in the Pareto chart: compare ratios, "
+             "not absolute times."
              "\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
-    fig.subplots_adjust(left=0.07, right=0.93, top=top - 0.08, bottom=0.18)
+    fig.subplots_adjust(left=0.1, right=0.93, top=top - 0.08, bottom=0.21)
     save(fig, "ultibench_headline_scatter")
 
 

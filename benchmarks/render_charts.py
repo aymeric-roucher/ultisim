@@ -68,7 +68,7 @@ def render_chart_1_pareto(pareto: dict) -> None:
     ax.text(0.02, 0.03, "\u2196 Better: up and left", transform=ax.transAxes, ha="left", va="bottom",
             fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
     ax.set_xlabel("Median wall time per trial (log scale; left is faster)")
-    ax.set_ylabel("Macro similarity to real robot\n(mean of 5 regime scores)")
+    ax.set_ylabel("Motion similarity to real robot\n(mean of 5 regime scores)")
 
     best_ul = max(PROFILES, key=lambda p: ul[p]["macro_sim_pct"])
     best_mj = max(PROFILES, key=lambda p: mj[p]["macro_sim_pct"])
@@ -77,12 +77,14 @@ def render_chart_1_pareto(pareto: dict) -> None:
         f"Ultisim's fastest profile is {mj[best_mj]['median_ms'] / ul['fast']['median_ms']:.0f}x faster than "
         f"MuJoCo's most accurate one and {ul['fast']['macro_sim_pct'] - mj[best_mj]['macro_sim_pct']:.0f} points "
         "closer to reality",
-        f"Best similarity: Ultisim {ul[best_ul]['macro_sim_pct']:.1f}%, MuJoCo {mj[best_mj]['macro_sim_pct']:.1f}%. "
+        f"Same profile (balanced): Ultisim {mj['balanced']['median_ms'] / ul['balanced']['median_ms']:.1f}x faster and "
+        f"{ul['balanced']['macro_sim_pct'] - mj['balanced']['macro_sim_pct']:.0f} points closer. Best similarity: "
+        f"Ultisim {ul[best_ul]['macro_sim_pct']:.1f}%, MuJoCo {mj[best_mj]['macro_sim_pct']:.1f}%. "
         "379 held-out tests in 5 regimes, Apple M4.",
     )
-    footnote(fig, "Timing run: profile sweep. Absolute times differ from the headline run\n"
-             "Isaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
-    fig.subplots_adjust(left=0.11, right=0.82, top=top - 0.04, bottom=0.18)
+    footnote(fig, "Timings come from the profile sweep, a separate run from the headline chart: compare ratios, not "
+             "absolute times.\nIsaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
+    fig.subplots_adjust(left=0.11, right=0.82, top=top - 0.04, bottom=0.21)
     save(fig, "ultibench_pareto")
 
 
@@ -134,8 +136,8 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
             fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
     ax.text(0.985, 0.025, "Worse:\nslower,\nmore error", transform=ax.transAxes, ha="right", va="bottom",
             fontsize=ANNOT_SIZE, color="#A13A2A", fontweight="bold", linespacing=1.15)
-    ax.set_xlabel(f"Duration ratio: Ultisim time / {opponent} time (log scale; left of the dashed 1x line = Ultisim faster)")
-    ax.set_ylabel(f"Error reduction vs {opponent}\n(1 - Ultisim error / {opponent} error)")
+    ax.set_xlabel(f"Duration ratio: Ultisim time / {opponent} time (log scale; left of 1x = Ultisim faster)")
+    ax.set_ylabel(f"Error reduction vs {opponent}")
 
     if not paired:
         ax.text(0.36, 0.25, "No paired data yet.\nRun benchmarks/compare_vs_isaac.py\non a Linux NVIDIA GPU host.",
@@ -146,10 +148,10 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
         ax.legend(handles=[plt.Line2D([0], [0], marker=mk, ls="", markerfacecolor=c, markeredgecolor=INK,
                                       markersize=12, label=lab) for lab, c, mk in CATEGORY_STYLE.values()],
                   loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE - 1,
-                  title="Regime", title_fontsize=ANNOT_SIZE - 1, alignment="left", labelspacing=1.1,
+                  title="Regime", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
-        footnote(fig, "+100% means Ultisim has zero error.")
-        fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=0.15)
+        footnote(fig, f"Error reduction = 1 - Ultisim error / {opponent} error; +100% means Ultisim has zero error.")
+        fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=0.2)
         save(fig, out_stem)
         return
 
@@ -178,12 +180,12 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
         f"{st['pareto_win_both_pct']:.0f}%.",
     )
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE - 1,
-              title="Regime (large marker = median)", title_fontsize=ANNOT_SIZE - 1, alignment="left",
+              title="Regime (large marker = median)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left",
               labelspacing=1.1, borderaxespad=0)
     footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials fall below -100% (lowest {lowest:,.0f}%) and are "
-             "drawn at -100%. +100% means Ultisim has zero error.\nTiming run: headline (same as the headline chart); "
-             "the profile sweep measured absolute times separately.")
-    fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=0.17)
+             "drawn at -100%.\nError reduction = 1 - Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
+             "same run as the headline chart.")
+    fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=0.2)
     save(fig, out_stem)
 
 
