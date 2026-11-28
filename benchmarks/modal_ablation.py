@@ -6,8 +6,9 @@
     modal run benchmarks/modal_ablation.py::units      # every variant unit, fanned out, frozen fits
     modal run benchmarks/modal_ablation.py::speed      # ONE container, every variant in sequence
 
-Accuracy units use a slim image (Rust, MuJoCo 4.0.1); the speed unit uses main's cached UltiBench v0.3 image
-definition unchanged. Binaries are built into the image. Simulators run on the CPU; the GPU is unused here.
+Accuracy and speed units run in CPU-only containers (no GPU: the workspace GPU cap is shared) on a slim image (Rust,
+MuJoCo 4.0.1), all with cpu=32; the speed unit is one container running every variant in sequence. Only the renderer
+unit takes one A10G. Binaries are built into the image.
 """
 from __future__ import annotations
 
@@ -21,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # The contestant pack sits beside the checkout (resolved on the local side only; containers get it mounted).
 ENGINE = (next(p for p in ROOT.parents if (p / "reality-check-contestant-pack").is_dir())
           / "reality-check-contestant-pack" / "reality-check-practice" / "engine") if modal.is_local() else Path("/unused")
-CPU = 16.0  # the same explicit reservation for every unit
-MACHINE = f"Modal A10G container, {CPU:g} vCPU reserved"
+CPU = 32.0  # the same explicit reservation for every unit (CPU-only containers; the workspace GPU cap is shared)
+MACHINE = f"Modal CPU-only container (no GPU), cpu={CPU:g} reserved (Modal CPU units), {int(CPU)} simulator processes"
 OUT = ROOT / "tmp" / "ablation"
 
 def with_code(base: modal.Image) -> modal.Image:
@@ -52,23 +53,6 @@ ENV = {"PATH": "/root/.cargo/bin:/usr/local/bin:/usr/bin:/bin"}
 slim = with_code(modal.Image.from_registry("ubuntu:24.04", add_python="3.12")
                  .apt_install("curl", "build-essential", "pkg-config", "libgl1", "libegl1")
                  .run_commands(RUST).pip_install("numpy", "mujoco==4.0.1", "pyarrow", "pillow").env(ENV))
-# Speed comparison: main's cached UltiBench v0.3 image definition (benchmarks/modal_ultibench.py on main), unchanged.
-full = with_code(
-    modal.Image.from_registry("ubuntu:24.04", add_python="3.12")
-    .apt_install("curl", "build-essential", "pkg-config", "libglu1-mesa", "libgl1", "libegl1", "libx11-6", "libxext6",
-                 "libxt6", "libsm6", "libice6", "libvulkan1")
-    .run_commands(
-        RUST,
-        "pip install --upgrade pip",
-        "pip install numpy mujoco==4.0.1",
-        "pip install 'isaacsim==6.2.0.0' 'isaacsim-core==6.2.0.0' 'isaacsim-app==6.2.0.0' "
-        "'isaacsim-extscache-physics==6.2.0.0' 'isaacsim-extscache-kit==6.2.0.0' "
-        "'isaacsim-extscache-kit-sdk==6.2.0.0' --extra-index-url https://pypi.nvidia.com",
-    )
-    .run_commands("pip install 'isaacsim[all]==6.2.0.0' --extra-index-url https://pypi.nvidia.com")
-    .run_commands("pip uninstall -y mujoco mujoco-core mujoco-studio || true", "pip install --no-cache-dir mujoco==4.0.1")
-    .env({**ENV, "OMNI_KIT_ACCEPT_EULA": "YES", "ACCEPT_EULA": "Y", "PRIVACY_CONSENT": "Y"})
-    .pip_install("pyarrow", "pillow"))
 T2 = ROOT / "tmp" / "throughput2"  # git worktree add --detach tmp/throughput2 track/throughput2 (renderer with shadows)
 ICD = '{"file_format_version": "1.0.0", "ICD": {"library_path": "libGLX_nvidia.so.0", "api_version": "1.3"}}'
 EGL = '{"file_format_version": "1.0.0", "ICD": {"library_path": "libEGL_nvidia.so.0"}}'
@@ -105,17 +89,17 @@ def run_unit(name: str, fits: dict, quick: bool) -> dict:
     return json.loads(Path("/tmp/out.json").read_text())
 
 
-@app.function(image=slim, gpu="A10G", cpu=CPU, memory=16384, timeout=4 * 3600)
+@app.function(image=slim, cpu=CPU, memory=32768, timeout=6 * 3600)
 def unit(name: str, fits: dict, quick: bool = False) -> dict:
     return run_unit(name, fits, quick)
 
 
-@app.function(image=full, gpu="A10G", cpu=CPU, memory=16384, timeout=4 * 3600)
+@app.function(image=slim, cpu=CPU, memory=32768, timeout=6 * 3600)
 def speed_unit(fits: dict, quick: bool = False) -> dict:
     return run_unit("speed", fits, quick)
 
 
-@app.function(image=slim, gpu="A10G", cpu=CPU, memory=16384, timeout=3600)
+@app.function(image=slim, cpu=CPU, memory=32768, timeout=3600)
 def shell_cmd(cmd: str) -> str:
     """Debug helper: run one shell command in the slim image (e.g. a single failing replay)."""
     p = subprocess.run(["bash", "-c", cmd], cwd="/work/ultisim", capture_output=True, text=True, env=ENV)
@@ -175,12 +159,12 @@ def speed(quick: bool = False) -> None:
     save(speed_unit.remote(f, quick))
 
 
-@app.function(image=render_img, gpu="A10G", cpu=CPU, memory=16384, timeout=3600)
+@app.function(image=render_img, gpu="A10G", cpu=16.0, memory=16384, timeout=3600)
 def render_unit() -> dict:
     p = subprocess.run(["python", "/work/ablation_render.py", "/work/t2", "/tmp/render.json"], capture_output=True, text=True)
     if p.returncode != 0:
         raise RuntimeError(f"render failed:\n{p.stdout[-3000:]}\n{p.stderr[-6000:]}")
-    return {"unit": "render", "quick": False, "hardware": {"machine": MACHINE}, "result": json.loads(Path("/tmp/render.json").read_text())}
+    return {"unit": "render", "quick": False, "hardware": {"machine": "Modal A10G container (the one GPU this track uses), cpu=16 reserved"}, "result": json.loads(Path("/tmp/render.json").read_text())}
 
 
 @app.local_entrypoint()
