@@ -303,6 +303,7 @@ fn main() {
         "throughput_batch" => throughput_batch(),
         "ultibench_leaning_batch" => ultibench_leaning_batch(),
         "pool_ablation" => pool_ablation(),
+        "world_batch" => world_batch(),
         other => panic!("unknown mode: {other}"),
     }
 }
@@ -615,5 +616,71 @@ fn pool_ablation() {
     println!(
         "{{\"scene\": \"leaning bolt, 200 steps of 50 ms\", \"threads\": {threads}, \"timing\": \"minimum of {reps} interleaved runs (wall time and process CPU time of step calls), bitwise equal results\", \"rows\": [{}], \"bare_dispatch_{threads}_empty_jobs\": {{{}}}}}",
         rows.join(", "), bare.join(", ")
+    );
+}
+
+/// World environments through `WorldBatch` (persistent pool, one env per job), 1 s of simulated time in
+/// 50 ms control steps, against advancing the same Worlds one after the other on one thread. Minimum
+/// wall time of 3 runs; work counts (World steps, Newton iterations) are summed over environments.
+fn world_batch() {
+    use ultisim::batch::WorldBatch;
+    use ultisim::scene::{hole_insertion_world, leaning_bolt_world};
+    use ultisim::world::World;
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let opts = SolverOptions::fast();
+    let frac = |e: usize| ((e * 7919) % 1000) as f64 / 999.0 * 2.0 - 1.0;
+    let scenes: [(&str, Box<dyn Fn(usize) -> World>); 2] = [
+        ("leaning_bolt", Box::new(move |e| leaning_bolt_world(8.0 + 3.0 * frac(e), opts))),
+        ("bolt_in_hole", Box::new(move |_| hole_insertion_world(false, [0.0, 0.0], opts))),
+    ];
+    let steps = 20;
+    let mut out = Vec::new();
+    for (name, make) in &scenes {
+        let mut rows = Vec::new();
+        for &n in &[1usize, 4, 16, 64, 256, 1024] {
+            let states: Vec<_> = (0..n).map(|e| make(e).snapshot()).collect();
+            let mut best = f64::INFINITY;
+            let mut last = None;
+            for _ in 0..3 {
+                let mut batch = WorldBatch::new(make(0), states.clone(), threads, 1, true);
+                let t0 = Instant::now();
+                for k in 1..=steps {
+                    batch.advance_to(k as f64 * 0.05);
+                }
+                best = best.min(t0.elapsed().as_secs_f64());
+                last = Some(batch);
+            }
+            let batch = last.unwrap();
+            let serial = if n <= 64 {
+                let mut s_best = f64::INFINITY;
+                let mut equal = true;
+                for _ in 0..3 {
+                    let t0 = Instant::now();
+                    let fin: Vec<_> = (0..n).map(|e| {
+                        let mut w = make(e);
+                        for k in 1..=steps {
+                            w.advance_to(k as f64 * 0.05);
+                        }
+                        w.snapshot()
+                    }).collect();
+                    s_best = s_best.min(t0.elapsed().as_secs_f64());
+                    equal &= fin == batch.states;
+                }
+                format!("\"serial_one_thread_env_steps_per_s\": {:.1}, \"batch_speedup_vs_serial\": {:.2}, \"bitwise_equal_to_serial\": {equal}", (n * steps) as f64 / s_best, s_best / best)
+            } else {
+                "\"serial_one_thread_env_steps_per_s\": null".into()
+            };
+            let world_steps: usize = batch.states.iter().map(|s| s.stats.steps).sum();
+            let newton: usize = batch.states.iter().map(|s| s.stats.newton_iters).sum();
+            rows.push(format!(
+                "{{\"n_envs\": {n}, \"wall_s\": {best:.4}, \"env_control_steps_per_s\": {:.1}, \"world_steps\": {world_steps}, \"newton_iters\": {newton}, \"world_steps_per_s\": {:.1}, \"bytes_per_env\": {}, \"total_state_bytes\": {}, {serial}}}",
+                (n * steps) as f64 / best, world_steps as f64 / best, batch.bytes_per_env(), batch.bytes_per_env() * n
+            ));
+        }
+        out.push(format!("\"{name}\": [{}]", rows.join(", ")));
+    }
+    println!(
+        "{{\"what\": \"WorldBatch, SolverOptions::fast, 1 s simulated in 50 ms control steps (adaptive inner steps), {threads} threads on the persistent pool\", \"timing\": \"minimum of 3 runs\", {}}}",
+        out.join(", ")
     );
 }
