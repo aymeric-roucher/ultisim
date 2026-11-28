@@ -499,3 +499,62 @@ fn test_world_adjoint_matches_finite_differences_through_contact() {
         }
     }
 }
+
+#[test]
+fn test_world_real_mesh_stack_contacts_both_ways() {
+    use ultisim::scene::world_mesh_stack;
+    let r = world_mesh_stack(SolverOptions::fast());
+    println!(
+        "WORLD MESH STACK: nut on washer {} contacts, washer on nut {}, gap diff {:.2e} m, normal diff {:.2e}, nut rest {:.4} mm, washer rest {:.4} mm, speed {:.2e} m/s, min gap {:.3e} m, wall {:.1} s",
+        r.nut_on_washer, r.washer_on_nut, r.max_gap_diff, r.max_normal_diff, r.nut_rest_m * 1e3, r.washer_rest_m * 1e3, r.max_speed, r.min_gap_m, r.wall_s
+    );
+    assert!(r.min_gap_m > 0.0, "no interpenetration");
+    assert!(r.nut_on_washer > 0 && r.washer_on_nut > 0, "body-vs-body contact must act in both directions");
+    assert!(r.max_gap_diff < 1e-12 && r.max_normal_diff < 1e-9, "World contact must equal body_mesh_contacts");
+    assert!(r.nut_rest_m.abs() < 1e-4 && r.washer_rest_m.abs() < 1e-4, "parts must rest flat on each other");
+    assert!(r.max_speed < 1e-3, "stack must come to rest");
+}
+
+#[test]
+fn test_world_real_part_seats_in_real_fixture_mesh() {
+    use ultisim::scene::{world_fixture_seat, FixtureSeat};
+    // Lateral bound: the bolt's chamfer centres it from 1.5 mm off; the nut, dropped straight 1 mm off-centre
+    // into a pocket with 2.5 mm clearance per flat, has nothing to centre it and must stay clear of the walls.
+    for &(seat, clearance_mm, flat, lateral_max_mm) in &[(FixtureSeat::BoltM16Bore, [0.05, 1.0], false, 1.0), (FixtureSeat::NutM24Pocket, [0.0, 0.05], true, 1.01)] {
+        for analytic in [true, false] {
+            let r = world_fixture_seat(seat, analytic, SolverOptions::fast());
+            println!(
+                "WORLD SEAT {seat:?} {}: depth {:.3} mm, floor clearance {:.3} mm, lateral {:.3} mm, tilt {:.3} deg, rest gap {:.2e} m, min gap {:.2e} m, support {:.3}, speed {:.1e}, wall {:.1} s",
+                if analytic { "analytic" } else { "mesh" },
+                r.seat_depth_mm, r.floor_clearance_mm, r.lateral_mm, r.tilt_deg, r.rest_gap_max_m, r.min_gap_m, r.support_ratio, r.speed, r.wall_s
+            );
+            if analytic {
+                continue;
+            }
+            assert!(r.min_gap_m > 0.0, "no interpenetration");
+            if flat {
+                assert!((r.support_ratio - 1.0).abs() < 0.02, "floor must carry the part, ratio {}", r.support_ratio);
+            }
+            assert!(r.speed < 1e-3, "part must come to rest, speed {}", r.speed);
+            assert!(r.rest_gap_max_m < 2e-5, "resting gap {} m", r.rest_gap_max_m);
+            assert!(r.floor_clearance_mm >= clearance_mm[0] && r.floor_clearance_mm <= clearance_mm[1], "floor clearance {} mm", r.floor_clearance_mm);
+            assert!(r.lateral_mm < lateral_max_mm, "lateral error {} mm", r.lateral_mm);
+        }
+    }
+}
+
+#[test]
+fn test_world_two_sided_contact_fixture_edges_hold_sparse_bar() {
+    use ultisim::scene::world_bar_on_tray_walls;
+    for two_sided in [false, true] {
+        let r = world_bar_on_tray_walls(two_sided, SolverOptions::fast());
+        println!(
+            "WORLD EDGES two_sided={two_sided}: bar bottom {:.3} mm, {} edge samples, min gap {:.2e} m, wall {:.1} s",
+            r.bar_bottom_mm, r.n_edge_samples, r.min_gap_m, r.wall_s
+        );
+        if two_sided {
+            assert!(r.min_gap_m > 0.0);
+            assert!((r.bar_bottom_mm - 22.0).abs() < 0.05, "bar must rest on the wall tops, bottom at {} mm", r.bar_bottom_mm);
+        }
+    }
+}
