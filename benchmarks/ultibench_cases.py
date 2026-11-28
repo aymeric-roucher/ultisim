@@ -59,7 +59,7 @@ def ultisim_bin(mode: str, payload: str, options: dict) -> str:
 # ----------------------------------------------------------------------------------------------------------
 # Friction search shared by every simulator: coarse log grid, then two local refinements.
 # ----------------------------------------------------------------------------------------------------------
-MU_GRID = [0.02, 0.03, 0.05, 0.08, 0.12, 0.18, 0.27, 0.40, 0.60, 0.90, 1.35, 2.0, 3.0]
+MU_GRID = [0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12, 0.18, 0.27, 0.40, 0.60, 0.90, 1.35, 2.0, 3.0]
 
 
 def fit_friction(score: Callable[..., float], grid: list[float] = MU_GRID, ndim: int = 2) -> dict:
@@ -145,7 +145,8 @@ def push_errors(trials: list[dict], finals: list[tuple[float, float, float]]) ->
         err = math.hypot(math.hypot(f[0] - g[0], f[1] - g[1]), PUSH_HALF * abs(wrap_angle(f[2] - g[2])))
         sims.append(100.0 * max(0.0, 1.0 - err / max(d_real, 0.005)))
     return {"pos_rmse_mm": pos_rmse, "yaw_rmse_deg": yaw_rmse, "score": pos_rmse + 0.5 * yaw_rmse,
-            "similarity_pct": float(np.mean(sims))}
+            "similarity_pct": float(np.mean(sims)), "pos_median_mm": float(np.median(pos)),
+            "n_pos_err_over_10mm": int(np.sum(np.asarray(pos) > 10.0))}
 
 
 def push_xml(s: dict, mu_table: float, mu_pusher: float) -> str:
@@ -305,8 +306,11 @@ def tune_mujoco(scorer: Scorer, speed_key: str, mu0: list[float] | None, rounds:
                     if sc < best:
                         best, s = sc, {**s, key: v}
         if mu0 is not None:
-            fit = fit_friction(lambda *m: scorer(s, *m)["score"], ndim=len(mu))
-            mu, best = fit["mu"], fit["train_score"]
+            refit = fit_friction(lambda *m: scorer(s, *m)["score"], ndim=len(mu))
+            if refit["train_score"] < best:  # never trade the current optimum for a worse refit
+                mu, best = refit["mu"], refit["train_score"]
+            fit = {**refit, "mu": list(mu), "train_score": best,
+                   "on_boundary": [not (MU_GRID[0] < m < MU_GRID[-1]) for m in mu]}
     return {**fit, "settings": s, "train_score": best, "tried": tried}
 
 
@@ -939,9 +943,10 @@ RING_EASY = {"x+1", "x-1", "y+1", "y-1"}
 RING_DEPTH = 0.020
 RING_PROBE_R = 0.0005
 RING_PHYS_GRID: dict[str, list] = {
-    "kp_xy": [200.0, 400.0, 900.0, 1600.0, 3000.0], "kp_z": [200.0, 400.0, 900.0, 1600.0, 3000.0],
-    "kd": [15.0, 30.0, 60.0, 120.0], "hole_r": [0.0006, 0.0009, 0.0012, 0.0018, 0.0025, 0.0035],
-    "top_z": [0.0025, 0.0035, 0.0045, 0.0055, 0.0065, 0.008], "mu": [0.1, 0.15, 0.25, 0.4, 0.6],
+    "kp_xy": [200.0, 400.0, 900.0, 1600.0, 3000.0, 6000.0, 12000.0],
+    "kp_z": [200.0, 400.0, 900.0, 1600.0, 3000.0, 6000.0, 12000.0],
+    "kd": [8.0, 15.0, 30.0, 60.0, 120.0, 240.0], "hole_r": [0.0002, 0.0004, 0.0006, 0.0009, 0.0012, 0.0018, 0.0025, 0.0035],
+    "top_z": [0.0015, 0.0025, 0.0035, 0.0045, 0.0055, 0.0065, 0.008, 0.010], "mu": [0.02, 0.05, 0.1, 0.15, 0.25, 0.4, 0.6],
 }
 RING_START = {"kp_xy": 900.0, "kp_z": 900.0, "kd": 60.0, "hole_r": 0.0012, "top_z": 0.0045, "mu": 0.25}
 
@@ -1131,11 +1136,11 @@ def ring_run_mujoco_tuned(split: Split) -> dict:
 # 2f140.xml tendon linkage with a fitted part-stop opening (and, tuned, its solver settings too).
 # ----------------------------------------------------------------------------------------------------------
 GRIP_DIR = DATA / "reality_check_real" / "bolt_to_tray"
-GRIP_UL_GRID: dict[str, list] = {"vc": [0.6, 1.0, 1.5, 2.2, 3.0], "vo": [0.5, 0.8, 1.4, 2.0, 3.0],
+GRIP_UL_GRID: dict[str, list] = {"vc": [0.2, 0.3, 0.45, 0.6, 1.0, 1.5, 2.2, 3.0], "vo": [0.3, 0.5, 0.8, 1.4, 2.0, 3.0],
                                  "ps": [0.15, 0.18, 0.20, 0.22, 0.25, 0.28], "pc": [0.0, 0.04, 0.10, 0.2],
                                  "lag": [0, 1, 2, 3, 4]}
 GRIP_UL_START = {"vc": 1.0, "vo": 0.8, "ps": 0.22, "pc": 0.1, "lag": 2}
-GRIP_MJ_GRID: dict[str, list] = {"stop": [0.12, 0.15, 0.18, 0.20, 0.21, 0.23, 0.26, 0.30]}
+GRIP_MJ_GRID: dict[str, list] = {"stop": [0.05, 0.12, 0.15, 0.18, 0.20, 0.21, 0.22, 0.23, 0.26, 0.30, 0.35]}
 
 
 @functools.cache
@@ -1236,7 +1241,7 @@ CASES: list[Case] = [
         name="mit_push",
         source="MIT Push rect1 plywood, real ABB pushes (https://mcube.mit.edu/push-dataset/)",
         metric="pos_rmse_mm", unit="mm", score_key="score", speed_key="ctrl_steps_per_s",
-        extra=("yaw_rmse_deg", "similarity_pct", "median_contact_gap_mm"),
+        extra=("pos_median_mm", "n_pos_err_over_10mm", "yaw_rmse_deg", "similarity_pct", "median_contact_gap_mm"),
         run_ultisim=push_run_ultisim, run_mujoco_default=push_run_mujoco_default,
         run_mujoco_tuned=push_run_mujoco_tuned,
         notes="final object pose error after replaying the recorded pusher path; friction fit on train",
