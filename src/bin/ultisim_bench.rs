@@ -156,11 +156,52 @@ fn main() {
                 let lag = nums[6].round() as usize;
                 let n = nums[7] as usize;
                 let cmds = &nums[8..8 + n];
-                let res = SimWorld::run_gripper_replay(
-                    g0, cmds, dt, v_close, v_open, part_stop, pad_comp, lag,
+                let res = SimWorld::run_gripper_8dof_with_profile(
+                    g0, cmds, dt, v_close, v_open, part_stop, pad_comp, lag, prof,
                 );
                 let vals: Vec<String> = res.openings.iter().map(|v| format!("{v:.6}")).collect();
                 println!("{:.4} {}", res.wall_ms, vals.join(" "));
+            }
+        }
+        "biaxial_elastomer" => {
+            // Stdin line: length_m thickness_m youngs_modulus poisson N dx0 dy0 dx1 dy1 ...
+            // Stdout line: wall_ms fx0 fy0 fx1 fy1 ...
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.unwrap();
+                let nums: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap())
+                    .collect();
+                if nums.len() < 7 {
+                    continue;
+                }
+                let length_m = nums[0];
+                let thickness_m = nums[1];
+                let e_mod = nums[2];
+                let nu = nums[3];
+                let n = nums[4] as usize;
+                let mut dxs = Vec::with_capacity(n);
+                let mut dys = Vec::with_capacity(n);
+                for k in 0..n {
+                    dxs.push(nums[5 + 2 * k]);
+                    dys.push(nums[6 + 2 * k]);
+                }
+                let res = SimWorld::run_biaxial_elastomer_with_profile(
+                    length_m,
+                    thickness_m,
+                    e_mod,
+                    nu,
+                    &dxs,
+                    &dys,
+                    prof,
+                );
+                let mut out = Vec::with_capacity(1 + 2 * n);
+                out.push(format!("{:.4}", res.wall_ms));
+                for (fx, fy) in res.force_x.iter().zip(&res.force_y) {
+                    out.push(format!("{fx:.5} {fy:.5}"));
+                }
+                println!("{}", out.join(" "));
             }
         }
         "insertion_replay" => {

@@ -1,335 +1,286 @@
 {
+  "version": "v0.3-real-only-fair",
+  "total_held_out_trials": 362,
   "pareto_ultisim": {
     "fast": {
-      "macro_sim_pct": 80.28739394473227,
-      "real_only_macro_sim_pct": 70.60673812559794,
-      "analytic_only_macro_sim_pct": 94.80837767343378,
-      "median_ms": 0.3199,
-      "real_only_median_ms": 0.3121,
-      "mean_ms": 1.732978319783198,
+      "macro_sim_pct": 69.99620919363612,
+      "median_ms": 0.48305,
+      "mean_ms": 6.406736740331492,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "kind": "real_recording",
           "sim_pct": 63.40230158366402,
-          "median_ms": 0.5361
+          "median_ms": 0.649
         },
         "copper_rings": {
           "n": 120,
-          "kind": "real_recording",
           "sim_pct": 65.25940513183164,
-          "median_ms": 0.0411
+          "median_ms": 0.046
         },
         "ur12e_gripper": {
           "n": 36,
-          "kind": "real_recording",
-          "sim_pct": 83.15850766129819,
-          "median_ms": 0.0022500000000000003
+          "sim_pct": 76.35839939680555,
+          "median_ms": 0.3206
         },
-        "leaning_bolt": {
-          "n": 12,
-          "kind": "analytic_physics",
-          "sim_pct": 99.772245,
-          "median_ms": 9.14045
-        },
-        "parallel_pinch": {
-          "n": 10,
-          "kind": "analytic_physics",
-          "sim_pct": 89.84451034686757,
-          "median_ms": 12.801300000000001
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 74.96473066224327,
+          "median_ms": 142.3797
         }
       }
     },
     "balanced": {
-      "macro_sim_pct": 83.39597225799147,
-      "real_only_macro_sim_pct": 73.37106489914979,
-      "analytic_only_macro_sim_pct": 98.43333329625405,
-      "median_ms": 4.1643,
-      "real_only_median_ms": 3.8765,
-      "mean_ms": 6.0411831978319785,
+      "macro_sim_pct": 72.06945435761854,
+      "median_ms": 7.7903,
+      "mean_ms": 34.63932458563536,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "kind": "real_recording",
           "sim_pct": 71.60268832955117,
-          "median_ms": 5.9579
+          "median_ms": 37.6747
         },
         "copper_rings": {
           "n": 120,
-          "kind": "real_recording",
           "sim_pct": 65.3519987066,
-          "median_ms": 0.2344
+          "median_ms": 0.25560000000000005
         },
         "ur12e_gripper": {
           "n": 36,
-          "kind": "real_recording",
-          "sim_pct": 83.15850766129819,
-          "median_ms": 0.0020499999999999997
+          "sim_pct": 76.3583997320797,
+          "median_ms": 0.6643
         },
-        "leaning_bolt": {
-          "n": 12,
-          "kind": "analytic_physics",
-          "sim_pct": 99.772245,
-          "median_ms": 8.0594
-        },
-        "parallel_pinch": {
-          "n": 10,
-          "kind": "analytic_physics",
-          "sim_pct": 97.0944215925081,
-          "median_ms": 64.00540000000001
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 74.96473066224327,
+          "median_ms": 297.805
         }
       }
     },
     "accurate": {
-      "macro_sim_pct": 83.79743023577637,
-      "real_only_macro_sim_pct": 73.50989898982526,
-      "analytic_only_macro_sim_pct": 99.22872710470304,
-      "median_ms": 17.0431,
-      "real_only_median_ms": 16.4294,
-      "mean_ms": 33.768910027100276,
+      "macro_sim_pct": 72.20462805725857,
+      "median_ms": 68.06585,
+      "mean_ms": 134.480835359116,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "kind": "real_recording",
           "sim_pct": 72.14210921575214,
-          "median_ms": 46.4445
+          "median_ms": 177.2867
         },
         "copper_rings": {
           "n": 120,
-          "kind": "real_recording",
           "sim_pct": 65.22908009242542,
-          "median_ms": 0.38705
+          "median_ms": 0.8345
         },
         "ur12e_gripper": {
           "n": 36,
-          "kind": "real_recording",
-          "sim_pct": 83.15850766129819,
-          "median_ms": 0.0019
+          "sim_pct": 76.48259225861345,
+          "median_ms": 1.7121
         },
-        "leaning_bolt": {
-          "n": 12,
-          "kind": "analytic_physics",
-          "sim_pct": 99.34927,
-          "median_ms": 9.0345
-        },
-        "parallel_pinch": {
-          "n": 10,
-          "kind": "analytic_physics",
-          "sim_pct": 99.10818420940606,
-          "median_ms": 164.6268
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 74.96473066224327,
+          "median_ms": 438.8629
         }
       }
     },
     "ultra": {
-      "macro_sim_pct": 83.61245915960991,
-      "real_only_macro_sim_pct": 73.52970145337325,
-      "analytic_only_macro_sim_pct": 98.7365957189649,
-      "median_ms": 30.8715,
-      "real_only_median_ms": 31.1992,
-      "mean_ms": 113.9495078590786,
+      "macro_sim_pct": 72.22986032543734,
+      "median_ms": 372.42295,
+      "mean_ms": 1347.2308687845305,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "kind": "real_recording",
           "sim_pct": 72.1841098473799,
-          "median_ms": 220.7021
+          "median_ms": 1591.0925
         },
         "copper_rings": {
           "n": 120,
-          "kind": "real_recording",
           "sim_pct": 65.24648685144166,
-          "median_ms": 0.7059
+          "median_ms": 2.5482
         },
         "ur12e_gripper": {
           "n": 36,
-          "kind": "real_recording",
-          "sim_pct": 83.15850766129819,
-          "median_ms": 0.0018
+          "sim_pct": 76.52411394068457,
+          "median_ms": 7.3837
         },
-        "leaning_bolt": {
-          "n": 12,
-          "kind": "analytic_physics",
-          "sim_pct": 98.55502750000001,
-          "median_ms": 13.068950000000001
-        },
-        "parallel_pinch": {
-          "n": 10,
-          "kind": "analytic_physics",
-          "sim_pct": 98.9181639379298,
-          "median_ms": 212.52165
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 74.96473066224327,
+          "median_ms": 2242.7353
         }
       }
     }
   },
   "pareto_mujoco_4_0_1": {
     "fast": {
-      "macro_sim_pct": 45.02336897996617,
-      "real_only_macro_sim_pct": 69.29184030333927,
-      "analytic_only_macro_sim_pct": 8.620661994906532,
-      "median_ms": 4.005208000307903,
-      "real_only_median_ms": 4.001916000561323,
-      "mean_ms": 9.018232263011043,
+      "macro_sim_pct": 34.69569944468726,
+      "median_ms": 26.032374997157604,
+      "mean_ms": 121.4654932101032,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "kind": "real_recording",
-          "sim_pct": 67.64938118380014,
-          "median_ms": 4.527707998931874
+          "sim_pct": 68.37829948535393,
+          "median_ms": 44.208291998074856
         },
         "copper_rings": {
           "n": 120,
-          "kind": "real_recording",
-          "sim_pct": 63.53845611247685,
-          "median_ms": 2.9541039984906092
+          "sim_pct": 63.711380507656635,
+          "median_ms": 6.892416502523702
         },
         "ur12e_gripper": {
           "n": 36,
-          "kind": "real_recording",
-          "sim_pct": 76.6876836137408,
-          "median_ms": 35.46089549854514
+          "sim_pct": 0.09988508902715712,
+          "median_ms": 531.979624505766
         },
-        "leaning_bolt": {
-          "n": 12,
-          "kind": "analytic_physics",
-          "sim_pct": 12.25759408627937,
-          "median_ms": 53.06658349945792
-        },
-        "parallel_pinch": {
-          "n": 10,
-          "kind": "analytic_physics",
-          "sim_pct": 4.983729903533694,
-          "median_ms": 0.2933749965450261
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 6.593232696711284,
+          "median_ms": 23.225332995934878
         }
       }
     },
     "balanced": {
-      "macro_sim_pct": 58.222883782854446,
-      "real_only_macro_sim_pct": 69.40347776338189,
-      "analytic_only_macro_sim_pct": 41.45199281206327,
-      "median_ms": 8.29745799273951,
-      "real_only_median_ms": 8.289584002341144,
-      "mean_ms": 20.305879181290365,
+      "macro_sim_pct": 54.66436244006607,
+      "median_ms": 52.421000498725334,
+      "mean_ms": 75.85209575699992,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "kind": "real_recording",
-          "sim_pct": 67.39822661257342,
-          "median_ms": 9.384249999129679
+          "sim_pct": 67.59981335730961,
+          "median_ms": 59.835125000972766
         },
         "copper_rings": {
           "n": 120,
-          "kind": "real_recording",
-          "sim_pct": 64.12318321149151,
-          "median_ms": 5.495124998560641
+          "sim_pct": 64.18510071774365,
+          "median_ms": 30.806770497292746
         },
         "ur12e_gripper": {
           "n": 36,
-          "kind": "real_recording",
-          "sim_pct": 76.68902346608073,
-          "median_ms": 73.38249999884283
+          "sim_pct": 80.12479719689738,
+          "median_ms": 227.41808299906552
         },
-        "leaning_bolt": {
-          "n": 12,
-          "kind": "analytic_physics",
-          "sim_pct": 57.63188536855978,
-          "median_ms": 137.60035449740826
-        },
-        "parallel_pinch": {
-          "n": 10,
-          "kind": "analytic_physics",
-          "sim_pct": 25.272100255566762,
-          "median_ms": 0.7856039992475417
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 6.747738488313643,
+          "median_ms": 82.46991699706996
         }
       }
     },
     "accurate": {
-      "macro_sim_pct": 70.23628763727493,
-      "real_only_macro_sim_pct": 69.33438104562049,
-      "analytic_only_macro_sim_pct": 71.5891475247566,
-      "median_ms": 24.06154099298874,
-      "real_only_median_ms": 24.054125002294313,
-      "mean_ms": 45.96433660974076,
+      "macro_sim_pct": 54.234703095936794,
+      "median_ms": 127.61183350085048,
+      "mean_ms": 368.0348555416212,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "kind": "real_recording",
-          "sim_pct": 67.14470949373968,
-          "median_ms": 26.958416994602885
+          "sim_pct": 66.52802540688712,
+          "median_ms": 118.50458399567287
         },
         "copper_rings": {
           "n": 120,
-          "kind": "real_recording",
-          "sim_pct": 64.1599880593199,
-          "median_ms": 15.81664549667039
+          "sim_pct": 64.0042218823019,
+          "median_ms": 93.8427290020627
         },
         "ur12e_gripper": {
           "n": 36,
-          "kind": "real_recording",
-          "sim_pct": 76.69844558380188,
-          "median_ms": 184.6948330021405
+          "sim_pct": 80.15323468273694,
+          "median_ms": 1316.0104580019834
         },
-        "leaning_bolt": {
-          "n": 12,
-          "kind": "analytic_physics",
-          "sim_pct": 99.75340022338635,
-          "median_ms": 231.21516649916884
-        },
-        "parallel_pinch": {
-          "n": 10,
-          "kind": "analytic_physics",
-          "sim_pct": 43.424894826126845,
-          "median_ms": 1.120103999710409
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 6.253330411821208,
+          "median_ms": 2251.3049169938313
         }
       }
     },
     "ultra": {
-      "macro_sim_pct": 70.12989876427284,
-      "real_only_macro_sim_pct": 69.1497701477952,
-      "analytic_only_macro_sim_pct": 71.60009168898928,
-      "median_ms": 48.21387500123819,
-      "real_only_median_ms": 48.17895800078986,
-      "mean_ms": 68.48807013283647,
+      "macro_sim_pct": 52.756679171418185,
+      "median_ms": 176.58972950084717,
+      "mean_ms": 557.1544835274333,
       "per_cat": {
         "mit_push": {
           "n": 191,
-          "kind": "real_recording",
-          "sim_pct": 66.5915472586905,
-          "median_ms": 51.83529100031592
+          "sim_pct": 67.15682512811273,
+          "median_ms": 262.81804199970793
         },
         "copper_rings": {
           "n": 120,
-          "kind": "real_recording",
-          "sim_pct": 64.15464037409662,
-          "median_ms": 28.519728999526706
+          "sim_pct": 63.701693797387904,
+          "median_ms": 32.47943750102422
         },
         "ur12e_gripper": {
           "n": 36,
-          "kind": "real_recording",
-          "sim_pct": 76.7031228105985,
-          "median_ms": 196.23474999752943
+          "sim_pct": 80.16819776017212,
+          "median_ms": 656.2088749997201
         },
-        "leaning_bolt": {
-          "n": 12,
-          "kind": "analytic_physics",
-          "sim_pct": 99.77528860016139,
-          "median_ms": 283.79456249967916
-        },
-        "parallel_pinch": {
-          "n": 10,
-          "kind": "analytic_physics",
-          "sim_pct": 43.42489477781718,
-          "median_ms": 1.8743125001492444
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 0.0,
+          "median_ms": 2034.0892080057529
         }
       }
     }
   },
   "pareto_isaac_sim": null,
-  "paired_vs_mujoco": {
-    "n_trials": 369,
-    "faster_pct": 87.26287262872629,
-    "better_or_tied_pct": 65.04065040650407,
-    "pareto_win_both_pct": 55.826558265582655,
-    "median_speed_ratio": 2.5966520741017187,
-    "median_error_reduced_pct": 7.001141620306385
+  "disjoint_train_fits": {
+    "mit_push": {
+      "ultisim_mu": [
+        0.45,
+        0.25
+      ],
+      "mujoco_mu_slide_tor_push": [
+        0.45,
+        0.005,
+        0.08
+      ]
+    },
+    "copper_rings": {
+      "ultisim_params": [
+        900.0,
+        900.0,
+        30.0,
+        0.0012,
+        0.0055,
+        0.25
+      ],
+      "mujoco_params": [
+        900.0,
+        900.0,
+        60.0,
+        0.0012,
+        0.0045,
+        0.25
+      ]
+    },
+    "ur12e_gripper": {
+      "ultisim_params": [
+        1.8,
+        1.6,
+        0.21,
+        0.1,
+        0
+      ],
+      "mujoco_damp_stop_lag": [
+        8.0,
+        0.21,
+        2
+      ]
+    },
+    "silicone_biaxial": {
+      "ultisim_E": {
+        "Elastosil_11": 200000.0,
+        "Elastosil_21": 40000.0,
+        "Elastosil_85": 70000.0,
+        "Sylgard": 1600000.0,
+        "VHB": 200000.0
+      },
+      "mujoco_flexcomp_E": {
+        "Elastosil_11": 40000.0,
+        "Elastosil_21": 20000.0,
+        "Elastosil_85": 20000.0,
+        "Sylgard": 40000.0,
+        "VHB": 20000.0
+      }
+    }
   }
 }

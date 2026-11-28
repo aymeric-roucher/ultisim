@@ -104,10 +104,10 @@ def render_chart_1_pareto(pareto: dict) -> None:
     ax.set_xlabel("Median wall duration per trial (log scale)", fontsize=11, fontweight="bold", color=INK, labelpad=8)
     ax.set_ylabel("Macro motion similarity (%)", fontsize=11, fontweight="bold", color=INK, labelpad=8)
 
-    fig.text(0.08, 0.945, "UltiBench v0.2: Speed vs Accuracy Pareto Frontier",
+    fig.text(0.08, 0.945, "UltiBench v0.3: Speed vs Accuracy Pareto Frontier",
              fontsize=15, fontweight="bold", color=INK)
     fig.text(0.08, 0.903,
-             "347 held-out real hardware recordings (3 regimes) + 22 [analytic] physics checks (2 regimes)",
+             "362 strictly held-out real hardware recordings across 4 regimes (equal DOFs & calibration budgets)",
              fontsize=9.8, color=MUTED)
     handles, labels = ax.get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=1, frameon=True,
@@ -125,13 +125,12 @@ def render_chart_2_paired(ul_pts: list[dict], mj_pts: list[dict], opponent: str,
     apply_editorial_style(ax)
     ax.set_xscale("log")
 
-    # Warm editorial category colors, explicitly labeled [real] vs [analytic]
+    # Warm editorial category colors (100% real hardware recordings, no [real] prefix needed)
     cat_style = {
-        "mit_push": ("[real] MIT Push (n=191)", "#3D6A99", "o"),
-        "copper_rings": ("[real] Franka Ring Insert (n=120)", "#D97757", "s"),
-        "ur12e_gripper": ("[real] UR12e Gripper (n=36)", "#7A5C99", "^"),
-        "leaning_bolt": ("[analytic] Leaning Bolt 60s (n=12)", "#3E7C66", "D"),
-        "parallel_pinch": ("[analytic] 2F-140 Pinch + 3D FEM (n=10)", "#B54A6D", "P"),
+        "mit_push": ("MIT Push (n=191)", "#3D6A99", "o"),
+        "copper_rings": ("Franka Ring Insert (n=120)", "#D97757", "s"),
+        "ur12e_gripper": ("UR12e Gripper 8-DOF (n=36)", "#7A5C99", "^"),
+        "silicone_biaxial": ("Silicone Biaxial FEM (n=15)", "#3E7C66", "D"),
     }
 
     if not mj_pts:
@@ -241,7 +240,7 @@ def render_chart_2_paired(ul_pts: list[dict], mj_pts: list[dict], opponent: str,
     fig.text(0.08, 0.945, f"Ultisim vs {opponent}: Paired Per-Trial Advantage",
              fontsize=15, fontweight="bold", color=INK)
     fig.text(0.08, 0.903,
-             "347 real hardware recordings + 22 [analytic] physics checks (Balanced profile) | large markers = medians",
+             "362 held-out real hardware recordings (Balanced profile, equal DOFs) | large markers = medians",
              fontsize=9.8, color=MUTED)
     ax.legend(loc="lower left", bbox_to_anchor=(0.01, 0.11), frameon=True, facecolor=PANEL,
               edgecolor=GRID, fontsize=8.4, framealpha=0.96)
