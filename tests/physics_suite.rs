@@ -220,10 +220,11 @@ fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
     };
     let d_mf = dev(&fast.samples, &fine.samples);
     let d_ref = dev(&fast.samples, &reference.samples);
-    println!("DROP: mf dev={:.3e} m (wall {:.4}s vs {:.4}s, coarse steps {}), fast vs ref dev={:.3e} m (ref wall {:.4}s)", d_mf, fast.wall_s, fine.wall_s, fast.coarse_steps, d_ref, reference.wall_s);
+    println!("DROP: mf dev={:.3e} m (newton {} vs {}, wall {:.4}s vs {:.4}s, coarse steps {}), fast vs ref dev={:.3e} m (ref newton {}, wall {:.4}s)", d_mf, fast.newton_iters, fine.newton_iters, fast.wall_s, fine.wall_s, fast.coarse_steps, d_ref, reference.newton_iters, reference.wall_s);
     assert!(d_mf < 1.0e-4, "multi-fidelity deviates {d_mf:e} m");
-    assert!(fast.coarse_steps > 0 && fast.wall_s < fine.wall_s);
-    assert!(fast.wall_s < reference.wall_s);
+    // Work, not wall time (wall time is unreliable on a loaded machine): Newton iterations.
+    assert!(fast.coarse_steps > 0 && fast.newton_iters < fine.newton_iters, "multi-fidelity saves no Newton work: {} vs {}", fast.newton_iters, fine.newton_iters);
+    assert!(fast.newton_iters < reference.newton_iters, "fast config does more Newton work than the reference: {} vs {}", fast.newton_iters, reference.newton_iters);
 }
 
 #[test]
