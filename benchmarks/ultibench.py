@@ -125,9 +125,12 @@ def hardware() -> dict:
     import mujoco
 
     cpu = platform.processor()
+    cpuinfo: dict[str, str] = {}
     if Path("/proc/cpuinfo").exists():
-        cpu = next(ln.split(":", 1)[1].strip() for ln in Path("/proc/cpuinfo").read_text().splitlines()
-                   if ln.lower().startswith("model name"))
+        first = Path("/proc/cpuinfo").read_text().split("\n\n")[0]
+        cpuinfo = {k.strip(): v.strip() for k, _, v in (ln.partition(":") for ln in first.splitlines())
+                   if k.strip() in ("vendor_id", "cpu family", "model", "model name", "stepping", "cpu MHz")}
+        cpu = cpuinfo["model name"]
     elif platform.system() == "Darwin":
         cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
     gpu = None
@@ -137,7 +140,7 @@ def hardware() -> dict:
     pinning = hasattr(os, "sched_setaffinity")
     return {"os": f"{platform.system()} {platform.release()}", "arch": platform.machine(), "cpu": cpu,
             "logical_cpus": os.cpu_count(), "usable_cpus": len(os.sched_getaffinity(0)) if pinning else os.cpu_count(),
-            "gpu": gpu, "python": platform.python_version(), "mujoco": mujoco.__version__,
+            "cpuinfo": cpuinfo, "gpu": gpu, "python": platform.python_version(), "mujoco": mujoco.__version__,
             "cpu_pinning": pinning, "latency_cores": sorted(latency_cores()), "batch_procs": BATCH_PROCS,
             "load_avg_start": os.getloadavg()}
 
