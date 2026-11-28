@@ -342,9 +342,13 @@ fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
     // and the adaptive fast configuration must match the 1 ms fixed-step reference.
     let mut no_mf = SolverOptions::fast();
     no_mf.multi_fidelity = None;
-    let fine = world_drop_episode(no_mf);
-    let fast = world_drop_episode(SolverOptions::fast());
-    let reference = world_drop_episode(SolverOptions::reference());
+    // Wall times are the minimum over 5 runs: the suite runs tests in parallel on a shared machine.
+    let best = |o: SolverOptions| {
+        (0..5).map(|_| world_drop_episode(o)).min_by(|a, b| a.wall_s.total_cmp(&b.wall_s)).unwrap()
+    };
+    let fine = best(no_mf);
+    let fast = best(SolverOptions::fast());
+    let reference = best(SolverOptions::reference());
     let dev = |a: &[[f64; 3]], b: &[[f64; 3]]| -> f64 {
         a.iter().zip(b).map(|(p, q)| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()).fold(0.0, f64::max)
     };
