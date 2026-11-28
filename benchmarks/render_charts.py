@@ -29,6 +29,7 @@ from chart_theme import (
     clean_axis,
     footnote,
     ratio_label,
+    round_sig,
     save,
     style_axes,
 )
@@ -51,7 +52,7 @@ def render_chart_1_pareto(pareto: dict) -> None:
             zorder=5)
     ax.plot(mj_x, mj_y, "-s", color=MUJOCO, lw=3, markersize=9.5, markeredgecolor="white", markeredgewidth=1.5,
             zorder=4)
-    ul_off = {"fast": (0, 13), "balanced": (0, 13), "accurate": (0, -24), "ultra": (-8, 13)}
+    ul_off = {"fast": (0, 13), "balanced": (0, 13), "accurate": (0, -24), "ultra": (-6, 13)}
     mj_off = {"fast": (14, -4), "balanced": (14, -4), "accurate": (0, 13), "ultra": (0, -24)}
     for name, x, y in zip(PROFILES, ul_x, ul_y):
         ax.annotate(f"{name} {y:.1f}%", (x, y), xytext=ul_off[name], textcoords="offset points",
@@ -75,9 +76,9 @@ def render_chart_1_pareto(pareto: dict) -> None:
     best_mj = max(PROFILES, key=lambda p: mj[p]["macro_sim_pct"])
     top = add_title(
         fig,
-        f"Ultisim beats MuJoCo 4.0.1 at every precision profile: in this sweep, at balanced, it is "
+        f"Ultisim beats MuJoCo 4.0.1 at every profile; at balanced it is "
         f"{mj['balanced']['median_ms'] / ul['balanced']['median_ms']:.1f}x faster and "
-        f"{ul['balanced']['macro_sim_pct'] - mj['balanced']['macro_sim_pct']:.0f} points closer to reality",
+        f"{ul['balanced']['macro_sim_pct'] - mj['balanced']['macro_sim_pct']:.0f} points closer (profile sweep)",
         f"Ultisim's fastest profile is still {mj[best_mj]['median_ms'] / ul['fast']['median_ms']:.0f}x faster than "
         f"MuJoCo's most accurate one and {ul['fast']['macro_sim_pct'] - mj[best_mj]['macro_sim_pct']:.0f} points closer. "
         "Speed-ups are ratios of median trial times. 379 held-out tests in 5 regimes, Apple M4.",
@@ -126,8 +127,8 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
     x_values = [p["duration_ratio"] for p in reference]
     fig, ax = plt.subplots(figsize=(12, 7))
     style_axes(ax)
-    clean_axis(ax, "x", x_values, scale="log", unit="x")
-    ax.tick_params(axis="x", labelsize=TICK_SIZE - 1.5)  # eight decade labels must not touch
+    clean_axis(ax, "x", x_values, scale="log", unit="x", powers=True)
+    ax.tick_params(axis="x", labelsize=TICK_SIZE + 2)  # superscripts render small
     clean_axis(ax, "y", [-100.0, 100.0], unit="%", max_intervals=8)
     xlo, xhi = ax.get_xlim()
     ax.fill_between([xlo, 1.0], 0, 100, color=WIN_WASH, zorder=0.5, lw=0)
@@ -153,7 +154,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
                                       label=f"{lab} (n={sum(p['category'] == cat for p in reference)})")
                            for cat, (lab, c, mk) in CATEGORY_STYLE.items()],
                   loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE + 0.5,
-                  title="Regime (markers used once data arrives)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
+                  title="Regime", title_fontsize=ANNOT_SIZE + 0.5, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
         bottom = footnote(fig, f"Error reduction = 1 \u2212 Ultisim error / {opponent} error; +100% means Ultisim has zero error.")
         fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)
@@ -166,16 +167,17 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
         sy = [p["err_red_pct"] for p in sub]
         inside = [p["err_red_raw"] >= -100.0 for p in sub]
         ax.scatter([x for x, k in zip(sx, inside) if k], [y for y, k in zip(sy, inside) if k], c=color, marker=marker,
-                   alpha=0.55, s=30, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
+                   alpha=0.45 if len(sub) > 150 else 0.8, s=30, edgecolors="white", linewidths=0.4, zorder=10, clip_on=False)
         ax.scatter([x for x, k in zip(sx, inside) if not k], [-100.0] * inside.count(False), facecolors="none",
                    edgecolors=color, marker=marker, s=30, linewidths=1.1, zorder=10, clip_on=False)
         mx, my = float(np.median(sx)), float(np.median(sy))
         ax.scatter([mx], [my], c=color, marker=marker, s=190, edgecolors=INK, linewidths=1.5, zorder=11,
-                   clip_on=False, label=f"{label} (n={len(sub)})\nmedian ratio {ratio_label(mx)}, {round(my):+d}%".replace("+0%", "0%"))
+                   clip_on=False, label=f"{label} (n={len(sub)})\nmedian {ratio_label(mx)}, {round(my):+d}%".replace("+0%", "0%"))
 
     floor_x = [p["duration_ratio"] for p in paired if p["err_red_raw"] < -100.0]
-    ax.annotate(f"{len(floor_x)} trials below \u2212100%", (min(floor_x), -100.0), xytext=(-12, 0),
+    ax.annotate(f"{len(floor_x)} trials below \u2212100%", (min(floor_x), -100.0), xytext=(-14, 0),
                 textcoords="offset points", ha="right", va="center", fontsize=ANNOT_SIZE - 1, color=INK)
+    min_med = min(float(np.median([p["duration_ratio"] for p in paired if p["category"] == c])) for c in CATEGORY_STYLE)
     st = paired_stats(paired)
     clipped = sum(1 for p in paired if p["err_red_raw"] < -100.0)
     lowest = min(p["err_red_raw"] for p in paired)
@@ -192,7 +194,8 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, refe
               title="Regime (large marker = median)", title_fontsize=ANNOT_SIZE + 0.5, alignment="left",
               labelspacing=1.1, borderaxespad=0)
     bottom = footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials fall below \u2212100% (lowest \u2212{-lowest:,.0f}%) and are "
-             "drawn at \u2212100%.\nError reduction = 1 \u2212 Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
+             "drawn at \u2212100%. "
+             f"Smallest median ratio {ratio_label(min_med)} means about {round_sig(1 / min_med):,.10g}x faster.\nError reduction = 1 \u2212 Ultisim error / MuJoCo error (+100% = zero error). Timings from the "
              "same run as the headline chart.")
     fig.subplots_adjust(left=0.13, right=0.68, top=top - 0.04, bottom=bottom)
     save(fig, out_stem)

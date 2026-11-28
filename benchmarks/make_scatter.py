@@ -191,8 +191,10 @@ def plot_scatter(
 
     top = add_title(
         fig,
-        "Ultisim has lower error than MuJoCo 4.0.1 in all 3 regimes and is faster in 2",
-        "Earlier 3-regime subset (40 push trials, "
+        "Ultisim has lower error than MuJoCo 4.0.1 in all 3 regimes; it is faster on push and bolt, "
+        f"about {np.mean([p['wall_ms'] for p in pinch_ul]) / np.mean([p['wall_ms'] for p in pinch_mj]):.0f}x slower "
+        "on pad pinch",
+        "Error: lower is better. Earlier 3-regime subset (40 push trials, "
         "6 tilts, 5 pinch forces from 10 to 50 N), not the 379-test suite. Each point is one trial; diamonds are means. Apple M4.",
         x=0.015,
     )
