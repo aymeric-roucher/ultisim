@@ -7,7 +7,9 @@ tuned plus the GPU batches (mujoco-warp, PhysX) on one A10G container. Both cont
 
 Two containers with the same explicit CPU reservation (CPUS): ultisim and MuJoCo run CPU-only on the slim image
 (Rust, MuJoCo 4.0.1, numpy); Isaac and the mujoco-warp batch run on ONE A10G (full image), alone on that
-container. --no-gpu skips the GPU container entirely (accuracy and CPU speed only).
+container. --no-gpu skips the GPU container entirely (accuracy and CPU speed only). Each function runs at most one
+container (max_containers=1), so a run never holds more than one A10G; the CPU part is saved locally as soon as it
+returns (OUT stem + _cpu_part.json), before the GPU part ends (both from main's working-tree edit).
 
 --ultisim takes the same LABEL[=JSON] specs as benchmarks/ultibench.py, comma-free JSON joined with ';' for
 several variants. Build the pack first (benchmarks/ultibench.py --make-pack). The local ultisim sources are built
@@ -109,7 +111,7 @@ def mujoco_warp_batch(n_envs: int = 1024, n_steps: int = 200) -> dict:
 CPUS = 32  # the same explicit CPU reservation for the CPU container and the Isaac container
 
 
-@app.function(image=slim_image, cpu=CPUS, memory=32768, timeout=6 * 3600)
+@app.function(image=slim_image, cpu=CPUS, memory=32768, timeout=6 * 3600, max_containers=1)
 def run_cpu(bench_args: list[str]) -> dict:
     """ultisim and MuJoCo: accuracy, latency, matched speed, CPU batches. CPU-only container."""
     t0 = time.perf_counter()
@@ -124,7 +126,7 @@ def run_cpu(bench_args: list[str]) -> dict:
     return report
 
 
-@app.function(image=full_image, gpu="A10G", cpu=CPUS, memory=32768, timeout=6 * 3600)
+@app.function(image=full_image, gpu="A10G", cpu=CPUS, memory=32768, timeout=6 * 3600, max_containers=1)
 def run_gpu(isaac_args: list[str], isaac: bool) -> dict:
     """The single A10G container: the mujoco-warp batch, then the Isaac worker alone (exclusive)."""
     sys.path.insert(0, f"{W}/benchmarks")
@@ -160,6 +162,8 @@ def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: b
     gpu_call = None if no_gpu else run_gpu.spawn(isaac_args, not no_isaac)  # one A10G, alone on its container
     report = run_cpu.remote(bench_args)
     report["modal"] = {"cpu_container": {"image": "slim", "compute": "CPU-only", "cpu": CPUS}}
+    p = Path(out)
+    p.with_name(p.stem + "_cpu_part.json").write_text(json.dumps(report, indent=1) + "\n")  # saved before the GPU part
     if gpu_call is not None:
         g = gpu_call.get()
         report["modal"]["gpu_container"] = {"image": "full", "compute": "A10G", "cpu": CPUS, "hardware": g["hardware"]}
@@ -172,7 +176,6 @@ def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: b
                 if name in report["cases"]:
                     report["cases"][name]["sims"].update(sims)
     report["modal"]["local_wall_s"] = time.time() - t0
-    p = Path(out)
     p.write_text(json.dumps(report, indent=1) + "\n")
     p.with_suffix(".md").write_text(ub.markdown(report))
     print(ub.markdown(report))
