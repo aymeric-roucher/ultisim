@@ -28,6 +28,7 @@ import argparse
 import functools
 import json
 import subprocess
+import os
 import sys
 import time
 from dataclasses import dataclass, field
@@ -41,8 +42,12 @@ import pyarrow.parquet as pq
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "release" / "ultisim_bench"
 FIXTURES = ROOT / "tests" / "fixtures"
-ENGINE = Path("/Users/aymeric/Documents/Code/DAVE/reality-check-contestant-pack/reality-check-practice/engine")
+# The Reality Check contestant pack sits beside the ultisim checkout (any worktree depth).
+ENGINE = next(p / "reality-check-contestant-pack" for p in ROOT.parents
+              if (p / "reality-check-contestant-pack").is_dir()) / "reality-check-practice" / "engine"
 sys.path.insert(0, str(ENGINE))
+sys.path.insert(0, str(ROOT / "benchmarks"))
+from ultibench import hardware  # noqa: E402
 
 from rc_engine import cell as CELL  # noqa: E402
 from rc_engine import embodiment as E  # noqa: E402
@@ -512,7 +517,8 @@ def fit_world(train: list[int], prm: dict, jobs: int) -> tuple[float, dict]:
     return min(scores, key=scores.get), scores
 
 
-def world_main(jobs: int, only: list[int] | None) -> None:
+def world_main(jobs: int, only: list[int] | None, machine: str) -> None:
+    hw = hardware(machine, jobs)
     split = make_split()
     prm = fitted_ultisim(tuple(split["train"]))
     if only:
@@ -523,7 +529,7 @@ def world_main(jobs: int, only: list[int] | None) -> None:
         print(f"wall {time.perf_counter() - t0:.1f} s")
         return
     pad_e, fit_scores = fit_world(split["train"], prm, jobs)
-    out = {"fitted": {**prm, "pad_e": pad_e}, "fit_train_stop_mae_mm": {f"{k:.1e}": v for k, v in fit_scores.items()},
+    out = {"hardware": hw, "fitted": {**prm, "pad_e": pad_e}, "fit_train_stop_mae_mm": {f"{k:.1e}": v for k, v in fit_scores.items()},
            "substeps_per_frame": WORLD_SUBSTEPS, "part_spacing_m": WORLD_PART_SPACING, "solver_options": WORLD_OPTS}
     for part in ("train", "test", "holdout"):
         t0 = time.perf_counter()
@@ -531,6 +537,7 @@ def world_main(jobs: int, only: list[int] | None) -> None:
         out[part]["wall_s"] = time.perf_counter() - t0
         out[part]["world_stats"] = {str(i): WORLD_STATS[i] for i in split[part]}
         print("ultisim_world", part, json.dumps({k: v for k, v in out[part].items() if k != "world_stats"}), flush=True)
+    hw["load_average_end"] = list(os.getloadavg())
     report = json.loads(RESULTS.read_text())
     report["results"]["ultisim_world"] = out
     RESULTS.write_text(json.dumps(report, indent=1) + "\n")
@@ -769,14 +776,16 @@ def main() -> None:
     ap.add_argument("--world", action="store_true", help="add the coupled World replay to the existing results")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--only", type=int, nargs="*", help="--world on these episodes only, print and write nothing")
+    ap.add_argument("--machine", default="", help="hardware label for the results, e.g. 'Modal A10G' (default: detected)")
     args = ap.parse_args()
     if args.write_fixtures:
         write_fixtures()
         return
     if args.world:
-        world_main(args.jobs, args.only)
+        world_main(args.jobs, args.only, args.machine)
         return
     assert BIN.is_file(), f"build first: cargo build --release --bin ultisim_bench ({BIN})"
+    hw = hardware(args.machine, 1)
     eps = load_episodes()
     split = make_split()
     SPLITS.write_text(json.dumps({CASE_NAME: split}, indent=1) + "\n")
@@ -796,6 +805,7 @@ def main() -> None:
     pls = placements()
     heights = {g: [h for i, p in pls.items() if eps[i].group == g for h in p.centre_above_table_mm] for g in PARTS}
     report = {
+        "hardware": {**hw, "load_average_end": list(os.getloadavg())},
         "case": CASE_NAME,
         "split": split,
         "split_rule": "train = episodes of UltiBench regime 3's 25 train recordings; test = its test recordings; "
