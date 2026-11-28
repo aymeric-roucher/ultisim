@@ -4,3 +4,5 @@
 __pycache__/
 *.pyc
 Cargo.lock
+/render/target
+/tmp

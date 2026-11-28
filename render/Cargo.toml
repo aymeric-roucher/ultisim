@@ -1,0 +1,23 @@
+[package]
+name = "ultisim-render"
+version = "0.1.0"
+edition = "2021"
+description = "Batched multi-environment, multi-camera RGB + depth renderer for ultisim (wgpu, Metal on macOS). Separate crate so the core simulator keeps zero dependencies and builds on older toolchains; needs Rust >= 1.85 (tested 1.91.1)."
+
+[workspace]
+
+[dependencies]
+ultisim = { path = ".." }
+wgpu = "24"
+pollster = "0.3"
+bytemuck = { version = "1.16", features = ["derive"] }
+png = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+
+[[bin]]
+name = "ultisim_render"
+path = "src/main.rs"
