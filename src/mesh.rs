@@ -1165,5 +1165,42 @@ mod tests {
             assert!(checked > 3);
         }
     }
+
+    /// Do the vendored (decimated) thread meshes mate? Coaxial nut on the bolt, searched over 24 rotations x
+    /// 40 axial offsets across one pitch: the best placement's minimum signed distance between the nut's
+    /// thread vertices and the bolt field (and the bolt's vertices and the nut field). Negative at the best
+    /// placement means the meshes interpenetrate wherever the nut is: unusable for threaded contact.
+    #[test]
+    fn decimated_thread_meshes_interpenetrate_at_every_placement() {
+        let bolt = load_asset_mesh("bolt_m16x50.obj");
+        let nut = load_asset_mesh("nut_m16.obj");
+        let sdf_bolt = MeshSdf::new(bolt.clone(), 2.5e-4, 1e-3).unwrap();
+        let sdf_nut = MeshSdf::new(nut.clone(), 2.5e-4, 1e-3).unwrap();
+        let nut_thread: Vec<Vec3> = nut.verts.iter().copied().filter(|v| (v.0[0].powi(2) + v.0[1].powi(2)).sqrt() < 8.7e-3).collect();
+        let pitch = 2e-3;
+        let mut best = (f64::NEG_INFINITY, 0.0, 0.0);
+        for ia in 0..24 {
+            let theta = std::f64::consts::TAU * ia as f64 / 24.0;
+            let rot = Mat3::rot_x(theta).mul_mat(Mat3::rot_y(std::f64::consts::FRAC_PI_2));
+            for io in 0..40 {
+                let x0 = -5e-3 + pitch * io as f64 / 40.0;
+                let pos = Vec3::new(x0, 0.0, 0.0);
+                let mut worst = f64::INFINITY;
+                for &v in &nut_thread {
+                    worst = worst.min(sdf_bolt.signed_distance_and_normal(rot.mul_vec(v) + pos).0);
+                }
+                for &v in &bolt.verts {
+                    if (v.0[0] - x0).abs() < 7.4e-3 && (v.0[1].powi(2) + v.0[2].powi(2)).sqrt() > 6e-3 {
+                        worst = worst.min(sdf_nut.signed_distance_and_normal(rot.transpose().mul_vec(v - pos)).0);
+                    }
+                }
+                if worst > best.0 {
+                    best = (worst, theta, x0);
+                }
+            }
+        }
+        println!("THREADS mesh nut on mesh bolt: best placement min signed distance {:.3} mm (theta {:.1} deg, x {:.3} mm)", best.0 * 1e3, best.1.to_degrees(), best.2 * 1e3);
+        assert!(best.0 < 0.0, "decimated meshes unexpectedly mate with clearance {}", best.0);
+    }
 }
 
