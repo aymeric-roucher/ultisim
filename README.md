@@ -67,6 +67,26 @@ cargo build --release --bin ultisim_bench
 - **Reality Check real UR12e telemetry** (https://huggingface.co/datasets/w3joe/reality-check-dataset): real UR12e + Robotiq 2F-140 episodes.
 - **Unavailable / offline sources checked:** Lab-CORO TactileDataset WD MyCloud NAS (https://github.com/Lab-CORO/TactileDataset) currently reports `"cloudConnected": false`; NVIDIA BioTac Google Site and IBM Box link are dead.
 
+## Reality Check cell replay against the real UR12e + 2F-140 (`benchmarks/real_reality_check.py`)
+
+`cargo build --release --bin ultisim_bench && env -u PYTHONPATH .venv/bin/python benchmarks/real_reality_check.py`
+writes `benchmarks/results_real_reality_check.json`. Each real episode replays the measured joints and the real gripper
+command in ultisim (`src/arm.rs` UR12e kinematics, `src/gripper.rs` exact 2F-140 four-bar loop and identified drive,
+`src/replay.rs` friction hold) and in MuJoCo with the organisers' rc_engine cell (stock and tuned). Fitted only on the
+episodes of UltiBench v0.2's 25 train recordings (main f796890); test = its test recordings (tray bolt M30 and nut M30
+groups). The pads sit 5.67 mm further out per side than the URDF, so the open stop gives Robotiq's 140 mm. The part
+identity, pose and table support are estimated from the real trace (the data has no object poses or forces).
+`--world` adds the coupled World replay (`replay::replay_episode_world`): kinematic fingers posed by the measured joints
+and the drive, elastomer finite-element pads, the real part mesh on the table, the drive stalling on World pad forces.
+
+| Test, 14 episodes (Apple M4 laptop) | Real | ultisim | MuJoCo stock | MuJoCo tuned |
+|---|---:|---:|---:|---:|
+| Opening RMSE (mm of pad gap) | 0 | **1.53** | 9.84 | 4.57 |
+| Stopping width MAE (mm) | 0 | **0.73** | 9.02 | 1.08 |
+| Close / open timing MAE (ms) | 0 | **35 / 28** | 225 / 431 | 82 / 161 |
+| Grasp held until release (agreement) | all held | 1.00 | 0.92 | 1.00 |
+
+
 ## Roadmap toward full Tier 2 and Tier 3
 
 - **Tier 2:** Full articulated UR12e Featherstone kinematics coupled monolithically to ABD/FEM, GPU compute (`wgpu` / CUDA) Matrix-Free Multigrid Newton, quadratic (`P2`) / mixed (`u-p`) locking-free FEM, Python bindings (`PyO3`), and zero-copy ray-traced rendering.
