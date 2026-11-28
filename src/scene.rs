@@ -1692,3 +1692,153 @@ pub fn world_mesh_stack(opts: SolverOptions) -> WorldMeshStackResult {
         wall_s,
     }
 }
+
+/// Which real part goes into which real fixture feature (fixture_v3.json).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FixtureSeat {
+    /// M16x50 bolt, shank down, into bore_m16 (20 mm bore, 8 mm 45 deg chamfer, floor 60 mm).
+    BoltM16Bore,
+    /// M24 nut, flat, into hex_m24 (41 mm across flats, floor 105 mm, 4 mm lead-in).
+    NutM24Pocket,
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldSeatResult {
+    /// Lowest part point below the fixture top face (115 mm), and above the feature floor.
+    pub seat_depth_mm: f64,
+    pub floor_clearance_mm: f64,
+    /// Part axis at the top face height vs the feature centre.
+    pub lateral_mm: f64,
+    pub tilt_deg: f64,
+    pub rest_gap_max_m: f64,
+    pub min_gap_m: f64,
+    pub support_ratio: f64,
+    pub speed: f64,
+    pub wall_s: f64,
+}
+
+/// A real part dropped off-centre into a real fixture feature, the fixture as the real mesh field
+/// (`analytic` = false) or as the analytic rim field of the same nominal dimensions (`analytic` = true).
+pub fn world_fixture_seat(seat: FixtureSeat, analytic: bool, opts: SolverOptions) -> WorldSeatResult {
+    let mm = 1e-3;
+    let top = 115.0 * mm;
+    let band = 1e-3;
+    let (mesh, centre, floor, rot, axis_local, offset) = match seat {
+        FixtureSeat::BoltM16Bore => (
+            "bolt_m16x50.obj",
+            [7.2 * mm, 3.5 * mm],
+            60.0 * mm,
+            Mat3::rot_y(-std::f64::consts::FRAC_PI_2), // body +x (head) to world +z
+            Vec3::new(1.0, 0.0, 0.0),
+            1.5 * mm,
+        ),
+        FixtureSeat::NutM24Pocket => (
+            "nut_m24.obj",
+            [77.35 * mm, -82.5 * mm],
+            105.0 * mm,
+            Mat3::rot_z(std::f64::consts::FRAC_PI_6), // mesh corners on +-y, pocket corners on +-x
+            Vec3::new(0.0, 0.0, 1.0),
+            1.0 * mm,
+        ),
+    };
+    let geom: Arc<dyn Sdf> = match (seat, analytic) {
+        (_, false) => rc_fixture_shape(band),
+        (FixtureSeat::BoltM16Bore, true) => Arc::new(ContactGeometry::ChamferedHole {
+            center_xy: centre,
+            top_z: top,
+            depth: 55.0 * mm,
+            hole_radius: 10.0 * mm,
+            chamfer_depth: 8.0 * mm,
+            chamfer_radius: 18.0 * mm,
+        }),
+        (FixtureSeat::NutM24Pocket, true) => Arc::new(ContactGeometry::HexPocket {
+            center_xy: centre,
+            top_z: top,
+            depth: 10.0 * mm,
+            inradius: 20.5 * mm,
+            yaw: std::f64::consts::FRAC_PI_6,
+        }),
+    };
+    let part = mesh_part(&rc_asset_mesh(mesh), PLA_DENSITY, 2e-3, 1e-3, band, PLA_FRICTION);
+    let samples = part.body.samples.clone();
+    let mass = part.body.mass;
+    let lowest = |pos: Vec3, a: Mat3| samples.iter().map(|&s| (pos + a.mul_vec(s)).0[2]).fold(f64::INFINITY, f64::min);
+    let z0 = top + 3.0 * mm - lowest(Vec3::ZERO, rot);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(geom, PLA_FRICTION);
+    w.add_body(part.body, Pose::new(rot, Vec3::new(centre[0] + offset, centre[1], z0)), Vec3::ZERO, Vec3::ZERO);
+    let t0 = Instant::now();
+    w.advance_to(0.6);
+    let wall_s = t0.elapsed().as_secs_f64();
+    let (p, a) = (w.body_pos(0), w.body_mat(0));
+    let axis = a.mul_vec(axis_local).normalized();
+    let at_top = p + axis * ((top - p.0[2]) / axis.0[2]);
+    let low = lowest(p, a);
+    WorldSeatResult {
+        seat_depth_mm: (top - low) / mm,
+        floor_clearance_mm: (low - floor) / mm,
+        lateral_mm: ((at_top.0[0] - centre[0]).powi(2) + (at_top.0[1] - centre[1]).powi(2)).sqrt() / mm,
+        tilt_deg: axis.0[2].clamp(-1.0, 1.0).acos().to_degrees(),
+        rest_gap_max_m: load_bearing_gap_max(&w),
+        min_gap_m: w.stats.min_gap,
+        support_ratio: support_ratio(&w, mass * 9.81),
+        speed: w.v[0].norm(),
+        wall_s,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct WorldEdgeResult {
+    /// Bar bottom height at rest (the tray side walls' tops are at 22 mm, the tray floor at 4 mm).
+    pub bar_bottom_mm: f64,
+    pub n_edge_samples: usize,
+    pub min_gap_m: f64,
+    pub wall_s: f64,
+}
+
+/// Fixture feature-edge samples in [lo, hi] (world frame), as fixed points other bodies' fields push on.
+pub fn fixture_edge_samples(spacing: f64, lo: Vec3, hi: Vec3) -> Vec<Vec3> {
+    crate::mesh::feature_edge_samples(&rc_asset_mesh("fixture_body.stl"), spacing, 30.0)
+        .into_iter()
+        .filter(|p| (0..3).all(|k| p.0[k] >= lo.0[k] && p.0[k] <= hi.0[k]))
+        .collect()
+}
+
+/// A 16 x 240 x 8 mm PLA bar with samples 10 mm apart dropped across the fixture tray onto its two 4 mm
+/// side walls (fixture mesh field). No bar sample lies over a wall, so with one-sided contact the walls
+/// pass between the samples; `two_sided` adds the fixture's feature-edge samples against the bar's field.
+pub fn world_bar_on_tray_walls(two_sided: bool, opts: SolverOptions) -> WorldEdgeResult {
+    let mm = 1e-3;
+    let half = Vec3::new(8.0 * mm, 120.0 * mm, 4.0 * mm);
+    let mut samples = Vec::new();
+    for k in 0..=24 {
+        for &sx in &[-1.0, 1.0] {
+            for &sz in &[-1.0, 1.0] {
+                samples.push(Vec3::new(sx * half.0[0], -half.0[1] + 10.0 * mm * k as f64, sz * half.0[2]));
+            }
+        }
+    }
+    let mass = PLA_DENSITY * 8.0 * half.0[0] * half.0[1] * half.0[2];
+    let (a, b, c) = (2.0 * half.0[0], 2.0 * half.0[1], 2.0 * half.0[2]);
+    let inertia = [mass * (b * b + c * c) / 12.0, mass * (a * a + c * c) / 12.0, mass * (a * a + b * b) / 12.0];
+    let shape: Arc<dyn Sdf> = Arc::new(BoxShape { half });
+    let body = Body::from_inertia(mass, inertia, a * b * c, 1.0e9, samples, Some(shape), PLA_FRICTION, half.norm() * 1.0001);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(rc_fixture_shape(1e-3), PLA_FRICTION);
+    let edges = fixture_edge_samples(1e-3, Vec3::new(-0.125, -0.125, 0.015), Vec3::new(-0.020, 0.125, 0.030));
+    if two_sided {
+        let r = edges.iter().map(|p| p.norm()).fold(0.0, f64::max);
+        w.add_kinematic(edges.clone(), None, PLA_FRICTION, r, Pose::new(Mat3::IDENTITY, Vec3::ZERO));
+    }
+    let x_mid = -73.5 * mm;
+    w.add_body(body, Pose::new(Mat3::IDENTITY, Vec3::new(x_mid, 0.0, 23.0 * mm + half.0[2])), Vec3::ZERO, Vec3::ZERO);
+    let t0 = Instant::now();
+    w.advance_to(0.4);
+    let wall_s = t0.elapsed().as_secs_f64();
+    WorldEdgeResult {
+        bar_bottom_mm: (w.body_pos(0).0[2] - half.0[2]) / mm,
+        n_edge_samples: edges.len(),
+        min_gap_m: w.stats.min_gap,
+        wall_s,
+    }
+}
