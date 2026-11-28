@@ -75,10 +75,18 @@ def kv(d: dict) -> list[str]:
     return [f"{k}={v}" for k, v in d.items()]
 
 
-def run_bin(args: list[str], stdin: str = "") -> tuple[bool, str]:
-    """A solver failure (non-zero exit, e.g. Newton not converging at a fixed step) is a result of the ablation:
-    returned as (False, last stderr lines) and recorded, never dropped."""
-    p = subprocess.run([BIN, *args], input=stdin, capture_output=True, text=True)
+# A coupled World replay that finishes takes 7 to 14 s on the Modal CPUs; one that ends in NewtonNotConverged first
+# shrinks its step to dt_min = 1e-6 s and can take 30 min to fail. Past this wall limit the episode counts as failed.
+REPLAY_TIMEOUT_S = 180.0
+
+
+def run_bin(args: list[str], stdin: str = "", timeout: float | None = None) -> tuple[bool, str]:
+    """A solver failure (non-zero exit, e.g. Newton not converging at a fixed step, or past `timeout`) is a result
+    of the ablation: returned as (False, last stderr lines) and recorded, never dropped."""
+    try:
+        p = subprocess.run([BIN, *args], input=stdin, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return False, f"timeout: over {timeout:.0f} s wall"
     if p.returncode != 0:
         return False, " | ".join(ln for ln in p.stderr.splitlines() if "panicked" in ln or "failed" in ln) or p.stderr[-400:]
     return True, p.stdout
@@ -262,7 +270,7 @@ def world_replays(ids: list[int], prm: dict, pad_e: float, world: dict) -> tuple
     R = rc_module()
     eps = R.load_episodes()
     with ThreadPoolExecutor(JOBS) as ex:
-        outs = list(ex.map(lambda i: run_bin(["real_replay_world", *kv(world)], R.world_line(i, prm, pad_e) + "\n"), ids))
+        outs = list(ex.map(lambda i: run_bin(["real_replay_world", *kv(world)], R.world_line(i, prm, pad_e) + "\n", REPLAY_TIMEOUT_S), ids))
     runs, fails, stats = {}, {}, {}
     for i, (ok, txt) in zip(ids, outs):
         if not ok:
@@ -672,6 +680,14 @@ def row_cells(name: str, r: dict, speed: dict) -> dict[str, str]:
     return cells
 
 
+RENDER_ROWS = [
+    ["ultisim-render, old two-light shading", "17.0", "56.8", "1,727 (shadows off)", "drop: furthest from MuJoCo and from real"],
+    ["ultisim-render, MuJoCo lights, no shadows", "8.3", "49.9", "1,727", "keep as default for data generation: closest to the real frames (49.9 vs MuJoCo's own 50.8) at about 30x MuJoCo's 51 images/s"],
+    ["ultisim-render, MuJoCo lights + 2048 px shadows", "6.9", "51.9", "not measured on one machine with the others", "keep as option: closest to MuJoCo renders (6.9) but 2 levels further from the real frames than no shadows"],
+    ["MuJoCo Renderer (rc_engine settings, shadows on, depth)", "0", "50.8", "51", "reference"],
+]
+
+
 def collect(d: Path) -> None:
     units = {}
     for f in sorted(d.glob("*_modal.json")):
@@ -690,7 +706,16 @@ def collect(d: Path) -> None:
         for n, cells in rows:
             md.append(f"| {n} | " + " | ".join(cells.get(c, "") for c in cols) + f" | {verdicts.get(item, {}).get(n, '')} |")
         md.append("")
-    OUT_JSON.write_text(json.dumps({"variants": VARIANTS, "items": ITEMS, "verdicts": verdicts,
+    md += ["### 7_renderer", "",
+           "Not re-run here (the A10G renderer unit was stopped under the shared GPU cap). Image error from the "
+           "throughput2 track (coordinator, mean RGB MAE in grey levels over 18 images at 640x360, 12 against real "
+           "frames); speed from track/throughput2's committed benchmarks/results_throughput.json (Apple M4, loaded "
+           "laptop, 224x224, 3 cameras, RGB + depth + readback). MuJoCo against real: 50.8.", "",
+           "| variant | vs MuJoCo render | vs real frames | images/s (64 envs) | verdict |", "|---|---|---|---|---|"]
+    for row in RENDER_ROWS:
+        md.append("| " + " | ".join(row) + " |")
+    md.append("")
+    OUT_JSON.write_text(json.dumps({"variants": VARIANTS, "renderer_rows": RENDER_ROWS, "items": ITEMS, "verdicts": verdicts,
                                     "units": units}, indent=1, default=float) + "\n")
     OUT_JSON.with_suffix(".md").write_text("\n".join(md) + "\n")
     print("\n".join(md))
