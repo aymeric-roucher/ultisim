@@ -1,4 +1,5 @@
 pub mod abd;
+pub mod batch;
 pub mod fem;
 pub mod ipc;
 pub mod math;
