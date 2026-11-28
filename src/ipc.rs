@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use crate::math::{Mat3, Vec3};
+use crate::mesh::MeshSdf;
 
 #[derive(Clone, Copy, Debug)]
 pub struct IpcParams {
@@ -84,7 +87,7 @@ pub fn ipc_friction(
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum ContactGeometry {
     Plane {
         point: Vec3,
@@ -112,6 +115,9 @@ pub enum ContactGeometry {
         center_xy: [f64; 2],
         radius: f64,
     },
+    /// Static closed triangle mesh in world coordinates (e.g. the fixture STL): exact signed distance inside
+    /// the field's exact band, sparse grid beyond (see `mesh::MeshSdf`).
+    Mesh(Arc<MeshSdf>),
 }
 
 impl ContactGeometry {
@@ -251,6 +257,7 @@ impl ContactGeometry {
                     }
                 }
             }
+            ContactGeometry::Mesh(ref sdf) => sdf.signed_distance_and_normal(p),
             ContactGeometry::VerticalCylinder { center_xy, radius } => {
                 let dx = p.0[0] - center_xy[0];
                 let dy = p.0[1] - center_xy[1];
