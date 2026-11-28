@@ -236,7 +236,7 @@ fn main() {
             // Open-loop window replay of an admittance-controlled peg (Zenodo 22802802) against a hex pocket and the
             // table plane. Stdin line: cx cy top_z depth inradius yaw table_z | p(3) R(9 row-major) v(3) w(3) (world,
             // at the centre of mass) | mass jx jy jz c_lin c_ang mu dt H | H x (fx fy fz tx ty tz) | N x (x y z)
-            // body-frame points. Stdout line: wall_ms min_clearance_m start_shift_m p_final(3) A_final(9, q[3..12])
+            // body-frame points. Stdout line: wall_ms min_clearance_m start_shift_m start_turn_deg p_final(3) A_final(9)
             // then H x contact force on the body (3, world), implied by the step's momentum balance.
             let d_hat = opts.take_f64("d_hat", 2.0e-4);
             let kappa = opts.take_f64("kappa", 1.0e4);
@@ -272,25 +272,50 @@ fn main() {
                 let ipc = IpcParams { d_hat, kappa };
                 let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v };
                 let t0 = Instant::now();
-                // A recorded start pose can sit inside ultisim's analytic pocket (sensor and geometry error are
-                // sub-mm): translate it out along the deepest point's normal to 0.5 d_hat, and report the shift.
+                // A recorded start pose can sit inside ultisim's rigid analytic pocket by a fraction of a mm (sensor
+                // and geometry error; a tilted peg wedged between opposite walls). Project it out with small rigid
+                // moves (translation plus rotation about the centre of mass) until every point clears 0.5 d_hat,
+                // and report the total translation and rotation.
                 let mut shift = Vec3::ZERO;
-                for _ in 0..20 {
+                let mut turn = 0.0_f64;
+                for _ in 0..400 {
                     let q = body.q;
-                    let worst = body
-                        .sample_points
-                        .iter()
-                        .flat_map(|&lp| geoms.iter().map(move |g| g.signed_distance_and_normal(AffineBody::world_point(&q, lp))))
-                        .min_by(|a, b| a.0.total_cmp(&b.0))
-                        .unwrap();
-                    if worst.0 >= 0.5 * d_hat {
+                    let a = AffineBody::mat_a(&q);
+                    let mut dp = Vec3::ZERO;
+                    let mut dth = Vec3::ZERO;
+                    let mut n_bad = 0usize;
+                    for &lp in &body.sample_points {
+                        let r = a.mul_vec(lp);
+                        for g in &geoms {
+                            let (d, n) = g.signed_distance_and_normal(AffineBody::world_point(&q, lp));
+                            if d < 0.5 * d_hat {
+                                let push = n * (0.5 * d_hat - d);
+                                dp = dp + push;
+                                dth = dth + r.cross(push) * (1.0 / r.norm_sq().max(1e-12));
+                                n_bad += 1;
+                            }
+                        }
+                    }
+                    if n_bad == 0 {
                         break;
                     }
-                    let dx = worst.1 * (0.5 * d_hat - worst.0);
-                    shift = shift + dx;
-                    for i in 0..3 {
-                        body.q[i] += dx.0[i];
+                    let k = 0.5 / n_bad as f64;
+                    let (dp, dth) = (dp * k, dth * k);
+                    let ang = dth.norm();
+                    if ang > 1e-15 {
+                        let u = dth * (1.0 / ang);
+                        let ux = Mat3([[0.0, -u.0[2], u.0[1]], [u.0[2], 0.0, -u.0[0]], [-u.0[1], u.0[0], 0.0]]);
+                        let rot = Mat3::IDENTITY + ux * ang.sin() + ux.mul_mat(ux) * (1.0 - ang.cos());
+                        let a_new = rot.mul_mat(a);
+                        for c in 0..3 {
+                            body.q[3 + 3 * c..6 + 3 * c].copy_from_slice(&a_new.col(c).0);
+                        }
                     }
+                    for i in 0..3 {
+                        body.q[i] += dp.0[i];
+                    }
+                    shift = shift + dp;
+                    turn += ang;
                 }
                 let mut min_c = body.min_clearance(&body.q.clone(), &geoms);
                 if min_c <= 0.0 {
@@ -311,7 +336,7 @@ fn main() {
                 }
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 let vals: Vec<String> = body.q.iter().chain(forces.iter()).map(|x| format!("{x:.9e}")).collect();
-                println!("{wall_ms:.4} {min_c:.8e} {:.6e} {}", shift.norm(), vals.join(" "));
+                println!("{wall_ms:.4} {min_c:.8e} {:.6e} {:.6e} {}", shift.norm(), turn.to_degrees(), vals.join(" "));
             }
         }
         other => panic!("unknown mode: {other}"),
