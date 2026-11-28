@@ -20,6 +20,8 @@ import argparse
 import importlib
 import json
 import math
+import os
+import subprocess
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -51,6 +53,8 @@ class Case:
     extra: tuple[str, ...] = ()  # secondary test metrics shown in the table
     kind: str = "real"  # "real" (measured truth), "analytic" (exact physics answer) or "unit" (unit test)
     notes: str = ""
+    # ultisim on the monolithic World solver (src/world.rs), where the case has a World scene.
+    run_ultisim_world: Callable[[Split, dict], Metrics] | None = None
 
 
 CASE_MODULES: list[str] = ["ultibench_cases"]
@@ -86,7 +90,7 @@ def parts(split: Split) -> list[str]:
     return [p for p in ("train", "test", "holdout") if split.get(p)]
 
 
-def run_case(case: Case, split: Split, ultisim_options: dict) -> dict:
+def run_case(case: Case, split: Split, ultisim_options: dict, world_options: dict) -> dict:
     out: dict[str, object] = {"source": case.source, "metric": case.metric, "unit": case.unit, "kind": case.kind,
                               "extra": list(case.extra),
                               "notes": case.notes, "n": {k: len(v) for k, v in split.items()}}
@@ -94,6 +98,7 @@ def run_case(case: Case, split: Split, ultisim_options: dict) -> dict:
         ("mujoco_default", lambda: case.run_mujoco_default(split)),
         ("mujoco_tuned", lambda: case.run_mujoco_tuned(split)),
         ("ultisim", lambda: case.run_ultisim(split, ultisim_options)),
+        *([("ultisim_world", lambda: case.run_ultisim_world(split, world_options))] if case.run_ultisim_world else []),
     ):
         t0 = time.perf_counter()
         res = fn()
@@ -119,11 +124,11 @@ def matched_speed(case: Case, out: dict) -> dict:
             "mujoco_fastest_matching": best, "n_mujoco_settings_tried": len(tried)}
 
 
-def run_named_case(name: str, split: Split, ultisim_options: dict) -> dict:
+def run_named_case(name: str, split: Split, ultisim_options: dict, world_options: dict) -> dict:
     case = next(c for c in load_cases() if c.name == name)
     print(f"[ultibench] {name} ...", flush=True)
     t0 = time.perf_counter()
-    out = run_case(case, split, ultisim_options)
+    out = run_case(case, split, ultisim_options, world_options)
     print(f"[ultibench] {name} done in {time.perf_counter() - t0:.0f} s", flush=True)
     return out
 
@@ -138,16 +143,19 @@ def fmt(v: object) -> str:
 
 def markdown(results: dict[str, dict]) -> str:
     rows = ["Test split value, holdout in parentheses; secondary test metrics below each value. Lower is better.", "",
-            "| Case | Metric | MuJoCo default | MuJoCo tuned | ultisim | Best on test |",
-            "|---|---|---:|---:|---:|---|"]
+            "| Case | Metric | MuJoCo default | MuJoCo tuned | ultisim (legacy) | ultisim (World) | Best on test |",
+            "|---|---|---:|---:|---:|---:|---|"]
     for kind in ("real", "analytic", "unit"):
         for name, r in results.items():
             if r["kind"] != kind:
                 continue
             m = r["metric"]
-            vals = {k: r[k]["test"][m] for k in ("mujoco_default", "mujoco_tuned", "ultisim")}
+            vals = {k: r[k]["test"][m] for k in ("mujoco_default", "mujoco_tuned", "ultisim", "ultisim_world") if k in r}
             cells = []
-            for k in vals:
+            for k in ("mujoco_default", "mujoco_tuned", "ultisim", "ultisim_world"):
+                if k not in r:
+                    cells.append("no World scene")
+                    continue
                 c = fmt(vals[k]) + (f" ({fmt(r[k]['holdout'][m])})" if "holdout" in r[k] else "")
                 c += "".join(f"<br>{e} {fmt(r[k]['test'][e])}" for e in r["extra"])
                 cells.append(c)
@@ -167,10 +175,39 @@ def markdown(results: dict[str, dict]) -> str:
     return "\n".join(rows) + "\n"
 
 
+def hardware(machine: str, jobs: int) -> dict:
+    """Where the numbers come from: machine label, CPU model, cores, GPU (unused by the simulators here), load."""
+    import platform
+    import shutil
+    if platform.system() == "Darwin":
+        cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
+        label = machine or f"{cpu} laptop"
+    else:
+        cpu = next((ln.split(":", 1)[1].strip() for ln in Path("/proc/cpuinfo").read_text().splitlines()
+                    if ln.startswith("model name")), platform.processor())
+        label = machine or f"Linux {cpu}"
+    gpu = (subprocess.check_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True).strip()
+           if shutil.which("nvidia-smi") else "none")
+    return {"machine": label, "cpu": cpu, "cpu_count": os.cpu_count(), "gpu_present": gpu,
+            "simulators_run_on": "CPU", "case_processes": jobs,
+            "world_processes_per_case": int(os.environ.get("ULTIBENCH_WORLD_JOBS", "8")),
+            "load_average_start": list(os.getloadavg())}
+
+
+def hardware_line(hw: dict) -> str:
+    return (f"Hardware: {hw['machine']} ({hw['cpu']}, {hw['cpu_count']} cores, GPU present: {hw['gpu_present']}; "
+            f"simulators on {hw['simulators_run_on']}, {hw['case_processes']} case processes, up to "
+            f"{hw['world_processes_per_case']} World processes per case); load average at start "
+            f"{', '.join(f'{x:.1f}' for x in hw['load_average_start'])}, at end "
+            f"{', '.join(f'{x:.1f}' for x in hw['load_average_end'])}. Speeds compare only within one machine.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cases", default="", help="comma-separated case names (default: all)")
     ap.add_argument("--ultisim-options", default="{}", help="JSON dict forwarded to every ultisim runner")
+    ap.add_argument("--world-options", default="{}", help="JSON dict of World solver options (key=value) for ultisim_world")
+    ap.add_argument("--machine", default="", help="hardware label for the results, e.g. 'Modal A10G' (default: detected)")
     ap.add_argument("--out", default=str(RESULTS_JSON))
     ap.add_argument("--jobs", type=int, default=6, help="cases run in parallel processes")
     ap.add_argument("--make-splits", action="store_true", help="create missing fixed splits, then exit")
@@ -179,6 +216,8 @@ def main() -> None:
         make_missing_splits()
         return
     ultisim_options = json.loads(args.ultisim_options)
+    world_options = json.loads(args.world_options)
+    hw_start = hardware(args.machine, args.jobs)
     wanted = [c for c in args.cases.split(",") if c]
 
     cases = load_cases()
@@ -190,12 +229,14 @@ def main() -> None:
 
     # Cases are independent: run them in parallel processes (each one is single-threaded).
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        futures = {c.name: pool.submit(run_named_case, c.name, splits[c.name], ultisim_options) for c in cases}
+        futures = {c.name: pool.submit(run_named_case, c.name, splits[c.name], ultisim_options, world_options) for c in cases}
         results = {name: f.result() for name, f in futures.items()}
-    report = {"seed": SEED, "ultisim_options": ultisim_options, "cases": results}
+    hw = {**hw_start, "load_average_end": list(os.getloadavg())}
+    report = {"seed": SEED, "hardware": hw, "ultisim_options": ultisim_options, "world_options": world_options,
+              "cases": results}
     out = Path(args.out)
     out.write_text(json.dumps(report, indent=2) + "\n")
-    out.with_suffix(".md").write_text(markdown(results))
+    out.with_suffix(".md").write_text(hardware_line(hw) + "\n\n" + markdown(results))
     print(markdown(results))
     print(f"Saved {out} and {out.with_suffix('.md')}")
 

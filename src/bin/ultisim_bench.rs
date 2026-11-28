@@ -210,7 +210,8 @@ fn main() {
         }
         "world" => {
             // ultisim_bench world <scene> [key=value solver options...]
-            // scenes: lean:<deg>, hole, hex, drop, pinch:<mu>:<squeeze_mm>, push (stdin like mit_push)
+            // scenes: lean:<deg>, hole, hex, drop, pinch:<mu>:<squeeze_mm>, push (stdin like mit_push),
+            // leaning_body (stdin like the legacy leaning_body mode)
             let scene = args.get(2).expect("world needs a scene name").as_str();
             let opts = SolverOptions::from_kv(&args[3..]);
             match scene {
@@ -262,10 +263,29 @@ fn main() {
                         );
                         let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                         println!(
-                            "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {}",
+                            "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {} {:.8e}",
                             res.final_xy[0], res.final_xy[1], res.final_theta, res.min_gap_m, res.steps_per_sec, wall_ms,
-                            stats.newton_iters, stats.steps
+                            stats.newton_iters, stats.steps, res.median_contact_gap_m
                         );
+                    }
+                }
+                "leaning_body" => {
+                    // Same stdin line as the legacy `leaning_body` mode (table z = 0, wall x = 0; body frame at the
+                    // centre of mass, j = second moments): px py pz r00..r22 mass jx jy jz mu_s mu_k dt duration_s
+                    // settle_steps N x0 y0 z0 ... The World adapts its own steps; dt only sets the settle time.
+                    // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12)
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let v = parse_line(&line.unwrap());
+                        let rot = Mat3([[v[3], v[4], v[5]], [v[6], v[7], v[8]], [v[9], v[10], v[11]]]);
+                        let n = v[21] as usize;
+                        let pts: Vec<Vec3> = (0..n).map(|k| Vec3::new(v[22 + 3 * k], v[23 + 3 * k], v[24 + 3 * k])).collect();
+                        let settle_s = v[20] * v[18];
+                        let t0 = Instant::now();
+                        let r = scene::world_leaning_body(Vec3::new(v[0], v[1], v[2]), rot, v[12], [v[13], v[14], v[15]], v[16], v[17], settle_s, v[19], pts, opts);
+                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                        let fmt = |q: &[f64; 12]| q.iter().map(|x| format!("{x:.10e}")).collect::<Vec<_>>().join(" ");
+                        println!("{wall_ms:.4} {:.8e} {} {}", r.2, fmt(&r.0), fmt(&r.1));
                     }
                 }
                 other => panic!("unknown world scene {other:?}"),

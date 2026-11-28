@@ -2182,3 +2182,33 @@ pub fn world_bar_on_tray_walls(two_sided: bool, opts: SolverOptions) -> WorldEdg
         wall_s,
     }
 }
+
+/// A rigid part given by surface samples (body frame at the centre of mass, `j` = second moments of mass)
+/// resting on the table (z = 0, +z) and leaning on a wall (x = 0, +x), in the World: settles for `settle_s`,
+/// then idles for `duration_s`. Returns (q after settling, final q, minimum gap) in AffineBody layout.
+#[allow(clippy::too_many_arguments)]
+pub fn world_leaning_body(
+    pos: Vec3,
+    rot: Mat3,
+    mass: f64,
+    j: [f64; 3],
+    mu_s: f64,
+    mu_k: f64,
+    settle_s: f64,
+    duration_s: f64,
+    pts: Vec<Vec3>,
+    opts: SolverOptions,
+) -> ([f64; 12], [f64; 12], f64) {
+    let friction = FrictionParams { mu_static: mu_s, mu_kinetic: mu_k, v_stribeck: 0.01, eps_v: 1.0e-6 };
+    let radius = pts.iter().map(|p| p.norm()).fold(0.0, f64::max) * 1.0001;
+    let inertia = [j[1] + j[2], j[0] + j[2], j[0] + j[1]];
+    let body = Body::from_inertia(mass, inertia, 3.0e-5, 2.0e9, pts, None, friction, radius);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), friction);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)), friction);
+    w.add_body(body, Pose::new(rot, pos), Vec3::ZERO, Vec3::ZERO);
+    w.advance_to(settle_s);
+    let q_settled = w.body_pose_q(0);
+    w.advance_to(settle_s + duration_s);
+    (q_settled, w.body_pose_q(0), w.stats.min_gap)
+}
