@@ -1,7 +1,10 @@
 """Isaac Sim side of UltiBench: fits and scores isaac_default and isaac_tuned on every case, through a pool of
 benchmarks/isaac_merged_worker.py servers (one Kit process each, each pinned to its own core).
 
-    python benchmarks/isaac_merged.py PACK OUT_JSON [--subset N] [--cases a,b] [--servers 8]
+    python benchmarks/isaac_merged.py PACK OUT_JSON [--subset N] [--cases a,b] [--servers 8] [--eval-cache FILE]
+
+--eval-cache appends every phase 1 evaluation (job and result) to FILE and reads it back on start, so a run on a
+preemptible GPU container resumes where it stopped; the exclusive test replay of phase 2 is never cached.
 
 Fairness (same rules as ultibench_cases for MuJoCo, train split only):
   - physical parameters use the SAME searches as ultisim and MuJoCo: ultibench_cases.fit_log_grid over MU_GRID
@@ -23,12 +26,15 @@ frozen fit on the test split: the scores and the per-trial latency; (3) the Phys
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
+import pickle
 import queue
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from multiprocessing.connection import Connection, Listener
@@ -114,21 +120,54 @@ class Pool:
             p.wait(timeout=300)
 
 
+class EvalCache:
+    """Phase 1 results by job, appended to a file as pickled (key, result) records."""
+
+    def __init__(self, path: Path | None) -> None:
+        self.path, self.lock, self.done = path, threading.Lock(), {}
+        if path is not None and path.exists():
+            with path.open("rb") as f:
+                while True:
+                    try:
+                        key, result = pickle.load(f)
+                    except EOFError:  # end of file, or a last record cut by the preemption
+                        break
+                    self.done[key] = result
+            path.write_bytes(b"".join(pickle.dumps(kv) for kv in self.done.items()))  # drop a cut record
+        print(f"[isaac] eval cache: {len(self.done)} results read", flush=True)
+
+    def call(self, pool: Pool, job: dict) -> object:
+        key = json.dumps(uc_json(job), sort_keys=True)
+        if key in self.done:
+            return self.done[key]
+        out = pool.call(job)
+        with self.lock:
+            self.done[key] = out
+            if self.path is not None:
+                with self.path.open("ab") as f:
+                    f.write(pickle.dumps((key, out)))
+        return out
+
+
 class Runner:
-    def __init__(self, pool: Pool, pack: dict) -> None:
-        self.pool, self.pack = pool, pack
+    def __init__(self, pool: Pool, pack: dict, cache: EvalCache) -> None:
+        self.pool, self.pack, self.cache = pool, pack, cache
+        self.exclusive = False  # phase 2: every evaluation is simulated on the lone pinned server
         self.grip_cache: dict[tuple[str, str], tuple] = {}
+
+    def call(self, job: dict) -> object:
+        return self.pool.call(job) if self.exclusive else self.cache.call(self.pool, job)
 
     def eval(self, case: str, part: str, fitted: dict, ids: list[str] | None = None) -> dict:
         if case == "ur12e_gripper":
             key = (part, json.dumps(fitted["settings"], sort_keys=True))
             if key not in self.grip_cache:  # one simulation scores every part stop
-                self.grip_cache[key] = self.pool.call({"cmd": "grip_raw", "case": case, "part": part, "ids": None,
+                self.grip_cache[key] = self.call({"cmd": "grip_raw", "case": case, "part": part, "ids": None,
                                                        "fitted": {"settings": fitted["settings"]}})
             preds, trial_ms = self.grip_cache[key]
             eps = self.pack[case]["items"][part]
             return uc.grip_scores(eps, [np.maximum(fitted["params"]["stop"], pr) for pr in preds], trial_ms)
-        return self.pool.call({"cmd": "eval", "case": case, "part": part, "fitted": fitted, "ids": ids})
+        return copy.deepcopy(self.call({"cmd": "eval", "case": case, "part": part, "fitted": fitted, "ids": ids}))
 
     def train(self, case: str, settings: dict, params: dict, ids: list[str] | None = None) -> dict:
         r = self.eval(case, "train", {"settings": settings, "params": params}, ids)
@@ -233,13 +272,14 @@ def main() -> None:
     ap.add_argument("--subset", type=int, default=None)
     ap.add_argument("--cases", default=",".join(c.name for c in uc.CASES))
     ap.add_argument("--servers", type=int, default=8)
+    ap.add_argument("--eval-cache", type=Path, default=None)
     args = ap.parse_args()
     names = args.cases.split(",")
     t0 = time.perf_counter()
     pack = load_pack(Path(args.pack), args.subset)
     pool = Pool(args.servers, args.pack, args.subset, Path(args.out).parent)
     print(f"[isaac] {args.servers} servers up in {time.perf_counter() - t0:.0f} s", flush=True)
-    run = Runner(pool, pack)
+    run = Runner(pool, pack, EvalCache(args.eval_cache))
     out: dict = {"kit_boot_s": float(np.median(pool.kit_boot_s)), "kit_boot_s_each": pool.kit_boot_s,
                  "servers": args.servers, "subset": args.subset, "default_settings": ISAAC_DEFAULT,
                  "tune_space": ISAAC_TUNE_SPACE, "models": MODELS,
@@ -254,6 +294,7 @@ def main() -> None:
     out["cases"] = {name: f.result() for name, f in futures.items()}
     out["phase1_wall_s"] = time.perf_counter() - t0
     pool.keep_one()
+    run.exclusive = True
     pool.call({"cmd": "pin", "cores": sorted(latency_cores())})
     for name in names:
         for label, r in out["cases"][name].items():
