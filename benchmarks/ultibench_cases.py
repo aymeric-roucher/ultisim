@@ -81,8 +81,8 @@ class Case:
 # ultisim binary: legacy modes or the coupled World solver, chosen by options["solver"]
 # ----------------------------------------------------------------------------------------------------------
 # Legacy bench mode -> World scene of `ultisim_bench world <scene>`, same stdin protocol and output columns except
-# where noted in parse_push_line. insertion_replay and peg_rollout World scenes are the contract for the World
-# port: same stdin and stdout as the legacy modes.
+# where noted in parse_push_line (the World's leaning_body line ends with one more column, its Newton iterations).
+# The insertion_replay and peg_rollout World scenes read and print exactly what the legacy modes do.
 WORLD_SCENES = {"mit_push": "push", "leaning_body": "leaning_body", "insertion_replay": "insertion_replay",
                 "peg_rollout": "peg_rollout"}
 
@@ -380,11 +380,12 @@ def push_eval_mujoco(trials: Items, meta: Meta, f: Fitted) -> Metrics:
 
 def parse_push_line(line: str, solver: str) -> tuple[float, float, float, float, float, float]:
     """(fx, fy, fth, min_gap_m, median_contact_gap_m, wall_ms). Legacy columns: fx fy fth min_gap median_gap sps
-    wall_ms; World columns (main 3cdaf5c): fx fy fth min_gap sps wall_ms newton_iters steps, no median gap (NaN)."""
+    wall_ms; World columns: fx fy fth min_gap sps wall_ms newton_iters steps median_gap (the median gap is NaN
+    when the pusher never came within d_hat of the block)."""
     v = [float(x) for x in line.split()]
     if solver == "world":
-        assert len(v) == 8, f"world push: expected 8 columns, got {len(v)}"
-        return v[0], v[1], v[2], v[3], float("nan"), v[5]
+        assert len(v) == 9, f"world push: expected 9 columns, got {len(v)}"
+        return v[0], v[1], v[2], v[3], v[8], v[5]
     assert len(v) == 7, f"mit_push: expected 7 columns, got {len(v)}"
     return v[0], v[1], v[2], v[3], v[4], v[6]
 
