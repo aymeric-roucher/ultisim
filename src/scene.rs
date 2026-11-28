@@ -13,6 +13,8 @@ pub struct LeaningBoltResult {
     pub final_tilt_deg: f64,
     pub drift_deg: f64,
     pub min_clearance_m: f64,
+    /// Steps the solver ended without converging (force residual above `abd::STALL_RESIDUAL_N`).
+    pub stalled_steps: u64,
 }
 
 #[derive(Clone, Debug)]
@@ -594,7 +596,7 @@ impl SimWorld {
             mass * (r_head * r_head / 2.0),
         ];
 
-        let mut body = AffineBody::new(pos0, rot, mass, i_diag, 3.0e-5, 2.0e9, samples);
+        let mut body = AffineBody::new(pos0, rot, mass, crate::abd::second_moments_from_inertia(i_diag), 3.0e-5, 2.0e9, samples);
         let geoms = [
             ContactGeometry::Plane {
                 point: Vec3::ZERO,
@@ -645,6 +647,7 @@ impl SimWorld {
             final_tilt_deg,
             drift_deg: (final_tilt_deg - initial_tilt_deg).abs(),
             min_clearance_m: min_clearance,
+            stalled_steps: body.stalled_steps,
         }
     }
 

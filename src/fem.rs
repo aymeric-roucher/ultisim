@@ -1,4 +1,4 @@
-use crate::math::{project_sym_psd, project_sym_psd_rel, Mat3, Vec3};
+use crate::math::{project_sym_psd, Mat3, Vec3};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Material {
@@ -15,6 +15,15 @@ impl Material {
         let mu = e / (2.0 * (1.0 + nu));
         let lam = e * nu / ((1.0 + nu) * (1.0 - 2.0 * nu));
         (mu, lam)
+    }
+
+    /// Coefficients (mu, lambda') of the energy 0.5 mu (|F|^2 - 3) - mu (J - 1) + 0.5 lambda' (J - 1)^2.
+    /// Its small-strain limit is mu eps:eps + 0.5 (lambda' - mu) tr(eps)^2, so lambda' = lambda + mu
+    /// reproduces the material's Young's modulus and Poisson ratio.
+    #[inline]
+    pub fn stable_neo_hookean(&self) -> (f64, f64) {
+        let (mu, lam) = self.lame();
+        (mu, lam + mu)
     }
 }
 
@@ -136,7 +145,7 @@ impl FemMesh {
 
     /// Evaluate Stable Neo-Hookean elastic energy and exact nodal gradient for a position vector.
     pub fn energy_and_grad(&self, x: &[Vec3], grad: &mut [Vec3]) -> f64 {
-        let (mu, lam) = self.material.lame();
+        let (mu, lam) = self.material.stable_neo_hookean();
         let mut energy = 0.0;
         for (ti, &t) in self.tets.iter().enumerate() {
             let pc = &self.precomp[ti];
@@ -180,7 +189,7 @@ impl FemMesh {
     }
 
     fn tet_hessian_impl(&self, x: &[Vec3], ti: usize, fspace_psd: bool) -> [[f64; 12]; 12] {
-        let (mu, lam) = self.material.lame();
+        let (mu, lam) = self.material.stable_neo_hookean();
         let t = self.tets[ti];
         let pc = &self.precomp[ti];
         let ds = Mat3::from_cols(x[t[1]] - x[t[0]], x[t[2]] - x[t[0]], x[t[3]] - x[t[0]]);
@@ -222,18 +231,9 @@ impl FemMesh {
         };
 
         if fspace_psd {
-            // Project the 9x9 dP/dF to PSD, then map to nodes: H = vol * B^T proj(dP/dF) B.
+            // Project the 9x9 dP/dF to PSD (closed form), then map to nodes: H = vol * B^T proj(dP/dF) B.
             // PSD by construction and equal to the exact Hessian wherever dP/dF is already PSD.
-            let mut h9 = [[0.0; 9]; 9];
-            for c in 0..9 {
-                let mut e = [[0.0; 3]; 3];
-                e[c % 3][c / 3] = 1.0;
-                let dp = dp_of(Mat3(e));
-                for r in 0..9 {
-                    h9[r][c] = dp.0[r % 3][r / 3];
-                }
-            }
-            let h9 = project_sym_psd_rel(&h9, 0.0);
+            let h9 = snh_dpdf_psd(f, mu, lam);
             let mut b = [[0.0; 9]; 12];
             for k in 0..12 {
                 for r in 0..9 {
@@ -283,9 +283,204 @@ impl FemMesh {
     }
 }
 
+/// Eigenvalues and eigenvectors (columns of the returned matrix) of a symmetric 3x3 matrix, by Jacobi sweeps.
+fn sym_eig3(a: Mat3) -> ([f64; 3], Mat3) {
+    let mut d = a.0;
+    let mut v = Mat3::IDENTITY.0;
+    for _ in 0..30 {
+        let off = d[0][1].abs() + d[0][2].abs() + d[1][2].abs();
+        if off <= 1e-15 * (d[0][0].abs() + d[1][1].abs() + d[2][2].abs()) {
+            break;
+        }
+        for (p, q) in [(0, 1), (0, 2), (1, 2)] {
+            if d[p][q] == 0.0 {
+                continue;
+            }
+            let tau = (d[q][q] - d[p][p]) / (2.0 * d[p][q]);
+            let t = tau.signum() / (tau.abs() + (1.0 + tau * tau).sqrt());
+            let c = 1.0 / (1.0 + t * t).sqrt();
+            let sn = t * c;
+            for k in 0..3 {
+                let (dkp, dkq) = (d[k][p], d[k][q]);
+                d[k][p] = c * dkp - sn * dkq;
+                d[k][q] = sn * dkp + c * dkq;
+            }
+            for k in 0..3 {
+                let (dpk, dqk) = (d[p][k], d[q][k]);
+                d[p][k] = c * dpk - sn * dqk;
+                d[q][k] = sn * dpk + c * dqk;
+            }
+            for k in 0..3 {
+                let (vkp, vkq) = (v[k][p], v[k][q]);
+                v[k][p] = c * vkp - sn * vkq;
+                v[k][q] = sn * vkp + c * vkq;
+            }
+        }
+    }
+    ([d[0][0], d[1][1], d[2][2]], Mat3(v))
+}
+
+/// Rotation-variant SVD F = U diag(s) V^T with U and V rotations (det +1): the smallest singular value carries
+/// the sign of det F. Singular values are sorted in decreasing magnitude.
+fn svd3_rotations(f: Mat3) -> (Mat3, [f64; 3], Mat3) {
+    let (vals, vecs) = sym_eig3(f.transpose().mul_mat(f));
+    let mut order = [0usize, 1, 2];
+    order.sort_by(|&a, &b| vals[b].total_cmp(&vals[a]));
+    let v0 = vecs.col(order[0]);
+    let v1 = vecs.col(order[1]);
+    let v2 = v0.cross(v1); // right-handed V
+    let s0 = vals[order[0]].max(0.0).sqrt();
+    let s1 = vals[order[1]].max(0.0).sqrt();
+    let u0 = if s0 > 0.0 { f.mul_vec(v0) * (1.0 / s0) } else { Vec3::new(1.0, 0.0, 0.0) };
+    // Gram-Schmidt keeps U orthonormal when singular values are close or tiny.
+    let mut u1 = f.mul_vec(v1);
+    u1 -= u0 * u0.dot(u1);
+    let u1 = if u1.norm() > 1e-12 * s0.max(1e-300) {
+        u1.normalized()
+    } else {
+        let pick = if u0.0[0].abs() < 0.9 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 1.0, 0.0) };
+        (pick - u0 * u0.dot(pick)).normalized()
+    };
+    let u2 = u0.cross(u1); // right-handed U
+    let s2 = u2.dot(f.mul_vec(v2)); // signed
+    (Mat3::from_cols(u0, u1, u2), [s0, s1, s2], Mat3::from_cols(v0, v1, v2))
+}
+
+/// dP/dF of the Stable Neo-Hookean energy projected to PSD in closed form (9x9, index k = row + 3 * column).
+/// In the frame of the rotation-variant SVD F = U diag(s) V^T the Hessian mu I + lam g g^T + c d2J/dF2
+/// (g = dJ/dF, c = lam (J - 1) - mu) splits into three 2x2 blocks on the off-diagonal pairs, with eigenvalues
+/// mu + c s_k (twist) and mu - c s_k (flip), and one 3x3 block on the diagonal entries; clamping each block's
+/// eigenvalues at zero is the exact PSD projection (Smith, de Goes, Kim 2019).
+pub fn snh_dpdf_psd(f: Mat3, mu: f64, lam: f64) -> [[f64; 9]; 9] {
+    let (u, s, v) = svd3_rotations(f);
+    let j = s[0] * s[1] * s[2];
+    let c = lam * (j - 1.0) - mu;
+    // K in the rotated frame, index (i, j) -> i + 3 * j.
+    let mut k = [[0.0; 9]; 9];
+    // Diagonal (scaling) block.
+    let g = [s[1] * s[2], s[0] * s[2], s[0] * s[1]];
+    let mut a = [[0.0; 3]; 3];
+    for i in 0..3 {
+        for jx in 0..3 {
+            a[i][jx] = lam * g[i] * g[jx] + if i == jx { mu } else { c * s[3 - i - jx] };
+        }
+    }
+    let (ev, evec) = sym_eig3(Mat3(a));
+    for i in 0..3 {
+        for jx in 0..3 {
+            let mut acc = 0.0;
+            for e in 0..3 {
+                acc += ev[e].max(0.0) * evec.0[i][e] * evec.0[jx][e];
+            }
+            k[i * 4][jx * 4] = acc;
+        }
+    }
+    // Off-diagonal pairs (i, j) and (j, i), third axis kk: block [[mu, -c s_kk], [-c s_kk, mu]].
+    for (i, jx, kk) in [(0usize, 1usize, 2usize), (0, 2, 1), (1, 2, 0)] {
+        let twist = (mu + c * s[kk]).max(0.0); // eigenvector (1, -1) / sqrt 2
+        let flip = (mu - c * s[kk]).max(0.0); // eigenvector (1, 1) / sqrt 2
+        let (diag, off) = (0.5 * (twist + flip), 0.5 * (flip - twist));
+        let (ij, ji) = (i + 3 * jx, jx + 3 * i);
+        k[ij][ij] = diag;
+        k[ji][ji] = diag;
+        k[ij][ji] = off;
+        k[ji][ij] = off;
+    }
+    // Rotate back: R[(r, cc), (i, jx)] = U[r][i] V[cc][jx]; H = R K R^T.
+    let mut r = [[0.0; 9]; 9];
+    for row in 0..3 {
+        for cc in 0..3 {
+            for i in 0..3 {
+                for jx in 0..3 {
+                    r[row + 3 * cc][i + 3 * jx] = u.0[row][i] * v.0[cc][jx];
+                }
+            }
+        }
+    }
+    let mut rk = [[0.0; 9]; 9];
+    for a_i in 0..9 {
+        for b_i in 0..9 {
+            let mut acc = 0.0;
+            for m in 0..9 {
+                acc += r[a_i][m] * k[m][b_i];
+            }
+            rk[a_i][b_i] = acc;
+        }
+    }
+    let mut h = [[0.0; 9]; 9];
+    for a_i in 0..9 {
+        for b_i in 0..9 {
+            let mut acc = 0.0;
+            for m in 0..9 {
+                acc += rk[a_i][m] * r[b_i][m];
+            }
+            h[a_i][b_i] = acc;
+        }
+    }
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::project_sym_psd_rel;
+
+    /// The closed-form projection must equal the Jacobi eigenvalue projection of the exact dP/dF, for stretched,
+    /// compressed, sheared, rotated, nearly degenerate and inverted deformation gradients.
+    #[test]
+    fn closed_form_psd_projection_matches_eigenvalue_projection() {
+        let mat = Material { youngs_modulus: 2.0e6, poisson_ratio: 0.45, density: 1150.0 };
+        let (mu, lam) = mat.stable_neo_hookean();
+        let mut seed = 12345u64;
+        let mut rnd = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+        };
+        let mut worst = 0.0_f64;
+        for case in 0..2000 {
+            let amp = [0.05, 0.3, 1.0, 2.0][case % 4];
+            let mut f = Mat3::IDENTITY;
+            for r in 0..3 {
+                for c in 0..3 {
+                    f.0[r][c] += amp * rnd();
+                }
+            }
+            if case % 7 == 0 {
+                f = Mat3::rot_x(rnd() * 3.0).mul_mat(f).mul_mat(Mat3::rot_z(rnd() * 3.0));
+            }
+            if case % 11 == 0 {
+                for r in 0..3 {
+                    f.0[r][2] = f.0[r][0] * (1.0 + 1e-9 * rnd()); // nearly rank deficient
+                }
+            }
+            let j = f.det();
+            let cof = f.cofactor();
+            let c_cof = lam * (j - 1.0) - mu;
+            let (f0, f1, f2) = (f.col(0), f.col(1), f.col(2));
+            let mut h9 = [[0.0; 9]; 9];
+            for c in 0..9 {
+                let mut e = [[0.0; 3]; 3];
+                e[c % 3][c / 3] = 1.0;
+                let df = Mat3(e);
+                let (d0, d1, d2) = (df.col(0), df.col(1), df.col(2));
+                let dcof = Mat3::from_cols(d1.cross(f2) + f1.cross(d2), d2.cross(f0) + f2.cross(d0), d0.cross(f1) + f0.cross(d1));
+                let dp = df * mu + cof * (lam * cof.ddot(df)) + dcof * c_cof;
+                for r in 0..9 {
+                    h9[r][c] = dp.0[r % 3][r / 3];
+                }
+            }
+            let reference = project_sym_psd_rel(&h9, 0.0);
+            let closed = snh_dpdf_psd(f, mu, lam);
+            let scale = reference.iter().flatten().map(|v| v.abs()).fold(0.0, f64::max);
+            for r in 0..9 {
+                for c in 0..9 {
+                    worst = worst.max((reference[r][c] - closed[r][c]).abs() / scale);
+                }
+            }
+        }
+        assert!(worst < 1e-8, "closed-form projection differs from the eigenvalue projection by {worst:e} (relative)");
+    }
+
 
     #[test]
     fn projected_hessian_equals_exact_when_psd_and_is_psd_when_inverted() {
@@ -314,6 +509,32 @@ mod tests {
             for j in 0..12 {
                 assert!((check[i][j] - back[i][j]).abs() < 1e-6 * scale);
             }
+        }
+    }
+
+    /// Small uniaxial stretch e with lateral contraction c * e: the stored energy must be 0.5 E e^2 V at
+    /// c = nu, and c = nu must be the energy minimum (zero lateral stress), for any Poisson ratio.
+    #[test]
+    fn small_strain_response_matches_youngs_modulus_and_poisson_ratio() {
+        for nu in [0.2, 0.3, 0.45] {
+            let mat = Material { youngs_modulus: 2.0e6, poisson_ratio: nu, density: 1150.0 };
+            let size = Vec3::new(0.02, 0.01, 0.01);
+            let mesh = FemMesh::box_tet_mesh(Vec3::ZERO, size, [2, 1, 1], mat);
+            let vol = size.0[0] * size.0[1] * size.0[2];
+            let e = 1.0e-4;
+            let energy = |c: f64| -> f64 {
+                let x: Vec<Vec3> = mesh
+                    .rest_pos
+                    .iter()
+                    .map(|p| Vec3::new(p.0[0] * (1.0 + e), p.0[1] * (1.0 - c * e), p.0[2] * (1.0 - c * e)))
+                    .collect();
+                let mut g = vec![Vec3::ZERO; x.len()];
+                mesh.energy_and_grad(&x, &mut g)
+            };
+            let w = energy(nu);
+            let expected = 0.5 * mat.youngs_modulus * e * e * vol;
+            assert!((w - expected).abs() < 0.01 * expected, "nu {nu}: energy {w:e} vs 0.5 E e^2 V = {expected:e}");
+            assert!(energy(nu - 0.03) > w && energy(nu + 0.03) > w, "nu {nu}: lateral contraction {nu} is not the energy minimum");
         }
     }
 }

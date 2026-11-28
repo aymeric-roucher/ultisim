@@ -195,7 +195,7 @@ impl TriMesh {
 }
 
 /// Uniform-density mass properties. `second_moment_com` = integral of rho (x - com)(x - com)^T dV, which is
-/// what the Affine Body mass matrix needs (its diagonal is `AffineBody::inertia_diag` in the body frame);
+/// what the Affine Body mass matrix needs (its diagonal is `AffineBody::second_moments` in the body frame);
 /// `inertia_com` is the usual rigid inertia tensor.
 #[derive(Clone, Copy, Debug)]
 pub struct MassProperties {
