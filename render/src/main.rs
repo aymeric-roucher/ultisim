@@ -311,7 +311,7 @@ fn run_loop(scene_dir: &Path, n: usize, w: u32, h: u32, steps: usize, physics: &
         "leaning" => leaning_bolt_world(8.0 + 3.0 * frac(e), opts),
         other => panic!("unknown physics {other} (hole | leaning)"),
     };
-    let threads = std::thread::available_parallelism().map(|v| v.get()).unwrap_or(1);
+    let threads = bench_threads();
     let mut batch = WorldBatch::new(make(0), (0..n).map(|e| make(e).snapshot()).collect(), threads, 1, true);
     let part = scene.desc.body_names.iter().position(|s| s == "part_bolt").expect("scene has no part_bolt");
     let base = &scene.desc.frames[0];
@@ -363,4 +363,13 @@ fn run_loop(scene_dir: &Path, n: usize, w: u32, h: u32, steps: usize, physics: &
         "{{\"physics\": \"{physics}\", \"n_envs\": {n}, \"width\": {w}, \"height\": {h}, \"control_steps\": {steps}, \"sim_s\": {:.2}, \"threads\": {threads}, \"images\": {images}, \"wall_s\": {wall:.4}, \"images_per_s\": {:.1}, \"env_control_steps_per_s\": {:.1}, \"physics_s\": {phys_s:.4}, \"pose_s\": {pose_s:.4}, \"render_s\": {render_s:.4}, \"world_steps\": {world_steps}, \"newton_iters\": {newton}, \"bytes_per_env\": {}, \"adapter\": \"{}\"}}",
         steps as f64 * CONTROL_DT, images as f64 / wall, (n * steps) as f64 / wall, batch.bytes_per_env(), r.adapter_name
     );
+}
+
+/// Worker threads: `ULTISIM_THREADS` when set (so every simulator gets the same explicit CPU count),
+/// else every core the OS reports.
+fn bench_threads() -> usize {
+    match std::env::var("ULTISIM_THREADS") {
+        Ok(v) => v.parse().expect("ULTISIM_THREADS must be a positive integer"),
+        Err(_) => std::thread::available_parallelism().expect("available_parallelism").get(),
+    }
 }
