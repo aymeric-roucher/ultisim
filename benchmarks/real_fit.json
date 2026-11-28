@@ -1,0 +1,75 @@
+{
+ "format_version": 1,
+ "what": "renderer appearance fitted on train real frames (benchmarks/real_fidelity.py); export_render_scene.py applies it by default",
+ "levers": {
+  "cameras": "calibrated",
+  "table": false,
+  "fit_lights": true,
+  "response": true,
+  "shadows": false,
+  "ss": 1
+ },
+ "light_weights": [
+  1.1749923870374914,
+  0.8831755092542153,
+  0.25518492178525776,
+  0.0
+ ],
+ "camera_response": {
+  "wrist": {
+   "gain": [
+    0.5745022732173966,
+    0.640046041321315,
+    0.635303520677844
+   ],
+   "saturation": 1.6,
+   "black": [
+    0.054227356353314556,
+    0.04042247641992581,
+    0.06934261037641554
+   ]
+  },
+  "left": {
+   "gain": [
+    0.743618066627776,
+    0.7839691376285336,
+    0.7045261641607794
+   ],
+   "saturation": 1.1162438738796698,
+   "black": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "right": {
+   "gain": [
+    0.7130187186745607,
+    0.7237320920435086,
+    0.7889431088676211
+   ],
+   "saturation": 1.1231048723605928,
+   "black": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  }
+ },
+ "held_out": {
+  "mae": 41.03190350002713,
+  "ssim": 0.5062753016267314,
+  "grad_err": 2.87597280638716,
+  "mae_wrist": 36.3148570590549,
+  "mae_left": 47.674873775906036,
+  "mae_right": 39.105979665120444
+ },
+ "current_default_held_out": {
+  "mae": 53.041520549632885,
+  "ssim": 0.45089214429883084,
+  "grad_err": 3.120349566102396,
+  "mae_wrist": 57.435721249050566,
+  "mae_left": 57.77680443657769,
+  "mae_right": 43.9120359632704
+ }
+}

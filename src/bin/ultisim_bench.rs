@@ -3,7 +3,9 @@ use std::io::{self, BufRead};
 use std::time::Instant;
 
 use ultisim::batch::{AbdBatch, AbdScene, BatchConfig, Layout, SceneKind};
-use ultisim::scene;
+use ultisim::gripper::DriveParams;
+use ultisim::replay::{replay_episode, replay_episode_world, Frame, GapTable, PartPhysics, PartWindow, WorldReplayParams};
+use ultisim::scene::{self, PushSample, RingParams, RingSample};
 use ultisim::world::SolverOptions;
 use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, PrecisionProfile, SimWorld, Vec3};
 
@@ -38,8 +40,9 @@ fn parse_line(line: &str) -> Vec<f64> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).map(String::as_str).unwrap_or("summary");
-    // `world` reads its own arguments (a scene name, then World SolverOptions key=value pairs).
-    let mut opts = Options::parse(if mode == "world" { &[] } else { args.get(2..).unwrap_or(&[]) });
+    // These modes read their own arguments (a scene name, World SolverOptions key=value pairs, batch sizes).
+    let raw_args = matches!(mode, "world" | "real_replay_world" | "spread_ring" | "spread_push" | "leaning_batch");
+    let mut opts = Options::parse(if raw_args { &[] } else { args.get(2..).unwrap_or(&[]) });
     // Precision profile (main's `--profile NAME`), given here as the option `profile=NAME`.
     let prof = PrecisionProfile::from_name(&opts.take_str("profile", "balanced"));
 
@@ -545,9 +548,197 @@ fn main() {
                 other => panic!("unknown world scene {other:?}"),
             }
         }
+        "linkage" => {
+            // 2F-140 pad poses as a function of the drive state. Stdin: one pad gap (m) per line.
+            // Stdout: driver_angle mid_xyz right_pad_xyz left_pad_xyz right_pad_normal_xyz loop_residual
+            // (gripper base frame; gaps beyond the linkage's open gap clamp to fully open).
+            let table = GapTable::new();
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let gap: f64 = line.expect("stdin read failed").trim().parse().expect("gap must be a number");
+                let st = table.state(gap);
+                let mut cols = vec![st.driver];
+                cols.extend(st.pad_midpoint().0);
+                cols.extend(st.pads[0].pos.0);
+                cols.extend(st.pads[1].pos.0);
+                cols.extend(st.pads[0].rot.col(2).0);
+                cols.push(st.residual);
+                let txt: Vec<String> = cols.iter().map(|c| format!("{c:.9e}")).collect();
+                println!("{}", txt.join(" "));
+            }
+        }
+        "real_replay_world" => {
+            // Coupled World replay of the Reality Check cell (benchmarks/real_reality_check.py --world).
+            // Args: [key=value solver options]. One episode per line:
+            // part_mesh delay v_close v_open accel stroke force_n pad_e mu table_z density spacing substeps opening0 W N
+            // then W windows of: start end x y z yaw, then N frames of: q0..q5 cmd part_width.
+            // Stdout per episode: wall_ms world_s world_frames world_steps, N openings, N held flags.
+            let opts = SolverOptions::from_kv(&args[2..]);
+            let table = GapTable::new();
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.expect("stdin read failed");
+                let mut tok = line.split_whitespace();
+                let mesh_name = tok.next().expect("real_replay_world: part mesh name").to_string();
+                let v: Vec<f64> = tok.map(|s| s.parse::<f64>().unwrap_or_else(|e| panic!("bad number {s:?}: {e}"))).collect();
+                assert!(v.len() >= 15, "real_replay_world: header too short");
+                let p = DriveParams { delay_s: v[0], v_close: v[1], v_open: v[2], accel: v[3], stroke_m: v[4], squeeze_m: 0.0, force_n: v[5] };
+                let wp = WorldReplayParams { pad_e: v[6], mu: v[7], table_z: v[8], part_density: v[9], part_spacing: v[10], opts };
+                let (substeps, opening0, nw, n) = (v[11] as usize, v[12], v[13] as usize, v[14] as usize);
+                assert_eq!(v.len(), 15 + 6 * nw + 8 * n, "real_replay_world: expected {nw} windows and {n} frames");
+                let windows: Vec<PartWindow> = (0..nw)
+                    .map(|i| {
+                        let r = &v[15 + 6 * i..21 + 6 * i];
+                        PartWindow { start: r[0] as usize, end: r[1] as usize, pos: Vec3([r[2], r[3], r[4]]), rot: Mat3::rot_z(r[5]) }
+                    })
+                    .collect();
+                let o = 15 + 6 * nw;
+                let frames: Vec<Frame> = (0..n)
+                    .map(|k| {
+                        let r = &v[o + 8 * k..o + 8 * k + 8];
+                        Frame { q: [r[0], r[1], r[2], r[3], r[4], r[5]], cmd: r[6], part_width: r[7], part_pos: Vec3::ZERO, supported: false }
+                    })
+                    .collect();
+                let mesh = scene::rc_asset_mesh(&mesh_name);
+                let t0 = Instant::now();
+                let out = replay_episode_world(&frames, 20.0, p, &mesh, &windows, wp, opening0, substeps, &table);
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                let mut cols = vec![format!("{wall_ms:.4}"), format!("{:.4}", out.world_s), out.world_frames.to_string(), out.world_steps.to_string()];
+                cols.extend(out.opening.iter().map(|o| format!("{o:.7}")));
+                cols.extend(out.held.iter().map(|&h| if h { "1".to_string() } else { "0".to_string() }));
+                println!("{}", cols.join(" "));
+            }
+        }
+        "real_replay" => {
+            // Reality Check real-episode replay (benchmarks/real_reality_check.py). One episode per line:
+            // delay v_close v_open accel stroke squeeze force_n mass mu half_height substeps opening0 want_tips N
+            // then N frames of: q0..q5 cmd part_width part_x part_y part_z supported(0/1).
+            // Stdout per episode: wall_ms, N openings, N held flags, then 3N fingertip coordinates if requested.
+            let table = GapTable::new();
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.expect("stdin read failed");
+                let v: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap_or_else(|e| panic!("bad number {s:?}: {e}")))
+                    .collect();
+                assert!(v.len() >= 14, "real_replay: header too short");
+                let p = DriveParams {
+                    delay_s: v[0],
+                    v_close: v[1],
+                    v_open: v[2],
+                    accel: v[3],
+                    stroke_m: v[4],
+                    squeeze_m: v[5],
+                    force_n: v[6],
+                };
+                let part = PartPhysics { mass: v[7], mu: v[8], half_height: v[9] };
+                let (substeps, opening0, want_tips, n) = (v[10] as usize, v[11], v[12] > 0.5, v[13] as usize);
+                assert_eq!(v.len(), 14 + 12 * n, "real_replay: expected {n} frames of 12 values");
+                let frames: Vec<Frame> = (0..n)
+                    .map(|k| {
+                        let r = &v[14 + 12 * k..26 + 12 * k];
+                        Frame {
+                            q: [r[0], r[1], r[2], r[3], r[4], r[5]],
+                            cmd: r[6],
+                            part_width: r[7],
+                            part_pos: Vec3([r[8], r[9], r[10]]),
+                            supported: r[11] > 0.5,
+                        }
+                    })
+                    .collect();
+                let t0 = Instant::now();
+                let out = replay_episode(&frames, 20.0, p, part, opening0, substeps, &table, want_tips);
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                let mut cols = vec![format!("{wall_ms:.4}")];
+                cols.extend(out.opening.iter().map(|o| format!("{o:.7}")));
+                cols.extend(out.held.iter().map(|&h| if h { "1".to_string() } else { "0".to_string() }));
+                for t in &out.fingertip {
+                    cols.extend(t.0.iter().map(|c| format!("{c:.7}")));
+                }
+                println!("{}", cols.join(" "));
+            }
+        }
+
+        "spread_ring" => {
+            // Guarded ring insertion spread (benchmarks/spread.py). One attempt per stdin line:
+            // start_height hold_s dt K then K samples of
+            // clearance chamfer floor_depth mu kp_xy kp_z kd f_stop v_down offset_x offset_y.
+            // Stdout per attempt: wall_ms, then K x (depth_m peak_fz_n final_x final_y min_gap_m).
+            let mut opts = SolverOptions::from_kv(&args[2..]);
+            opts.multi_fidelity = None;
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.expect("stdin read failed");
+                let v: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap_or_else(|e| panic!("bad number {s:?}: {e}")))
+                    .collect();
+                let k = v[3] as usize;
+                assert_eq!(v.len(), 4 + 11 * k, "spread_ring: expected {k} samples of 11 values");
+                let samples: Vec<RingSample> = (0..k)
+                    .map(|i| {
+                        let s = &v[4 + 11 * i..15 + 11 * i];
+                        RingSample {
+                            params: RingParams {
+                                clearance: s[0], chamfer: s[1], floor_depth: s[2], mu: s[3], kp_xy: s[4], kp_z: s[5],
+                                kd: s[6], f_stop: s[7], v_down: s[8],
+                            },
+                            offset: [s[9], s[10]],
+                        }
+                    })
+                    .collect();
+                let t0 = Instant::now();
+                let res = scene::world_ring_insertion_spread(v[0], v[1], v[2], &samples, opts);
+                let mut cols = vec![format!("{:.4}", t0.elapsed().as_secs_f64() * 1e3)];
+                for r in &res {
+                    cols.push(format!("{:.7e} {:.5} {:.7e} {:.7e} {:.4e}", r.depth_m, r.peak_fz_n, r.final_xy[0], r.final_xy[1], r.min_gap_m));
+                }
+                println!("{}", cols.join(" "));
+            }
+        }
+        "spread_push" => {
+            // Push spread (benchmarks/spread.py): one scenario per stdin line,
+            // obj_x obj_y obj_th dt N tip_x0 tip_y0 ... K then K samples of
+            // mu_static mu_kinetic v_stribeck mu_pusher dx dy dtheta (table friction, pusher friction, placement).
+            // Stdout per scenario: wall_ms, then K x (final_x final_y final_th min_gap_m). Solver options as key=value args.
+            let opts = SolverOptions::from_kv(&args[2..]);
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.expect("stdin read failed");
+                let v: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap_or_else(|e| panic!("bad number {s:?}: {e}")))
+                    .collect();
+                let n = v[4] as usize;
+                let tips: Vec<[f64; 2]> = (0..n).map(|k| [v[5 + 2 * k], v[6 + 2 * k]]).collect();
+                let k_at = 5 + 2 * n;
+                let k = v[k_at] as usize;
+                assert_eq!(v.len(), k_at + 1 + 7 * k, "spread_push: expected {k} samples of 7 values");
+                let samples: Vec<PushSample> = (0..k)
+                    .map(|i| {
+                        let s = &v[k_at + 1 + 7 * i..k_at + 8 + 7 * i];
+                        PushSample {
+                            table: FrictionParams { mu_static: s[0], mu_kinetic: s[1], v_stribeck: s[2], eps_v: 2.0e-4 },
+                            mu_pusher: s[3],
+                            offset: [s[4], s[5], s[6]],
+                        }
+                    })
+                    .collect();
+                let t0 = Instant::now();
+                let res = scene::world_planar_push_spread([v[0], v[1]], v[2], &tips, v[3], [0.045, 0.045], 0.837, 0.00475, &samples, opts);
+                let mut cols = vec![format!("{:.4}", t0.elapsed().as_secs_f64() * 1e3)];
+                for r in &res {
+                    cols.push(format!("{:.8} {:.8} {:.8} {:.6e}", r.final_xy[0], r.final_xy[1], r.final_theta, r.min_gap_m));
+                }
+                println!("{}", cols.join(" "));
+            }
+        }
         "throughput_batch" => throughput_batch(),
         "ultibench_leaning_batch" => ultibench_leaning_batch(),
         "pool_ablation" => pool_ablation(),
+        "world_batch" => world_batch(),
+        "leaning_batch" => leaning_batch(args[2].parse().unwrap(), args[3].parse().unwrap()),
         other => panic!("unknown mode: {other}"),
     }
 }
@@ -637,7 +828,7 @@ fn ground_truth_metric(kind: SceneKind, r: &Run) -> f64 {
 }
 
 fn throughput_batch() {
-    let max_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let max_threads = bench_threads();
     let scenes: [(&str, SceneKind, usize, usize); 2] = [
         ("chamfer_hole", SceneKind::ChamferHole { jitter_m: 0.0015 }, 16, 80),
         ("leaning_bolt", SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 }, 10, 1200),
@@ -724,7 +915,7 @@ fn throughput_batch() {
 /// steps at 10); the reference config must reproduce it bit for bit.
 fn ultibench_leaning_batch() {
     let tilts = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0];
-    let max_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let max_threads = bench_threads();
     let configs = [
         ("reference", BatchConfig { threads: 1, layout: Layout::Aos, max_newton: 10, chunk: 0, pool: false }),
         ("full_fast", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 10, chunk: 1, pool: true }),
@@ -795,7 +986,7 @@ fn cpu_seconds() -> f64 {
 /// runs, plus process CPU time (user + system), which counts thread creation and wake-up work whatever the
 /// background load. Then the bare dispatch cost: empty jobs, one per thread.
 fn pool_ablation() {
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let threads = bench_threads();
     let kind = SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 };
     let steps = 200;
     let reps = 7;
@@ -860,5 +1051,104 @@ fn pool_ablation() {
     println!(
         "{{\"scene\": \"leaning bolt, 200 steps of 50 ms\", \"threads\": {threads}, \"timing\": \"minimum of {reps} interleaved runs (wall time and process CPU time of step calls), bitwise equal results\", \"rows\": [{}], \"bare_dispatch_{threads}_empty_jobs\": {{{}}}}}",
         rows.join(", "), bare.join(", ")
+    );
+}
+
+/// World environments through `WorldBatch` (persistent pool, one env per job), 1 s of simulated time in
+/// 50 ms control steps, against advancing the same Worlds one after the other on one thread. Minimum
+/// wall time of 3 runs; work counts (World steps, Newton iterations) are summed over environments.
+fn world_batch() {
+    use ultisim::batch::WorldBatch;
+    use ultisim::scene::{hole_insertion_world, leaning_bolt_world};
+    use ultisim::world::World;
+    let threads = bench_threads();
+    let opts = SolverOptions::fast();
+    let frac = |e: usize| ((e * 7919) % 1000) as f64 / 999.0 * 2.0 - 1.0;
+    let scenes: [(&str, Box<dyn Fn(usize) -> World>); 2] = [
+        ("leaning_bolt", Box::new(move |e| leaning_bolt_world(8.0 + 3.0 * frac(e), opts))),
+        ("bolt_in_hole", Box::new(move |_| hole_insertion_world(false, [0.0, 0.0], opts))),
+    ];
+    let steps = 20;
+    let mut out = Vec::new();
+    for (name, make) in &scenes {
+        let mut rows = Vec::new();
+        for &n in &[1usize, 4, 16, 64, 256, 1024] {
+            let states: Vec<_> = (0..n).map(|e| make(e).snapshot()).collect();
+            let mut best = f64::INFINITY;
+            let mut last = None;
+            for _ in 0..3 {
+                let mut batch = WorldBatch::new(make(0), states.clone(), threads, 1, true);
+                let t0 = Instant::now();
+                for k in 1..=steps {
+                    batch.advance_to(k as f64 * 0.05);
+                }
+                best = best.min(t0.elapsed().as_secs_f64());
+                last = Some(batch);
+            }
+            let batch = last.unwrap();
+            let serial = if n <= 64 {
+                let mut s_best = f64::INFINITY;
+                let mut equal = true;
+                for _ in 0..3 {
+                    let t0 = Instant::now();
+                    let fin: Vec<_> = (0..n).map(|e| {
+                        let mut w = make(e);
+                        for k in 1..=steps {
+                            w.advance_to(k as f64 * 0.05);
+                        }
+                        w.snapshot()
+                    }).collect();
+                    s_best = s_best.min(t0.elapsed().as_secs_f64());
+                    equal &= fin == batch.states;
+                }
+                format!("\"serial_one_thread_env_steps_per_s\": {:.1}, \"batch_speedup_vs_serial\": {:.2}, \"bitwise_equal_to_serial\": {equal}", (n * steps) as f64 / s_best, s_best / best)
+            } else {
+                "\"serial_one_thread_env_steps_per_s\": null".into()
+            };
+            let world_steps: usize = batch.states.iter().map(|s| s.stats.steps).sum();
+            let newton: usize = batch.states.iter().map(|s| s.stats.newton_iters).sum();
+            rows.push(format!(
+                "{{\"n_envs\": {n}, \"wall_s\": {best:.4}, \"env_control_steps_per_s\": {:.1}, \"world_steps\": {world_steps}, \"newton_iters\": {newton}, \"world_steps_per_s\": {:.1}, \"bytes_per_env\": {}, \"total_state_bytes\": {}, {serial}}}",
+                (n * steps) as f64 / best, world_steps as f64 / best, batch.bytes_per_env(), batch.bytes_per_env() * n
+            ));
+        }
+        out.push(format!("\"{name}\": [{}]", rows.join(", ")));
+    }
+    println!(
+        "{{\"what\": \"WorldBatch, SolverOptions::fast, 1 s simulated in 50 ms control steps (adaptive inner steps), {threads} threads on the persistent pool\", \"timing\": \"minimum of 3 runs\", {}}}",
+        out.join(", ")
+    );
+}
+
+/// Worker threads: `ULTISIM_THREADS` when set (so every simulator gets the same explicit CPU count),
+/// else every core the OS reports.
+fn bench_threads() -> usize {
+    match std::env::var("ULTISIM_THREADS") {
+        Ok(v) => v.parse().expect("ULTISIM_THREADS must be a positive integer"),
+        Err(_) => std::thread::available_parallelism().expect("available_parallelism").get(),
+    }
+}
+
+/// Leaning bolt (8 deg +- 3 deg past tip-over), `n` environments for `steps` 50 ms steps on
+/// `bench_threads()` threads (pool, SoA, dynamic 8-env chunks; one thread: the serial path). Prints
+/// construction time, stepping wall time after the first 5 steps (as the other simulators), and the creep (mean |tilt change| from step 5 to the end).
+fn leaning_batch(n: usize, steps: usize) {
+    let threads = bench_threads();
+    let kind = SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 };
+    let cfg = BatchConfig { threads, layout: Layout::Soa, max_newton: 10, chunk: 8, pool: threads > 1 };
+    let t0 = Instant::now();
+    let mut batch = AbdBatch::new(AbdScene::new(kind), n, cfg, 1000);
+    let init_s = t0.elapsed().as_secs_f64();
+    batch.step_n(5);
+    let tilt5: Vec<f64> = (0..n).map(|i| tilt_deg(&batch.q(i))).collect();
+    let t1 = Instant::now();
+    for _ in 5..steps {
+        batch.step();
+    }
+    let wall = t1.elapsed().as_secs_f64();
+    let creep = (0..n).map(|i| (tilt_deg(&batch.q(i)) - tilt5[i]).abs()).sum::<f64>() / n as f64;
+    println!(
+        "{{\"simulator\": \"ultisim\", \"n_envs\": {n}, \"threads\": {threads}, \"control_steps\": {steps}, \"init_s\": {init_s:.6}, \"wall_s_after_step_5\": {wall:.6}, \"env_steps_per_s\": {:.1}, \"mean_abs_tilt_change_deg\": {creep:.6}}}",
+        (n * (steps - 5)) as f64 / wall
     );
 }
