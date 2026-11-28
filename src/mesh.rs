@@ -555,14 +555,26 @@ impl MeshSdf {
         }
     }
 
-    /// Contact query: exact signed distance and outward normal when |d| < exact_band, grid value beyond.
+    /// Contact query: exact signed distance and outward normal when |d| < exact_band; beyond, a same-sign
+    /// lower bound of |d| (trilinear value shrunk by its error bound sqrt(3) h), which continuous collision
+    /// (conservative advancement) needs.
     pub fn signed_distance_and_normal(&self, p: Vec3) -> (f64, Vec3) {
+        let err = 3f64.sqrt() * self.h;
         let (g, n, in_band) = self.grid_value(p);
-        if in_band && g.abs() < self.band + 3f64.sqrt() * self.h {
+        if !in_band {
+            (g, n)
+        } else if g.abs() < self.band + err {
             self.exact(p)
         } else {
-            (g, n)
+            (g - err * g.signum(), n)
         }
+    }
+}
+
+/// A mesh field as a World contact shape (body-local frame for bodies and kinematics, world for statics).
+impl crate::world::Sdf for MeshSdf {
+    fn sdf(&self, p: Vec3) -> (f64, Vec3) {
+        self.signed_distance_and_normal(p)
     }
 }
 
@@ -966,6 +978,8 @@ mod tests {
                 if d.abs() < band {
                     assert_eq!(dh, d, "{name}: hybrid must be exact inside the band");
                 }
+                // The World's conservative advancement (continuous collision) needs a same-sign lower bound.
+                assert!(dh * d > 0.0 && dh.abs() <= d.abs() + 1e-12, "{name}: hybrid {dh} overestimates exact {d} at {p:?}");
                 if in_band {
                     max_grid_err = max_grid_err.max((dg - d).abs());
                     assert!((dg - d).abs() <= 3f64.sqrt() * h + 1e-9, "{name}: grid err {} > bound", (dg - d).abs());
