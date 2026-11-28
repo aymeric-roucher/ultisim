@@ -128,6 +128,16 @@ impl Pose {
         self.r.transpose().mul_vec(x - self.t)
     }
 
+    /// Composition: apply `o`, then `self`.
+    pub fn mul(&self, o: &Pose) -> Pose {
+        Pose { r: self.r.mul_mat(o.r), t: self.r.mul_vec(o.t) + self.t }
+    }
+
+    pub fn inverse(&self) -> Pose {
+        let rt = self.r.transpose();
+        Pose { r: rt, t: -rt.mul_vec(self.t) }
+    }
+
     /// Geodesic interpolation (screw-free: rotation by slerp, translation linear).
     pub fn lerp(a: &Pose, b: &Pose, s: f64) -> Pose {
         let w = a.r.transpose().mul_mat(b.r).log_so3();
@@ -779,10 +789,6 @@ impl World {
     /// Flat copy of the dynamic state (positions then velocities, 3 numbers per block).
     pub fn state(&self) -> Vec<f64> {
         self.x.iter().chain(&self.v).flat_map(|b| b.0).collect()
-    }
-
-    pub fn is_fine(&self, b: usize) -> bool {
-        self.fine[b]
     }
 
     fn rebuild(&mut self) {

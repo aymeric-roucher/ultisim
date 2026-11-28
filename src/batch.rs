@@ -44,7 +44,7 @@ pub enum SceneKind {
     /// Bolt contact ring dropped into a 45-deg chamfered hole (as `SimWorld::run_hole_insertion_test`),
     /// with the start offset jittered by up to `jitter_m` per axis.
     ChamferHole { jitter_m: f64 },
-    /// M24x70 bolt leaning on a fixture wall (as `SimWorld::run_leaning_bolt_test`), lean angle
+    /// M24x70 bolt leaning on a fixture wall (as `SimWorld::run_leaning_bolt_with_profile`), lean angle
     /// `lean_deg` past tip-over, jittered by up to `jitter_deg`.
     LeaningBolt { lean_deg: f64, jitter_deg: f64 },
 }

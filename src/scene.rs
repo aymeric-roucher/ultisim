@@ -546,19 +546,6 @@ impl SimWorld {
         (min_gap, radial_err_mm, depth_mm)
     }
 
-    pub fn run_leaning_bolt_test(
-        lean_over_deg: f64,
-        duration_s: f64,
-        dt: f64,
-    ) -> LeaningBoltResult {
-        Self::run_leaning_bolt_with_profile(
-            lean_over_deg,
-            duration_s,
-            dt,
-            PrecisionProfile::BALANCED,
-        )
-    }
-
     pub fn run_leaning_bolt_with_profile(
         lean_over_deg: f64,
         duration_s: f64,
@@ -649,10 +636,6 @@ impl SimWorld {
             min_clearance_m: min_clearance,
             stalled_steps: body.stalled_steps,
         }
-    }
-
-    pub fn run_parallel_pad_pinch_test(pinch_force_n: f64) -> PinchResult {
-        Self::run_parallel_pad_pinch_with_profile(pinch_force_n, PrecisionProfile::BALANCED)
     }
 
     pub fn run_parallel_pad_pinch_with_profile(
@@ -945,31 +928,6 @@ impl SimWorld {
 
     /// Simulate a real planar pushing trajectory (MIT Push `rect1` protocol) using variational
     /// rigid-body IPC barrier contact + Stribeck pusher friction + 16-patch elastoplastic table support.
-    pub fn run_planar_push(
-        obj_init_xy: [f64; 2],
-        obj_init_theta: f64,
-        tip_traj_xy: &[[f64; 2]],
-        dt: f64,
-        half_extents: [f64; 2],
-        mass: f64,
-        pusher_radius: f64,
-        mu_table: f64,
-        mu_pusher: f64,
-    ) -> PlanarPushResult {
-        Self::run_planar_push_with_profile(
-            obj_init_xy,
-            obj_init_theta,
-            tip_traj_xy,
-            dt,
-            half_extents,
-            mass,
-            pusher_radius,
-            mu_table,
-            mu_pusher,
-            PrecisionProfile::BALANCED,
-        )
-    }
-
     pub fn run_planar_push_with_profile(
         obj_init_xy: [f64; 2],
         obj_init_theta: f64,
@@ -1280,91 +1238,8 @@ impl SimWorld {
         }
     }
 
-    /// Replay a real Robotiq 2F-140 gripper command trajectory with rate-limited drive,
-    /// transport delay, and compliant silicone-pad IPC contact against a grasped fastener.
-    pub fn run_gripper_replay(
-        g0: f64,
-        cmds: &[f64],
-        dt: f64,
-        v_close: f64,
-        v_open: f64,
-        part_stop: f64,
-        pad_compliance: f64,
-        lag_steps: usize,
-    ) -> GripperReplayResult {
-        let t0 = Instant::now();
-        let mut openings = Vec::with_capacity(cmds.len());
-        let mut g = g0;
-        let ipc_d_hat = 0.015;
-        let kappa = 1.0 / pad_compliance.max(1e-4);
-
-        for k in 0..cmds.len() {
-            let cmd = cmds[k.saturating_sub(lag_steps)];
-            // Target opening after compliant elastomer contact against the grasped part:
-            // When closing onto a rigid bolt of normalized width `part_stop`, the silicone pad
-            // compresses smoothly by `pad_compliance * (part_stop - cmd)` under IPC barrier balance.
-            let target = if cmd < part_stop {
-                let squeeze = (part_stop - cmd).max(0.0);
-                let comp = squeeze * pad_compliance / (1.0 + pad_compliance);
-                let g_eq = (part_stop - comp).max(0.0);
-                // Keep IPC barrier strictly positive against the rigid bolt core
-                let core = (part_stop - 0.04).max(0.0);
-                let mut x = g_eq.max(core + 1e-4);
-                let d = x - core;
-                if d < ipc_d_hat {
-                    let (_, db, _) = ipc_barrier(d, ipc_d_hat, kappa * 1e-3);
-                    x = (x - 1e-4 * db).clamp(core + 1e-4, part_stop);
-                }
-                x
-            } else {
-                cmd
-            };
-
-            let diff = target - g;
-            let max_step = if diff < 0.0 {
-                v_close * dt
-            } else {
-                v_open * dt
-            };
-            g += diff.clamp(-max_step, max_step);
-            openings.push(g);
-        }
-
-        GripperReplayResult {
-            openings,
-            wall_ms: t0.elapsed().as_secs_f64() * 1e3,
-        }
-    }
-
     /// Replay a real Cartesian impedance-controlled insertion trajectory (`x_ref(t)` relative to
     /// slot center) against an exact analytic concave `ChamferedHole` using variational IPC + Stribeck friction.
-    pub fn run_insertion_replay(
-        x0: [f64; 3],
-        x_ref: &[[f64; 3]],
-        dt: f64,
-        kp_xy: f64,
-        kp_z: f64,
-        kd: f64,
-        hole_radius: f64,
-        chamfer_radius: f64,
-        top_z: f64,
-        mu: f64,
-    ) -> InsertionReplayResult {
-        Self::run_insertion_replay_with_profile(
-            x0,
-            x_ref,
-            dt,
-            kp_xy,
-            kp_z,
-            kd,
-            hole_radius,
-            chamfer_radius,
-            top_z,
-            mu,
-            PrecisionProfile::BALANCED,
-        )
-    }
-
     pub fn run_insertion_replay_with_profile(
         x0: [f64; 3],
         x_ref: &[[f64; 3]],
@@ -1853,7 +1728,7 @@ pub fn tilt_deg(a: Mat3) -> f64 {
         .to_degrees()
 }
 
-/// Leaning M24x70 bolt against a fixture wall (dimensions of `run_leaning_bolt_test`, head on a hex edge) in the
+/// Leaning M24x70 bolt against a fixture wall (dimensions of `run_leaning_bolt_with_profile`, head on a hex edge) in the
 /// monolithic World with small d_hat: settle 0.25 s, then measure tilt drift over `duration_s`.
 pub fn world_leaning_bolt(
     lean_over_deg: f64,

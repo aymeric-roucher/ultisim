@@ -1,6 +1,6 @@
 """MuJoCo batched physics on the leaning-bolt scene, for the throughput_batch comparison.
 
-Same model as benchmarks/compare_vs_mujoco.py run_mujoco_leaning_bolt (rc_engine-like options, 5 ms timestep,
+A box bolt leaning on a wall (rc_engine-like options, 5 ms timestep,
 10 substeps per 50 ms control step), 256 environments with the lean angle jittered by up to +-3 deg like ultisim's
 batch, stepped with mujoco.rollout (C++ thread pool) for 60 s of simulated time. Throughput is reported in 50 ms
 control steps per second, the unit of ultisim's env_steps_per_s for this scene (one ultisim step = 50 ms).

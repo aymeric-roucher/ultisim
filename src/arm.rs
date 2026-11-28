@@ -3,34 +3,11 @@
 //! The arm is a prescribed body: measured joints in, link and tool poses out (no arm dynamics).
 
 use crate::math::{Mat3, Vec3};
+use crate::world::Pose;
 
-/// Rigid transform x_parent = rot * x_child + pos.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pose {
-    pub rot: Mat3,
-    pub pos: Vec3,
-}
-
-impl Pose {
-    pub const IDENTITY: Pose = Pose { rot: Mat3::IDENTITY, pos: Vec3::ZERO };
-
-    /// MuJoCo-style (pos, quat w x y z); the quaternion is normalised as MuJoCo's compiler does.
-    pub fn from_pos_quat(pos: [f64; 3], quat: [f64; 4]) -> Pose {
-        Pose { rot: quat_to_mat(quat), pos: Vec3(pos) }
-    }
-
-    pub fn mul(&self, o: &Pose) -> Pose {
-        Pose { rot: self.rot.mul_mat(o.rot), pos: self.rot.mul_vec(o.pos) + self.pos }
-    }
-
-    pub fn apply(&self, p: Vec3) -> Vec3 {
-        self.rot.mul_vec(p) + self.pos
-    }
-
-    pub fn inverse(&self) -> Pose {
-        let rt = self.rot.transpose();
-        Pose { rot: rt, pos: -rt.mul_vec(self.pos) }
-    }
+/// MuJoCo-style (pos, quat w x y z); the quaternion is normalised as MuJoCo's compiler does.
+pub fn pos_quat(pos: [f64; 3], quat: [f64; 4]) -> Pose {
+    Pose::new(quat_to_mat(quat), Vec3(pos))
 }
 
 pub fn quat_to_mat(q: [f64; 4]) -> Mat3 {
@@ -75,9 +52,9 @@ const TOOL0: [f64; 4] = [0.5, 0.5, 0.5, 0.5];
 /// spacer, 2f140.xml base_mount z 7 mm).
 pub fn tool0_to_gripper_mount() -> Pose {
     let yaw = 7.0 * std::f64::consts::PI / 8.0;
-    let mount = Pose::from_pos_quat([0.0; 3], [(yaw / 2.0).cos(), 0.0, 0.0, (yaw / 2.0).sin()]);
-    let spacer = Pose::from_pos_quat([0.0, 0.0, 0.0244], [1.0, 0.0, 0.0, 0.0]);
-    let base_mount = Pose::from_pos_quat([0.0, 0.0, 0.007], [1.0, 0.0, 0.0, 0.0]);
+    let mount = pos_quat([0.0; 3], [(yaw / 2.0).cos(), 0.0, 0.0, (yaw / 2.0).sin()]);
+    let spacer = pos_quat([0.0, 0.0, 0.0244], [1.0, 0.0, 0.0, 0.0]);
+    let base_mount = pos_quat([0.0, 0.0, 0.007], [1.0, 0.0, 0.0, 0.0]);
     mount.mul(&spacer).mul(&base_mount)
 }
 
@@ -86,7 +63,7 @@ const GRIPPER_BASE_IN_MOUNT: ([f64; 3], [f64; 4]) = ([0.0, 0.0, 0.0038], [1.0, 0
 
 /// tool0 -> Robotiq 2F-140 `base` body.
 pub fn tool0_to_gripper_base() -> Pose {
-    tool0_to_gripper_mount().mul(&Pose::from_pos_quat(GRIPPER_BASE_IN_MOUNT.0, GRIPPER_BASE_IN_MOUNT.1))
+    tool0_to_gripper_mount().mul(&pos_quat(GRIPPER_BASE_IN_MOUNT.0, GRIPPER_BASE_IN_MOUNT.1))
 }
 
 /// MuJoCo body names of `arm_body_poses`, in order.
@@ -108,37 +85,22 @@ pub const ARM_BODIES: [&str; 11] = [
 /// needs to pose the arm meshes and the wrist camera).
 pub fn arm_body_poses(q: &[f64; 6]) -> [Pose; 11] {
     let mut out = [Pose::IDENTITY; 11];
-    let mut cur = Pose::from_pos_quat(BASE_INERTIA.0, BASE_INERTIA.1);
+    let mut cur = pos_quat(BASE_INERTIA.0, BASE_INERTIA.1);
     out[0] = cur;
     for (i, (p, quat)) in LINKS.iter().enumerate() {
-        cur = cur.mul(&Pose::from_pos_quat(*p, *quat));
-        cur.rot = cur.rot.mul_mat(Mat3::rot_z(q[i]));
+        cur = cur.mul(&pos_quat(*p, *quat));
+        cur.r = cur.r.mul_mat(Mat3::rot_z(q[i]));
         out[1 + i] = cur;
     }
-    out[7] = cur.mul(&Pose::from_pos_quat([0.0; 3], FLANGE));
-    out[8] = out[7].mul(&Pose::from_pos_quat([0.0; 3], TOOL0));
+    out[7] = cur.mul(&pos_quat([0.0; 3], FLANGE));
+    out[8] = out[7].mul(&pos_quat([0.0; 3], TOOL0));
     out[9] = out[8].mul(&tool0_to_gripper_mount());
-    out[10] = out[9].mul(&Pose::from_pos_quat(GRIPPER_BASE_IN_MOUNT.0, GRIPPER_BASE_IN_MOUNT.1));
-    out
-}
-
-/// World (UR base_link) poses of the six joint bodies after their rotation, then tool0.
-pub fn ur12e_fk(q: &[f64; 6]) -> [Pose; 7] {
-    let mut out = [Pose::IDENTITY; 7];
-    let mut cur = Pose::from_pos_quat(BASE_INERTIA.0, BASE_INERTIA.1);
-    for (i, (p, quat)) in LINKS.iter().enumerate() {
-        cur = cur.mul(&Pose::from_pos_quat(*p, *quat));
-        cur.rot = cur.rot.mul_mat(Mat3::rot_z(q[i]));
-        out[i] = cur;
-    }
-    out[6] = cur
-        .mul(&Pose::from_pos_quat([0.0; 3], FLANGE))
-        .mul(&Pose::from_pos_quat([0.0; 3], TOOL0));
+    out[10] = out[9].mul(&pos_quat(GRIPPER_BASE_IN_MOUNT.0, GRIPPER_BASE_IN_MOUNT.1));
     out
 }
 
 pub fn tool0_pose(q: &[f64; 6]) -> Pose {
-    ur12e_fk(q)[6]
+    arm_body_poses(q)[8]
 }
 
 pub fn gripper_base_pose(q: &[f64; 6]) -> Pose {
@@ -148,11 +110,10 @@ pub fn gripper_base_pose(q: &[f64; 6]) -> Pose {
 /// Geometric Jacobian of a point rigidly attached to the last link, in world coordinates:
 /// rows 0..3 linear velocity, rows 3..6 angular velocity; column j is joint j.
 pub fn geometric_jacobian(q: &[f64; 6], point: Vec3) -> [[f64; 6]; 6] {
-    let frames = ur12e_fk(q);
     let mut j = [[0.0; 6]; 6];
-    for (c, f) in frames[..6].iter().enumerate() {
-        let z = f.rot.col(2);
-        let lin = z.cross(point - f.pos);
+    for (c, f) in arm_body_poses(q)[1..7].iter().enumerate() {
+        let z = f.r.col(2);
+        let lin = z.cross(point - f.t);
         for r in 0..3 {
             j[r][c] = lin.0[r];
             j[r + 3][c] = z.0[r];
@@ -188,10 +149,10 @@ mod tests {
             let q: [f64; 6] = r[0..6].try_into().unwrap();
             let t = tool0_pose(&q);
             let g = gripper_base_pose(&q);
-            pos_err = pos_err.max((t.pos - Vec3([r[6], r[7], r[8]])).norm());
-            pos_err = pos_err.max((g.pos - Vec3([r[18], r[19], r[20]])).norm());
-            rot_err = rot_err.max(max_rot_err(t.rot, &r[9..18])).max(max_rot_err(g.rot, &r[21..30]));
-            let jac = geometric_jacobian(&q, t.pos);
+            pos_err = pos_err.max((t.t - Vec3([r[6], r[7], r[8]])).norm());
+            pos_err = pos_err.max((g.t - Vec3([r[18], r[19], r[20]])).norm());
+            rot_err = rot_err.max(max_rot_err(t.r, &r[9..18])).max(max_rot_err(g.r, &r[21..30]));
+            let jac = geometric_jacobian(&q, t.t);
             for k in 0..18 {
                 let (row, col) = (k / 6, k % 6);
                 jac_err = jac_err.max((jac[row][col] - r[30 + k]).abs());
@@ -215,8 +176,8 @@ mod tests {
             let q: [f64; 6] = r[0..6].try_into().unwrap();
             for (b, pose) in arm_body_poses(&q).iter().enumerate() {
                 let o = 6 + b * 12;
-                pos_err = pos_err.max((pose.pos - Vec3([r[o], r[o + 1], r[o + 2]])).norm());
-                rot_err = rot_err.max(max_rot_err(pose.rot, &r[o + 3..o + 12]));
+                pos_err = pos_err.max((pose.t - Vec3([r[o], r[o + 1], r[o + 2]])).norm());
+                rot_err = rot_err.max(max_rot_err(pose.r, &r[o + 3..o + 12]));
             }
         }
         println!("UR12e bodies vs MuJoCo: pos {pos_err:.3e} m, rot {rot_err:.3e}");
