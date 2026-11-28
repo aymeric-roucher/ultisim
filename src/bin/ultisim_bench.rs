@@ -4,7 +4,7 @@ use std::time::Instant;
 use ultisim::batch::{AbdBatch, AbdScene, BatchConfig, Layout, SceneKind};
 use ultisim::gripper::DriveParams;
 use ultisim::replay::{replay_episode, Frame, GapTable, PartPhysics};
-use ultisim::scene::{self, PushSample};
+use ultisim::scene::{self, PushSample, RingParams, RingSample};
 use ultisim::world::SolverOptions;
 use ultisim::{FrictionParams, SimWorld, Vec3};
 
@@ -300,6 +300,43 @@ fn main() {
             }
         }
 
+        "spread_ring" => {
+            // Guarded ring insertion spread (benchmarks/spread.py). One attempt per stdin line:
+            // start_height hold_s dt K then K samples of
+            // clearance chamfer floor_depth mu kp_xy kp_z kd f_stop v_down offset_x offset_y.
+            // Stdout per attempt: wall_ms, then K x (depth_m peak_fz_n final_x final_y min_gap_m).
+            let mut opts = SolverOptions::from_kv(&args[2..]);
+            opts.multi_fidelity = None;
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.expect("stdin read failed");
+                let v: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap_or_else(|e| panic!("bad number {s:?}: {e}")))
+                    .collect();
+                let k = v[3] as usize;
+                assert_eq!(v.len(), 4 + 11 * k, "spread_ring: expected {k} samples of 11 values");
+                let samples: Vec<RingSample> = (0..k)
+                    .map(|i| {
+                        let s = &v[4 + 11 * i..15 + 11 * i];
+                        RingSample {
+                            params: RingParams {
+                                clearance: s[0], chamfer: s[1], floor_depth: s[2], mu: s[3], kp_xy: s[4], kp_z: s[5],
+                                kd: s[6], f_stop: s[7], v_down: s[8],
+                            },
+                            offset: [s[9], s[10]],
+                        }
+                    })
+                    .collect();
+                let t0 = Instant::now();
+                let res = scene::world_ring_insertion_spread(v[0], v[1], v[2], &samples, opts);
+                let mut cols = vec![format!("{:.4}", t0.elapsed().as_secs_f64() * 1e3)];
+                for r in &res {
+                    cols.push(format!("{:.7e} {:.5} {:.7e} {:.7e} {:.4e}", r.depth_m, r.peak_fz_n, r.final_xy[0], r.final_xy[1], r.min_gap_m));
+                }
+                println!("{}", cols.join(" "));
+            }
+        }
         "spread_push" => {
             // Push spread (benchmarks/spread.py): one scenario per stdin line,
             // obj_x obj_y obj_th dt N tip_x0 tip_y0 ... K then K samples of

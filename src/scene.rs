@@ -1158,7 +1158,7 @@ impl SimWorld {
 
 // ===================== Monolithic World scenes =====================
 
-use crate::world::{Body, BoxShape, CylinderZ, Pose, Sdf, SolverOptions, World};
+use crate::world::{Body, BoxShape, CylinderZ, Pose, Sdf, SolverOptions, Spring, World};
 use std::sync::Arc;
 
 #[derive(Clone, Debug)]
@@ -1661,4 +1661,141 @@ fn push_run(w: &mut World, tip_traj_xy: &[[f64; 2]], dt: f64) -> PlanarPushResul
         min_gap_m: w.stats.min_gap,
         steps_per_sec: 0.0,
     }
+}
+
+/// Guarded impedance insertion: geometry, friction, impedance gains and the guarded-move law.
+/// The ring is reduced to its centre in configuration space: `clearance` is the radial clearance
+/// (hole radius minus ring radius), the chamfer is 45 deg and `chamfer` wide.
+#[derive(Clone, Copy, Debug)]
+pub struct RingParams {
+    pub clearance: f64,
+    pub chamfer: f64,
+    pub floor_depth: f64,
+    pub mu: f64,
+    pub kp_xy: f64,
+    pub kp_z: f64,
+    pub kd: f64,
+    /// The descent stops (reference holds) once the vertical contact force reaches this.
+    pub f_stop: f64,
+    pub v_down: f64,
+}
+
+/// One spread sample: parameters and the commanded xy offset of the ring from the hole axis.
+#[derive(Clone, Copy, Debug)]
+pub struct RingSample {
+    pub params: RingParams,
+    pub offset: [f64; 2],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RingOutcome {
+    /// Deepest point reached below the surface.
+    pub depth_m: f64,
+    pub peak_fz_n: f64,
+    /// Final ring centre relative to the hole axis.
+    pub final_xy: [f64; 2],
+    pub min_gap_m: f64,
+}
+
+/// Exact distance field of a bottomless bore with a 45 deg chamfer, surface z = 0, axis at `center`: the
+/// (r, z) profile bore wall -> chamfer -> top face, distance to the nearest segment, so it is continuous with
+/// a continuous normal off the profile (all its corners are convex seen from the cavity). The floor is a
+/// separate plane: one distance field for the concave floor-wall corner would switch normals at the bisector. (ContactGeometry::ChamferedHole switches between the
+/// infinite cone plane and the bore wall at the chamfer bottom, a jump of the distance inside the bore that
+/// stalls Newton when a ring slides past that edge.)
+#[derive(Clone, Copy, Debug)]
+pub struct ChamferBore {
+    pub center: [f64; 2],
+    pub radius: f64,
+    pub chamfer: f64,
+}
+
+impl Sdf for ChamferBore {
+    fn sdf(&self, p: Vec3) -> (f64, Vec3) {
+        let (dx, dy, z) = (p.0[0] - self.center[0], p.0[1] - self.center[1], p.0[2]);
+        let r = dx.hypot(dy);
+        let (ux, uy) = if r > 1e-15 { (dx / r, dy / r) } else { (1.0, 0.0) };
+        let (hr, c) = (self.radius, self.chamfer);
+        let far = hr + c + 1.0 + r;
+        let pts = [(hr, -1.0 + z.min(0.0)), (hr, -c), (hr + c, 0.0), (far, 0.0)];
+        let (mut best, mut q) = (f64::INFINITY, (0.0, 0.0));
+        for w in pts.windows(2) {
+            let ((ar, az), (br, bz)) = (w[0], w[1]);
+            let (er, ez) = (br - ar, bz - az);
+            let t = (((r - ar) * er + (z - az) * ez) / (er * er + ez * ez)).clamp(0.0, 1.0);
+            let (qr, qz) = (ar + t * er, az + t * ez);
+            let dist = (r - qr).hypot(z - qz);
+            if dist < best {
+                best = dist;
+                q = (qr, qz);
+            }
+        }
+        let profile = if z < -c { hr } else { hr + (z + c) };
+        let inside = z < 0.0 && r > profile;
+        let sign = if inside { -1.0 } else { 1.0 };
+        let (nr, nz) = if best > 1e-15 { ((r - q.0) / best * sign, (z - q.1) / best * sign) } else { (0.0, 1.0) };
+        (sign * best, Vec3::new(nr * ux, nr * uy, nz))
+    }
+}
+
+fn ring_hole(p: &RingParams, offset: [f64; 2]) -> Arc<dyn crate::world::Sdf> {
+    Arc::new(ChamferBore { center: [-offset[0], -offset[1]], radius: p.clearance, chamfer: p.chamfer })
+}
+
+fn ring_friction(mu: f64) -> FrictionParams {
+    FrictionParams { mu_static: mu, mu_kinetic: 0.85 * mu, v_stribeck: 0.015, eps_v: 5.0e-4 }
+}
+
+/// Guarded insertions forked from one World snapshot (World::fork_run): the ring centre (0.5 kg, no
+/// gravity: the arm carries it) hangs on an impedance spring to a kinematic reference that starts
+/// `start_height` above the surface and descends at v_down until the vertical contact force reaches
+/// f_stop, then holds for `hold_s`. Each sample sets its hole (shifted by -offset), friction and gains.
+pub fn world_ring_insertion_spread(start_height: f64, hold_s: f64, dt: f64, samples: &[RingSample], opts: SolverOptions) -> Vec<RingOutcome> {
+    assert!(!samples.is_empty(), "ring spread needs at least one sample");
+    let s0 = samples[0];
+    let mut w = World::new(Vec3::ZERO, opts);
+    w.add_static(ring_hole(&s0.params, s0.offset), ring_friction(s0.params.mu));
+    w.add_static(plane(Vec3::new(0.0, 0.0, -s0.params.floor_depth), Vec3::new(0.0, 0.0, 1.0)), ring_friction(s0.params.mu));
+    let start = Pose::new(Mat3::IDENTITY, Vec3::new(0.0, 0.0, start_height));
+    let body = Body::from_inertia(0.5, [1e-4; 3], 1e-6, 1e6, vec![Vec3::ZERO], None, ring_friction(s0.params.mu), 1e-3);
+    let b = w.add_body(body, start, Vec3::ZERO, Vec3::ZERO);
+    let k = w.add_kinematic(Vec::new(), None, ring_friction(s0.params.mu), 1e-3, start);
+    w.add_spring(Spring { body: b, kin: k, stiffness: Vec3::ZERO, damping: 0.0 });
+    w.fork_run(samples, |fw, s| {
+        let p = s.params;
+        fw.statics[0] = crate::world::StaticShape { shape: ring_hole(&p, s.offset), friction: ring_friction(p.mu) };
+        fw.statics[1] = crate::world::StaticShape {
+            shape: plane(Vec3::new(0.0, 0.0, -p.floor_depth), Vec3::new(0.0, 0.0, 1.0)),
+            friction: ring_friction(p.mu),
+        };
+        fw.springs[0] = Spring { body: b, kin: k, stiffness: Vec3::new(p.kp_xy, p.kp_xy, p.kp_z), damping: p.kd };
+        let (mut z_ref, mut stopped, mut peak, mut depth) = (start_height, None::<f64>, 0.0_f64, f64::NEG_INFINITY);
+        let lowest = -(p.floor_depth + 0.03);
+        for step in 1.. {
+            let fz: f64 = fw.contacts().iter().map(|c| c.force * c.normal.0[2]).sum();
+            peak = peak.max(fz);
+            if stopped.is_none() && fz >= p.f_stop {
+                stopped = Some(fw.time);
+            }
+            match stopped {
+                Some(ts) if fw.time >= ts + hold_s - 1e-12 => break,
+                Some(_) => {}
+                None => {
+                    z_ref -= p.v_down * dt;
+                    assert!(z_ref > lowest, "guarded descent passed {lowest} m without reaching {} N", p.f_stop);
+                }
+            }
+            let t = step as f64 * dt;
+            fw.set_kinematic_target(k, Pose::new(Mat3::IDENTITY, Vec3::new(0.0, 0.0, z_ref)), t);
+            fw.advance_to(t);
+            depth = depth.max(-fw.body_pos(b).0[2]);
+        }
+        let pos = fw.body_pos(b);
+        RingOutcome {
+            depth_m: depth,
+            peak_fz_n: peak,
+            final_xy: [pos.0[0] + s.offset[0], pos.0[1] + s.offset[1]],
+            min_gap_m: fw.stats.min_gap,
+        }
+    })
 }

@@ -405,3 +405,40 @@ fn test_world_push_spread_forks_reproduce_nominal_and_respond_to_samples() {
     }
     assert!(pose_mm(&single, &ultisim::PlanarPushResult { final_xy: [0.0, 0.0], final_theta: 0.0, min_gap_m: 0.0, steps_per_sec: 0.0 }) > 10.0, "block must be pushed");
 }
+
+use ultisim::scene::{world_ring_insertion_spread, RingParams, RingSample};
+
+#[test]
+fn test_world_guarded_ring_insertion_seats_inside_chamfer_rests_outside_jams_on_high_friction() {
+    // Impedance-driven ring centre (configuration-space point: hole radius = radial clearance) descends
+    // until the contact force reaches f_stop. Inside the chamfer it slides in and seats on the floor;
+    // outside it rests on the surface; friction above the 45 deg cone slope holds it on the chamfer.
+    let p = RingParams {
+        clearance: 0.0005, chamfer: 0.0012, floor_depth: 0.005, mu: 0.2,
+        kp_xy: 900.0, kp_z: 900.0, kd: 30.0, f_stop: 6.0, v_down: 0.01,
+    };
+    #[derive(Debug, PartialEq)]
+    enum Seat { Seated, Surface, Jammed }
+    let cases = [
+        (RingSample { params: p, offset: [0.001, 0.0] }, Seat::Seated),
+        (RingSample { params: p, offset: [0.0, -0.0025] }, Seat::Surface),
+        (RingSample { params: RingParams { mu: 1.2, ..p }, offset: [0.001, 0.0] }, Seat::Jammed),
+    ];
+    let samples: Vec<RingSample> = cases.iter().map(|c| c.0).collect();
+    let mut opts = SolverOptions::fast();
+    opts.multi_fidelity = None;
+    let out = world_ring_insertion_spread(0.005, 0.5, 0.02, &samples, opts);
+    for ((_, want), o) in cases.iter().zip(&out) {
+        println!("RING {want:?}: depth {:.3} mm, peak fz {:.2} N, xy {:?}, min_gap {:.2e}", o.depth_m * 1e3, o.peak_fz_n, o.final_xy, o.min_gap_m);
+        assert!(o.min_gap_m > 0.0);
+        assert!(o.peak_fz_n >= p.f_stop, "descent must stop on contact force, peak {}", o.peak_fz_n);
+        let got = if o.depth_m > p.floor_depth - 0.0005 {
+            Seat::Seated
+        } else if o.depth_m < 0.0003 {
+            Seat::Surface
+        } else {
+            Seat::Jammed
+        };
+        assert_eq!(&got, want, "depth {} mm", o.depth_m * 1e3);
+    }
+}
