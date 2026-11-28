@@ -389,9 +389,8 @@ def main() -> None:
         "paired_vs_mujoco": paired_stats(paired),
     }
     render_chart_1_pareto(out)
-    xs = [p["duration_ratio"] for p in paired]
-    render_chart_2_paired(paired, "MuJoCo 4.0.1", "ultibench_vs_mujoco_scatter", xs)
-    render_chart_2_paired([], "Isaac Sim (PhysX 5)", "ultibench_vs_isaac_scatter", xs)
+    render_chart_2_paired(paired, "MuJoCo 4.0.1", "ultibench_vs_mujoco_scatter", paired)
+    render_chart_2_paired([], "Isaac Sim (PhysX 5)", "ultibench_vs_isaac_scatter", paired)
     (ROOT / "benchmarks" / "pareto_results.json").write_text(json.dumps(out, indent=2) + "\n")
     print(json.dumps(out, indent=2))
 

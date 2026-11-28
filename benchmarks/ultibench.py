@@ -600,23 +600,22 @@ def plot_headline(summary: dict) -> None:
     mj_vals = [v["mujoco_similarity_pct"] for _, v in ordered]
     ax_bar.barh(y - h / 2, ul_vals, height=h, color=ULTISIM, zorder=3, label="Ultisim")
     ax_bar.barh(y + h / 2, mj_vals, height=h, color=MUJOCO, zorder=3, label="MuJoCo 4.0.1")
-    for yy, w in zip(y - h / 2, ul_vals):
-        ax_bar.text(w + 1.2, yy, f"{w:.1f}%", va="center", fontsize=ANNOT_SIZE - 1, fontweight="bold", color=ULTISIM, clip_on=False)
-    for yy, w in zip(y + h / 2, mj_vals):
-        ax_bar.text(w + 1.2, yy, f"{w:.1f}%", va="center", fontsize=ANNOT_SIZE - 1, fontweight="bold", color=MUJOCO, clip_on=False)
+    for yy, w in zip(list(y - h / 2) + list(y + h / 2), ul_vals + mj_vals):
+        ax_bar.text(w - 1.2, yy, f"{w:.1f}%", va="center", ha="right", fontsize=ANNOT_SIZE - 1, fontweight="bold",
+                    color="white")
     ax_bar.set_yticks(y)
     ax_bar.set_yticklabels([f"{CATEGORY_STYLE[k][0]}\n(n={v['n_trials']})" for k, v in ordered])
     ax_bar.tick_params(axis="y", length=0)
     ax_bar.invert_yaxis()
     clean_axis(ax_bar, "x", [0.0] + ul_vals + mj_vals, unit="%")
     ax_bar.set_xlabel("Motion similarity to real robot")
-    ax_bar.set_title("By regime", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
-    ax_bar.legend(loc="lower right", bbox_to_anchor=(1.0, 1.01), ncol=2, frameon=False, fontsize=ANNOT_SIZE,
+    ax_bar.set_title("By regime (largest Ultisim lead first)", fontsize=LABEL_SIZE + 1, color=INK, loc="left", pad=12)
+    ax_bar.legend(loc="lower right", bbox_to_anchor=(1.0, 0.0), ncol=1, frameon=False, fontsize=ANNOT_SIZE,
                   borderaxespad=0, handlelength=1.2)
 
     top = add_title(
         fig,
-        f"At balanced settings Ultisim matches reality {ul_sim - mj_sim:.0f} points better than MuJoCo 4.0.1 "
+        f"At balanced settings Ultisim is {ul_sim - mj_sim:.0f} points closer to reality than MuJoCo 4.0.1, "
         f"with a {mj_ms / ul_ms:.1f}x shorter median trial time",
         f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores ({ul_sim:.1f}% vs {mj_sim:.1f}%; "
         f"{n_tot} held-out tests, Apple M4).",
