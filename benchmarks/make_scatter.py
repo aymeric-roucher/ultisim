@@ -19,7 +19,7 @@ import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
 
-from chart_theme import ANNOT_SIZE, INK, LABEL_SIZE, MUJOCO, ULTISIM, add_title, clean_axis, footnote, save, style_axes
+from chart_theme import ANNOT_SIZE, INK, ISAAC, LABEL_SIZE, MUJOCO, ULTISIM, add_title, clean_axis, footnote, save, style_axes
 
 from compare_vs_mujoco import (
     BIN,
@@ -174,13 +174,19 @@ def plot_scatter(
                        marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=14, clip_on=False)
         clean_axis(ax, "x", [p["wall_ms"] for p in ul + mj], scale="log", unit=" ms")
         clean_axis(ax, "y", [0.0] + [p[key] for p in ul + mj], max_intervals=6)
+        ax.text(0.97, 0.97, "Better: down and left \u2199", transform=ax.transAxes, ha="right", va="top",
+                fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
+        if all(p[key] == 0.0 for p in ul):
+            ax.annotate(f"all {len(ul)} Ultisim points at 0", (float(np.median([p["wall_ms"] for p in ul])), 0.0),
+                        xytext=(0, 22), textcoords="offset points", ha="center", fontsize=ANNOT_SIZE - 1,
+                        color=ULTISIM, fontweight="bold")
         ax.set_title(title, fontsize=LABEL_SIZE + 0.5, color=INK, loc="left", pad=12)
         ax.set_xlabel("Wall time per episode (log scale)")
         ax.set_ylabel(ylabel)
 
     panel(axes[0], mit_ul, mit_mj, "pos_err_mm", f"Real MIT push ({len(mit_ul)} trials)",
           "Final position error vs real (mm)")
-    panel(axes[1], lean_ul, lean_mj, "drift_deg", f"Leaning M24 bolt, 60 s ({len(lean_ul)} tilts)",
+    panel(axes[1], lean_ul, lean_mj, "drift_deg", f"Leaning bolt 60 s creep ({len(lean_ul)} tilts)",
           "Friction angle drift vs real (deg)")
     panel(axes[2], pinch_ul, pinch_mj, "tilt_deg", f"2F-140 pinch, 10 to 50 N ({len(pinch_ul)} forces)",
           "Pad tilt error vs real (deg)")
@@ -206,7 +212,7 @@ def plot_scatter(
     )
     footnote(fig, "Real bolt drift is 0 deg; real pad tilt is below 0.5 deg. Isaac Sim (PhysX 5) pending a Linux NVIDIA "
              "GPU run of benchmarks/compare_vs_isaac.py.", x=0.015)
-    fig.subplots_adjust(left=0.06, right=0.97, top=top - 0.15, bottom=0.16)
+    fig.subplots_adjust(left=0.06, right=0.96, top=top - 0.15, bottom=0.16)
     save(fig, "scatter_duration_vs_perf")
 
 

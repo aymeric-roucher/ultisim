@@ -68,7 +68,7 @@ def render_chart_1_pareto(pareto: dict) -> None:
     ax.text(0.02, 0.03, "\u2196 Better: up and left", transform=ax.transAxes, ha="left", va="bottom",
             fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
     ax.set_xlabel("Median wall time per trial (log scale; left is faster)")
-    ax.set_ylabel("Macro motion similarity to real robot")
+    ax.set_ylabel("Macro similarity to real robot\n(mean of 5 regime scores)")
 
     best_ul = max(PROFILES, key=lambda p: ul[p]["macro_sim_pct"])
     best_mj = max(PROFILES, key=lambda p: mj[p]["macro_sim_pct"])
@@ -78,11 +78,11 @@ def render_chart_1_pareto(pareto: dict) -> None:
         f"MuJoCo's most accurate one and {ul['fast']['macro_sim_pct'] - mj[best_mj]['macro_sim_pct']:.0f} points "
         "closer to reality",
         f"Best similarity: Ultisim {ul[best_ul]['macro_sim_pct']:.1f}%, MuJoCo {mj[best_mj]['macro_sim_pct']:.1f}%. "
-        "379 held-out tests in 5 regimes, Apple M4. Timings from the profile sweep (benchmarks/pareto_charts.py), "
-        "separate from the headline run.",
+        "379 held-out tests in 5 regimes, Apple M4.",
     )
-    footnote(fig, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.")
-    fig.subplots_adjust(left=0.1, right=0.86, top=top - 0.04, bottom=0.16)
+    footnote(fig, "Timing run: profile sweep. Absolute times differ from the headline run\n"
+             "Isaac Sim (PhysX 5) pending a Linux NVIDIA GPU run.")
+    fig.subplots_adjust(left=0.11, right=0.82, top=top - 0.04, bottom=0.18)
     save(fig, "ultibench_pareto")
 
 
@@ -134,7 +134,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
             fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
     ax.text(0.985, 0.025, "Worse:\nslower,\nmore error", transform=ax.transAxes, ha="right", va="bottom",
             fontsize=ANNOT_SIZE, color="#A13A2A", fontweight="bold", linespacing=1.15)
-    ax.set_xlabel(f"Duration ratio: Ultisim time / {opponent} time (log scale; below 1x = Ultisim faster)")
+    ax.set_xlabel(f"Duration ratio: Ultisim time / {opponent} time (log scale; left of the dashed 1x line = Ultisim faster)")
     ax.set_ylabel(f"Error reduction vs {opponent}\n(1 - Ultisim error / {opponent} error)")
 
     if not paired:
@@ -146,7 +146,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
         ax.legend(handles=[plt.Line2D([0], [0], marker=mk, ls="", markerfacecolor=c, markeredgecolor=INK,
                                       markersize=12, label=lab) for lab, c, mk in CATEGORY_STYLE.values()],
                   loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE - 1,
-                  title="Regime (large marker = median)", title_fontsize=ANNOT_SIZE - 1, alignment="left", labelspacing=1.1,
+                  title="Regime", title_fontsize=ANNOT_SIZE - 1, alignment="left", labelspacing=1.1,
                   borderaxespad=0)
         footnote(fig, "+100% means Ultisim has zero error.")
         fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=0.15)
@@ -168,6 +168,7 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
 
     st = paired_stats(paired)
     clipped = sum(1 for p in paired if p["err_red_raw"] < -100.0)
+    lowest = min(p["err_red_raw"] for p in paired)
     top = add_title(
         fig,
         f"Ultisim runs faster than {opponent} on {st['faster_pct']:.0f}% of {st['n_trials']} paired held-out "
@@ -179,9 +180,10 @@ def render_chart_2_paired(paired: list[dict], opponent: str, out_stem: str, x_va
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE - 1,
               title="Regime (large marker = median)", title_fontsize=ANNOT_SIZE - 1, alignment="left",
               labelspacing=1.1, borderaxespad=0)
-    footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials fall below -100% and are drawn at -100%. "
-             "+100% means Ultisim has zero error.")
-    fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=0.15)
+    footnote(fig, f"Open markers: {clipped} of {st['n_trials']} trials fall below -100% (lowest {lowest:,.0f}%) and are "
+             "drawn at -100%. +100% means Ultisim has zero error.\nTiming run: headline (same as the headline chart); "
+             "the profile sweep measured absolute times separately.")
+    fig.subplots_adjust(left=0.115, right=0.7, top=top - 0.04, bottom=0.17)
     save(fig, out_stem)
 
 
