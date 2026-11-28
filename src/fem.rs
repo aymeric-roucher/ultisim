@@ -16,6 +16,15 @@ impl Material {
         let lam = e * nu / ((1.0 + nu) * (1.0 - 2.0 * nu));
         (mu, lam)
     }
+
+    /// Coefficients (mu, lambda') of the energy 0.5 mu (|F|^2 - 3) - mu (J - 1) + 0.5 lambda' (J - 1)^2.
+    /// Its small-strain limit is mu eps:eps + 0.5 (lambda' - mu) tr(eps)^2, so lambda' = lambda + mu
+    /// reproduces the material's Young's modulus and Poisson ratio.
+    #[inline]
+    pub fn stable_neo_hookean(&self) -> (f64, f64) {
+        let (mu, lam) = self.lame();
+        (mu, lam + mu)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -136,7 +145,7 @@ impl FemMesh {
 
     /// Evaluate Stable Neo-Hookean elastic energy and exact nodal gradient for a position vector.
     pub fn energy_and_grad(&self, x: &[Vec3], grad: &mut [Vec3]) -> f64 {
-        let (mu, lam) = self.material.lame();
+        let (mu, lam) = self.material.stable_neo_hookean();
         let mut energy = 0.0;
         for (ti, &t) in self.tets.iter().enumerate() {
             let pc = &self.precomp[ti];
@@ -180,7 +189,7 @@ impl FemMesh {
     }
 
     fn tet_hessian_impl(&self, x: &[Vec3], ti: usize, fspace_psd: bool) -> [[f64; 12]; 12] {
-        let (mu, lam) = self.material.lame();
+        let (mu, lam) = self.material.stable_neo_hookean();
         let t = self.tets[ti];
         let pc = &self.precomp[ti];
         let ds = Mat3::from_cols(x[t[1]] - x[t[0]], x[t[2]] - x[t[0]], x[t[3]] - x[t[0]]);
@@ -314,6 +323,32 @@ mod tests {
             for j in 0..12 {
                 assert!((check[i][j] - back[i][j]).abs() < 1e-6 * scale);
             }
+        }
+    }
+
+    /// Small uniaxial stretch e with lateral contraction c * e: the stored energy must be 0.5 E e^2 V at
+    /// c = nu, and c = nu must be the energy minimum (zero lateral stress), for any Poisson ratio.
+    #[test]
+    fn small_strain_response_matches_youngs_modulus_and_poisson_ratio() {
+        for nu in [0.2, 0.3, 0.45] {
+            let mat = Material { youngs_modulus: 2.0e6, poisson_ratio: nu, density: 1150.0 };
+            let size = Vec3::new(0.02, 0.01, 0.01);
+            let mesh = FemMesh::box_tet_mesh(Vec3::ZERO, size, [2, 1, 1], mat);
+            let vol = size.0[0] * size.0[1] * size.0[2];
+            let e = 1.0e-4;
+            let energy = |c: f64| -> f64 {
+                let x: Vec<Vec3> = mesh
+                    .rest_pos
+                    .iter()
+                    .map(|p| Vec3::new(p.0[0] * (1.0 + e), p.0[1] * (1.0 - c * e), p.0[2] * (1.0 - c * e)))
+                    .collect();
+                let mut g = vec![Vec3::ZERO; x.len()];
+                mesh.energy_and_grad(&x, &mut g)
+            };
+            let w = energy(nu);
+            let expected = 0.5 * mat.youngs_modulus * e * e * vol;
+            assert!((w - expected).abs() < 0.01 * expected, "nu {nu}: energy {w:e} vs 0.5 E e^2 V = {expected:e}");
+            assert!(energy(nu - 0.03) > w && energy(nu + 0.03) > w, "nu {nu}: lateral contraction {nu} is not the energy minimum");
         }
     }
 }
