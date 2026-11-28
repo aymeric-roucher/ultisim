@@ -69,6 +69,7 @@ def main() -> None:
                  "load_before": load_avg()}
     print("physics: ultisim throughput_batch", file=sys.stderr)
     out["physics_ultisim"] = run_json([US_BENCH, "throughput_batch"])
+    out["physics_ultibench_leaning_batch"] = run_json([US_BENCH, "ultibench_leaning_batch"])
     print("physics: MuJoCo rollout", file=sys.stderr)
     out["physics_mujoco_leaning_bolt"] = run_json([PY, "benchmarks/mujoco_batch_physics.py"])
     if not (SCENE / "scene.json").exists():
