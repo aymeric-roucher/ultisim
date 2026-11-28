@@ -2,33 +2,25 @@
 
 Goal: compare **Ultisim**, **MuJoCo 4.0.1**, and **NVIDIA Isaac Sim (PhysX 5)** on both **physical similarity to reality (%)** and **wall-clock speed**, using strictly held-out real hardware trajectories plus canonical independent physics-engine stress tests.
 
-## 1. Active in UltiBench v0.2 (`benchmarks/ultibench.py`, 369 held-out tests: 347 real recordings + 22 analytic physics checks)
+## 1. Active in UltiBench (`benchmarks/ultibench.py`, cases in `benchmarks/ultibench_cases.py`)
 
-Selection rule: exclude benchmarks saturated on legacy simulators (`MuJoCo >= 95%`), prioritize low legacy simulator scores first, then keep real-world tasks with strong remaining headroom for Ultisim too. Real hardware sensor recordings and analytical physics checks are tracked and labeled separately.
+Every regime is a registered case with a fixed train / test / holdout split (`benchmarks/ultibench_splits.json`),
+one metric (lower is better) and runners for ultisim (labelled variants), MuJoCo default, MuJoCo tuned on train,
+and (on Modal) Isaac Sim default and tuned. Results: `benchmarks/ultibench_results_modal.md`.
 
-### Real hardware recordings (347 unseen trials; Ultisim 73.4% balanced / 73.5% ultra vs MuJoCo 69.4%)
+| Case | Kind | Source | Split (train / test / holdout) | Metric |
+|---|---|---|---|---|
+| mit_push | real | https://mcube.mit.edu/push-dataset/ | 40 / 191 / 40 | final pose error, mm |
+| copper_rings | real | https://zenodo.org/records/6364950 | 24 (slot 1) / 120 (hard offsets, slots 2-4) / 72 (easy offsets) | pose RMSE, mm (+ ATI normal force) |
+| ur12e_gripper | real | https://huggingface.co/datasets/w3joe/reality-check-dataset | 25 / 36 / 0 | opening RMSE |
+| silicone_biaxial | real | https://zenodo.org/records/15187640 | 5 (one per material) / 15 / 0 | force RMSE / RMS force |
+| peg_hex_real | real | https://zenodo.org/records/22802802 | 8 episodes / 25 / 25 | pose error after 10 records, mm (+ F/T force) |
+| leaning_bolt | ANALYTIC | Coulomb static equilibrium (not a measurement) | 1 / 2 / 2 lean angles | drift over 60 s, deg |
 
-- **[real] MIT Push Planar Friction & Stick-Slip (191 unseen real trials, zero subsampling)**
-  - Source: https://mcube.mit.edu/push-dataset/ (Yu et al., IROS 2016)
-  - Protocol: Friction `(mu_table, mu_pusher)` fit on 20 disjoint train pushes (`s in {0.0, 0.2, 0.4, 0.6, 0.8}`, `rep=0000`), evaluated on **all 191** unseen `rep=0001` pushes across `s in {0.1, 0.3, 0.5, 0.7, 0.9, 1.0}`.
-  - Score: **Ultisim 71.6% balanced / 72.2% ultra** vs **MuJoCo 67.4%** (real hardware Bayes repeatability ceiling across identical pushes is **80.2%**).
-- **[real] Franka Copper Ring Insertion (120 hard +/-2..3 mm misaligned trials on unseen slots 2, 3, 4)**
-  - Source: https://zenodo.org/records/6364950 (Franka Panda + ATI Nano25 6-axis force-torque)
-  - Protocol: Impedance & hole geometry calibrated strictly on `slot 1` (24 diverse attempts), evaluated on **all 120** hard misaligned attempts across unseen physical slots `2, 3, 4` (60% 3D contact trajectory similarity + 40% real ATI Nano25 normal force similarity).
-  - Score: **Ultisim 65.4% (0.23 ms)** vs **MuJoCo 64.1% (5.50 ms)**.
-- **[real] UR12e + Robotiq 2F-140 Gripper-on-Bolt Dynamics (36 unseen real episodes, 25-episode disjoint train split)**
-  - Source: https://huggingface.co/datasets/w3joe/reality-check-dataset (`bolt_to_tray` real hardware episodes)
-  - Protocol: Calibrated on **25 disjoint train episodes** (expanded from 15 for tighter constant identification), evaluated on **all 36** remaining valid unseen episodes (MuJoCo runs the actual `rc_engine` `2f140.xml` tendon model).
-  - Score: **Ultisim 83.2%** vs **MuJoCo 76.7%**.
-
-### Analytical physics checks (22 tests, explicitly labeled `[analytic]`, not sensor recordings)
-
-- **[analytic] Static Friction Hold / Zero-Creep Test (12 leaning M24x70 bolt tilts, 60 s idle)**
-  - Reference: Coulomb static equilibrium (`0.00 deg` drift assumption per Reality Check `tabletop.py:136` and Erez-Tassa-Todorov ICRA 2015).
-  - Score: **Ultisim 99.8% (8.1 ms)** vs **MuJoCo 57.6% balanced (137.6 ms)**.
-- **[analytic] Closed-Loop Parallel Linkage + 3D Elastomer Pad Compliance (10 asymmetric edge loads, 5-50 N)**
-  - Reference: Ideal parallel 4-bar alignment (`0.0 deg` tilt per `2f140.xml:187`) + converged fine-mesh (360-tet) 3D Stable Neo-Hookean continuum compression.
-  - Score: **Ultisim 97.1% balanced / 99.1% accurate** vs **MuJoCo 25.3% balanced / 43.4% accurate**.
+Fairness rules (details in the `ultibench_cases.py` docstring): fits use the train split only; physical
+parameters use the same log-grid search for MuJoCo and ultisim (Isaac uses coarser grids, flagged); MuJoCo
+contacts are explicit pairs with the fitted friction (not the max of the two geoms); the ring hole is the same
+chamfered bore in MuJoCo (48 convex sectors) and ultisim; every contact case reports penetration and standoff.
 
 ## 2. Downloaded locally, queued for UltiBench v0.3
 

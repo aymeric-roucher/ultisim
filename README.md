@@ -2,39 +2,20 @@
 
 Variational Rust robotics physics simulator designed to beat MuJoCo on contact accuracy, full-mesh material deformation, static friction stability, closed-loop kinematic linkages, and exact differentiability while running faster than MuJoCo on commodity hardware.
 
-## UltiBench v0.2: Speed vs Accuracy Pareto Frontier and Paired Advantage (347 Real Recordings + 22 `[analytic]` Physics Checks)
+## UltiBench: ultisim vs MuJoCo (default and tuned) vs Isaac Sim against real ground truth
 
-### 1. Aggregate Pareto frontier (`fast -> balanced -> accurate -> ultra`)
+Six regimes, each a registered case (`benchmarks/ultibench_cases.py`) with a fixed split (`benchmarks/ultibench_splits.json`):
+MIT Push, Franka copper ring, UR12e + 2F-140 gripper, silicone biaxial stretch, real hex peg, and the leaning bolt
+(analytic truth, labelled as such). All fitting is on the train split only; every simulator reads the same pack.
+MuJoCo is reported both with its default solver settings and tuned on train; Isaac Sim default and with a modest
+train-only tune. ultisim variants are labelled options dicts (`--ultisim LABEL=JSON`, e.g. `{"solver": "world"}`);
+the interface is documented in `benchmarks/ultibench.py`.
 
-![UltiBench v0.2: Speed vs Accuracy Pareto Frontier](assets/ultibench_pareto.png)
+![UltiBench: error per regime](assets/ultibench_regimes.png)
 
-### 2. Paired per-trial advantage: Ultisim vs MuJoCo 4.0.1
+![UltiBench: accuracy vs speed at the same CPU reservation](assets/ultibench_pareto.png)
 
-![Ultisim vs MuJoCo 4.0.1: Paired Per-Trial Advantage](assets/ultibench_vs_mujoco_scatter.png)
-
-### 3. Paired per-trial advantage: Ultisim vs Isaac Sim (PhysX 5)
-
-![Ultisim vs Isaac Sim (PhysX 5): Paired Per-Trial Advantage](assets/ultibench_vs_isaac_scatter.png)
-
-See [BENCHMARKS.md](BENCHMARKS.md) for the full curated benchmark list (active, downloaded, and planned external benchmarks) and strict legacy-saturation filtering rules.
-
-### Detailed category breakdown (Ultisim vs MuJoCo 4.0.1)
-
-![Ultisim vs MuJoCo 4.0.1: Wall Duration vs Physical Error by Category](assets/scatter_duration_vs_perf.svg)
-
-Measured on Apple M4 (`benchmarks/ultibench.py`, `benchmarks/compare_vs_mujoco.py`, raw data in `benchmarks/ultibench_results.json` and `benchmarks/results_ultisim_vs_mujoco.json`):
-
-| Benchmark (real ground truth) | MuJoCo 4.0.1 | Ultisim (Rust) | Key delta |
-|---|---:|---:|---|
-| **MIT Push** (40 held-out real pushes on unseen contact points `s` & `rep=1`, fit on 20 disjoint train pushes `rep=0`) | `pos_rmse 1.93 mm`, `yaw_rmse 2.14 deg`, `min_gap -0.31 mm`, `4,420 steps/s` | **`pos_rmse 1.39 mm`**, **`yaw_rmse 1.95 deg`**, **`min_gap +0.11 mm`**, **`30,788 steps/s`** | **-28% pos RMSE, -9% yaw RMSE, zero penetration, 7.0x faster** |
-| **Leaning M24x70 bolt, +8 deg** (60 s idle, real = `0.00 deg`) | `2.54 deg` drift, `-0.11 mm` penetration, `2,071 steps/s` | **`0.023 deg` drift**, `+0.74 mm` clearance, **`15,935 steps/s`** | **111x less creep, zero penetration, 7.7x faster** |
-| **Leaning M24x70 bolt, +20 deg** (60 s idle, real = `0.00 deg`) | `9.17 deg` drift, `-0.11 mm` penetration, `3,037 steps/s` | **`0.000 deg` drift**, `+0.29 mm` clearance, **`15,935 steps/s`** | **Exact zero static creep, 5.2x faster** |
-| **Robotiq 2F-140 50 N edge pinch** (real = parallel + silicone pad) | `1.80 deg` pad tilt (soft `connect`), rigid pad | **`0.000 deg` pad tilt**, `0.56 mm` compression + `0.53 mm` Poisson bulge, `0.000 mm` slip | **Hard closed-loop linkage + 3D Stable Neo-Hookean FEM** |
-| **Concave chamfer hole & hex pocket** (analytic SDF) | Polygonal convex decomposition | Chamfer: `+1.30 mm` gap, `0.073 mm` radial err; Hex: `+1.18 mm` gap, `23.53 mm` depth | **Zero polygonal faceting, strict `d > 0`** |
-| **IFT adjoint gradients** (`d_disp/dE`, `d_disp/dF`) | Finite differences | Exact analytic adjoint, `< 1e-4` rel error vs finite diff | **Single-solve exact sensitivities** |
-| **Coupled ABD + 3D FEM pad + IPC micro-scene** | `682 steps/s` (full `rc_engine` cell, 1 core) | `262,075 steps/s` (1 core), `914,949 steps/s` (8 threads) | **Scales cleanly across threads; full articulated scene TBD** |
-
-*Note on strictly disjoint System Identification:* Friction `(mu_table, mu_pusher)` was fit on 20 real training pushes (`s in {0.0, 0.2, 0.4, 0.6, 0.8}`, `rep=0000`) and evaluated on 40 completely unseen contact positions (`s in {0.1, 0.3, 0.5, 0.7, 0.9, 1.0}`, `rep=0001`). Ultisim identified physical `(0.20, 0.25)`, whereas MuJoCo shifted to `(0.30, 0.08)` to compensate for `-0.31 mm` contact penetration.
+Results: `benchmarks/ultibench_results_modal.md` (Modal A10G, full set, hardware block in the JSON).
 
 ## Implemented physics core (`tests/physics_suite.rs`, 6/6 passing)
 
@@ -46,15 +27,14 @@ Measured on Apple M4 (`benchmarks/ultibench.py`, `benchmarks/compare_vs_mujoco.p
 ## Reproducing tests and benchmarks
 
 ```bash
-# 1. Run Rust physics + adjoint + throughput test suite
 cargo test --release -- --nocapture
-
-# 2. Build benchmark CLI and run Ultisim vs MuJoCo 4.0.1 vs real MIT Push data
 cargo build --release --bin ultisim_bench
-.venv/bin/python benchmarks/compare_vs_mujoco.py
-
-# 3. Isaac Sim / Isaac Lab companion script (also summarizes downloaded ContactBench wrenches)
-.venv/bin/python benchmarks/compare_vs_isaac.py
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --make-pack          # pack from data/ (once)
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --self-test          # ultisim options interface
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --ultisim vanilla --subset 2   # local smoke
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --ultisim vanilla              # local full (no Isaac)
+modal run benchmarks/modal_ultibench.py --ultisim vanilla                       # full set on A10G, with Isaac
+env -u PYTHONPATH .venv/bin/python benchmarks/render_charts.py                  # charts from the results file
 ```
 
 ## Real-world datasets used and Isaac Sim comparison
