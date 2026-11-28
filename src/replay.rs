@@ -212,6 +212,28 @@ pub fn replay_episode(
     out
 }
 
+/// Opening-only replay of the identified drive (same delay and substeps as `replay_episode`) with a part of
+/// width `widths[k]` always between the pads (0 = none): the information vanilla's gripper models get, for
+/// the ablation's v0.3 recordings, which have no part poses. Returns the register per frame.
+pub fn drive_only_replay(cmds: &[f64], widths: &[f64], fps: f64, p: DriveParams, opening0: f64, substeps: usize) -> Vec<f64> {
+    assert_eq!(cmds.len(), widths.len(), "one part width per command");
+    let n = cmds.len();
+    let dt_frame = 1.0 / fps;
+    let dt = dt_frame / substeps as f64;
+    let mut drive = GripperDrive::new(p, opening0 * p.stroke_m);
+    let mut out = Vec::with_capacity(n);
+    for k in 0..n {
+        let w = widths[k];
+        for s in 0..substeps {
+            let t = (k as f64 + s as f64 / substeps as f64) * dt_frame - p.delay_s;
+            let ki = if t <= 0.0 { 0 } else { ((t / dt_frame).floor() as usize).min(n - 1) };
+            drive.step(cmds[ki] * p.stroke_m, if w > 0.0 { Some(w) } else { None }, dt);
+        }
+        out.push(drive.gap / p.stroke_m);
+    }
+    out
+}
+
 // ----- Coupled World replay -----
 
 /// One grasp window of a part: frames [start, end) and the part's mesh-frame pose on the table (UR base).
