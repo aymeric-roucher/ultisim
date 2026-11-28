@@ -1,4 +1,5 @@
 /target
+/target-fast
 /data
 /.venv
 .env
@@ -6,5 +7,9 @@ __pycache__/
 *.pyc
 Cargo.lock
 /tmp
+<<<<<<< HEAD
 benchmarks/ultibench_pack.json.gz
 MUJOCO_LOG.TXT
+=======
+>>>>>>> 3cdaf5c
+/target-fast

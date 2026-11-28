@@ -2,6 +2,9 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 use std::time::Instant;
 
+use ultisim::batch::{AbdBatch, AbdScene, BatchConfig, Layout, SceneKind};
+use ultisim::scene;
+use ultisim::world::SolverOptions;
 use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, PrecisionProfile, SimWorld, Vec3};
 
 /// UltiBench options: `key=value` args after the mode. Each mode takes the keys it applies and panics on any
@@ -35,7 +38,8 @@ fn parse_line(line: &str) -> Vec<f64> {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).map(String::as_str).unwrap_or("summary");
-    let mut opts = Options::parse(args.get(2..).unwrap_or(&[]));
+    // `world` reads its own arguments (a scene name, then World SolverOptions key=value pairs).
+    let mut opts = Options::parse(if mode == "world" { &[] } else { args.get(2..).unwrap_or(&[]) });
     // Precision profile (main's `--profile NAME`), given here as the option `profile=NAME`.
     let prof = PrecisionProfile::from_name(&opts.take_str("profile", "balanced"));
 
@@ -431,6 +435,430 @@ fn main() {
                 println!("{}", out.join(" "));
             }
         }
+        "world" => {
+            // ultisim_bench world <scene> [key=value solver options...]
+            // scenes: lean:<deg>, hole, hex, drop, pinch:<mu>:<squeeze_mm>, push (stdin like mit_push), push_grad,
+            // leaning_body (rigid part given by surface samples on a table against a wall)
+            let scene = args.get(2).expect("world needs a scene name").as_str();
+            let opts = SolverOptions::from_kv(&args[3..]);
+            match scene {
+                s if s.starts_with("lean:") => {
+                    let parts: Vec<f64> = s[5..].split(':').map(|v| v.parse().expect("lean:<deg>[:<seconds>]")).collect();
+                    let r = scene::world_leaning_bolt(parts[0], *parts.get(1).unwrap_or(&60.0), opts);
+                    println!(
+                        "{{\"initial_tilt_deg\": {:e}, \"drift_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"steps\": {}, \"newton_iters\": {}, \"wall_s\": {:e}}}",
+                        r.initial_tilt_deg, r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.steps, r.newton_iters, r.wall_s
+                    );
+                }
+                "hole" | "hex" => {
+                    let r = scene::world_hole_insertion(scene == "hex", opts);
+                    println!(
+                        "{{\"depth_mm\": {:e}, \"radial_err_mm\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"wall_s\": {:e}}}",
+                        r.depth_mm, r.radial_err_mm, r.rest_gap_max_m, r.min_gap_m, r.wall_s
+                    );
+                }
+                "drop" => {
+                    let r = scene::world_drop_episode(opts);
+                    let pts: Vec<String> = r.samples.iter().map(|p| format!("[{:e},{:e},{:e}]", p[0], p[1], p[2])).collect();
+                    println!(
+                        "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"samples\": [{}]}}",
+                        r.wall_s, r.steps, r.coarse_steps, pts.join(",")
+                    );
+                }
+                s if s.starts_with("pinch") => {
+                    let parts: Vec<f64> = s.split(':').skip(1).map(|v| v.parse().expect("pinch:<mu>:<squeeze_mm>")).collect();
+                    let r = scene::world_pinch(parts[0], parts[1] * 1e-3, opts);
+                    println!(
+                        "{{\"normal_force_n\": {:e}, \"bolt_slip_mm\": {:e}, \"bolt_tilt_deg\": {:e}, \"max_pad_compression_mm\": {:e}, \"min_gap_m\": {:e}, \"min_tet_volume\": {:e}, \"wall_s\": {:e}}}",
+                        r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume, r.wall_s
+                    );
+                }
+                "push" => {
+                    // Same stdin protocol and output columns as `mit_push`, plus newton iterations and steps.
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let line = line.unwrap();
+                        let nums: Vec<f64> = line.split_whitespace().map(|s| s.parse::<f64>().unwrap()).collect();
+                        if nums.len() < 9 {
+                            continue;
+                        }
+                        let n = nums[6] as usize;
+                        let tips: Vec<[f64; 2]> = (0..n).map(|k| [nums[7 + 2 * k], nums[8 + 2 * k]]).collect();
+                        let t0 = Instant::now();
+                        let (res, stats) = scene::world_planar_push(
+                            [nums[0], nums[1]], nums[2], &tips, nums[3], [0.045, 0.045], 0.837, 0.00475, nums[4], nums[5], opts,
+                        );
+                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                        println!(
+                            "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {}",
+                            res.final_xy[0], res.final_xy[1], res.final_theta, res.min_gap_m, res.steps_per_sec, wall_ms,
+                            stats.newton_iters, stats.steps
+                        );
+                    }
+                }
+                "push_grad" => {
+                    // stdin: x0 y0 th0 dt mu_t mu_p kappa gx gy gth d_norm n tips...; options as for push.
+                    // Prints: e de/dmu_t de/dmu_p x y th newton steps wall_ms (e = 1 - similarity).
+                    let mode = match std::env::var("LAG_MODE").as_deref() {
+                        Ok("frozen") => ultisim::world::LagMode::Frozen,
+                        Ok("differentiated") | Err(_) => ultisim::world::LagMode::Differentiated,
+                        Ok(other) => panic!("unknown LAG_MODE {other:?}"),
+                    };
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let line = line.unwrap();
+                        let nums: Vec<f64> = line.split_whitespace().map(|s| s.parse::<f64>().unwrap()).collect();
+                        if nums.len() < 14 {
+                            continue;
+                        }
+                        let n = nums[11] as usize;
+                        let tips: Vec<[f64; 2]> = (0..n).map(|k| [nums[12 + 2 * k], nums[13 + 2 * k]]).collect();
+                        let t0 = Instant::now();
+                        let (e, g, f, stats) = scene::world_push_grad(
+                            [nums[0], nums[1]], nums[2], &tips, nums[3], nums[4], nums[5], nums[6], [nums[7], nums[8], nums[9]], nums[10], opts, mode,
+                        );
+                        println!(
+                            "{:.10e} {:.10e} {:.10e} {:.8} {:.8} {:.8} {} {} {:.2}",
+                            e, g[0], g[1], f[0], f[1], f[2], stats.newton_iters, stats.steps, t0.elapsed().as_secs_f64() * 1e3
+                        );
+                    }
+                }
+                "leaning_body" => {
+                    // Stdin line (table z = 0, wall x = 0; body frame at the centre of mass, j = second moments):
+                    // px py pz r00..r22 mass jx jy jz mu_s mu_k dt duration_s settle_steps N x0 y0 z0 ...
+                    // The World adapts its own steps; dt only sets the settle time.
+                    // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12)
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let v: Vec<f64> = line.unwrap().split_whitespace().map(|s| s.parse::<f64>().unwrap()).collect();
+                        let rot = Mat3([[v[3], v[4], v[5]], [v[6], v[7], v[8]], [v[9], v[10], v[11]]]);
+                        let n = v[21] as usize;
+                        let pts: Vec<Vec3> = (0..n).map(|k| Vec3::new(v[22 + 3 * k], v[23 + 3 * k], v[24 + 3 * k])).collect();
+                        let settle_s = v[20] * v[18];
+                        let t0 = Instant::now();
+                        let r = scene::world_leaning_body(Vec3::new(v[0], v[1], v[2]), rot, v[12], [v[13], v[14], v[15]], v[16], v[17], settle_s, v[19], pts, opts);
+                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                        let fmt = |q: &[f64; 12]| q.iter().map(|x| format!("{x:.10e}")).collect::<Vec<_>>().join(" ");
+                        println!("{wall_ms:.4} {:.8e} {} {}", r.2, fmt(&r.0), fmt(&r.1));
+                    }
+                }
+                other => panic!("unknown world scene {other:?}"),
+            }
+        }
+        "throughput_batch" => throughput_batch(),
+        "ultibench_leaning_batch" => ultibench_leaning_batch(),
+        "pool_ablation" => pool_ablation(),
         other => panic!("unknown mode: {other}"),
     }
+}
+
+/// Tilt of the body's local z axis from world z, degrees.
+fn tilt_deg(q: &[f64; 12]) -> f64 {
+    let n = (q[9] * q[9] + q[10] * q[10] + q[11] * q[11]).sqrt();
+    (q[11] / n).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+struct Run {
+    env_steps_per_s: f64,
+    bytes_per_env: usize,
+    /// Per step, per env: (x, y, z, tilt_deg).
+    traj: Vec<Vec<[f64; 4]>>,
+    final_q: Vec<[f64; 12]>,
+    min_clearance_m: f64,
+}
+
+/// Step `n` environments `steps` times; `per_dispatch` steps are run per thread dispatch.
+/// Median throughput of `REPEATS` identical runs (macOS may place a run on efficiency cores).
+const REPEATS: usize = 5;
+
+fn run_batch(kind: SceneKind, n: usize, cfg: BatchConfig, steps: usize, per_dispatch: usize, record: bool) -> Run {
+    let mut runs: Vec<Run> = (0..REPEATS).map(|_| run_batch_once(kind, n, cfg, steps, per_dispatch, record)).collect();
+    for r in &runs[1..] {
+        assert_eq!(r.final_q, runs[0].final_q, "batch run is not deterministic");
+    }
+    runs.sort_by(|a, b| a.env_steps_per_s.total_cmp(&b.env_steps_per_s));
+    runs.swap_remove(REPEATS / 2)
+}
+
+fn run_batch_once(kind: SceneKind, n: usize, cfg: BatchConfig, steps: usize, per_dispatch: usize, record: bool) -> Run {
+    let mut batch = AbdBatch::new(AbdScene::new(kind), n, cfg, 1000);
+    let mut traj = Vec::new();
+    let mut min_clr = f64::INFINITY;
+    let mut secs = 0.0;
+    let mut done = 0;
+    while done < steps {
+        let k = per_dispatch.min(steps - done);
+        let t0 = Instant::now();
+        batch.step_n(k);
+        secs += t0.elapsed().as_secs_f64();
+        done += k;
+        min_clr = batch.clearance.iter().fold(min_clr, |a, &b| a.min(b));
+        if record {
+            traj.push((0..n).map(|i| { let q = batch.q(i); [q[0], q[1], q[2], tilt_deg(&q)] }).collect());
+        }
+    }
+    Run {
+        env_steps_per_s: (n * steps) as f64 / secs,
+        bytes_per_env: batch.bytes_per_env(),
+        traj,
+        final_q: (0..n).map(|i| batch.q(i)).collect(),
+        min_clearance_m: min_clr,
+    }
+}
+
+fn traj_diff(a: &Run, b: &Run) -> (f64, f64) {
+    let (mut dp, mut dt) = (0.0f64, 0.0f64);
+    for (sa, sb) in a.traj.iter().zip(&b.traj) {
+        for (x, y) in sa.iter().zip(sb) {
+            let d = ((x[0] - y[0]).powi(2) + (x[1] - y[1]).powi(2) + (x[2] - y[2]).powi(2)).sqrt();
+            dp = dp.max(d);
+            dt = dt.max((x[3] - y[3]).abs());
+        }
+    }
+    (dp * 1e3, dt)
+}
+
+/// Physical metric against known ground truth for each scene.
+/// Chamfer hole: mean final radial offset of the seated part from the hole axis (mm, real = 0: the
+/// chamfer centres the part). Leaning bolt: mean |tilt change| over the run (deg, real = 0: a
+/// resting bolt does not creep).
+fn ground_truth_metric(kind: SceneKind, r: &Run) -> f64 {
+    let n = r.final_q.len() as f64;
+    match kind {
+        SceneKind::ChamferHole { .. } => {
+            r.final_q.iter().map(|q| (q[0] * q[0] + q[1] * q[1]).sqrt() * 1e3).sum::<f64>() / n
+        }
+        SceneKind::LeaningBolt { .. } => {
+            let first = &r.traj[4];
+            let last = r.traj.last().unwrap();
+            first.iter().zip(last).map(|(a, b)| (a[3] - b[3]).abs()).sum::<f64>() / n
+        }
+    }
+}
+
+fn throughput_batch() {
+    let max_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let scenes: [(&str, SceneKind, usize, usize); 2] = [
+        ("chamfer_hole", SceneKind::ChamferHole { jitter_m: 0.0015 }, 16, 80),
+        ("leaning_bolt", SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 }, 10, 1200),
+    ];
+    let mut out = Vec::new();
+    for &(name, kind, newton, steps) in &scenes {
+        let fast = BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: newton, chunk: 8, pool: true };
+        let reference = BatchConfig { threads: 1, layout: Layout::Aos, max_newton: newton, chunk: 0, pool: false };
+
+        // 1. Scaling with N (fast config, closed loop: one dispatch per step).
+        let scale_steps = steps.min(200);
+        let mut scaling = Vec::new();
+        for &n in &[1usize, 4, 16, 64, 256, 1024, 4096] {
+            let r = run_batch(kind, n, fast, scale_steps, 1, false);
+            let r1 = run_batch(kind, n.min(256), reference, scale_steps, 1, false);
+            scaling.push(format!(
+                "{{\"n_envs\": {n}, \"env_steps_per_s\": {:.1}, \"bytes_per_env\": {}, \"total_state_bytes\": {}, \"reference_single_thread_env_steps_per_s\": {:.1}, \"reference_n_envs\": {}, \"reference_bytes_per_env\": {}}}",
+                r.env_steps_per_s, r.bytes_per_env, r.bytes_per_env * n, r1.env_steps_per_s, n.min(256), r1.bytes_per_env
+            ));
+        }
+
+        // 2. Ablation: full trajectories, same seeds, accuracy against the unoptimised reference.
+        let n_ab = 256;
+        let ref_run = run_batch_once(kind, n_ab, reference, steps, 1, true);
+        let shortcut_newton = (newton / 3).max(2);
+        let variants: Vec<(&str, &str, BatchConfig, usize)> = vec![
+            ("reference", "threads=1, AoS, no chunking, 1 step per dispatch", reference, 1),
+            ("full_fast", "all optimisations on", fast, 1),
+            ("full_fast_minus_threads", "remove: threads -> 1", BatchConfig { threads: 1, ..fast }, 1),
+            ("full_fast_minus_soa", "remove: SoA -> AoS", BatchConfig { layout: Layout::Aos, ..fast }, 1),
+            ("full_fast_minus_dynamic_chunks", "remove: dynamic 8-env chunks -> one static chunk per thread", BatchConfig { chunk: 0, ..fast }, 1),
+            ("full_fast_minus_pool", "remove: persistent thread pool -> threads spawned every step", BatchConfig { pool: false, ..fast }, 1),
+            ("reference_plus_threads", "add: threads (static chunks, spawned every step)", BatchConfig { threads: max_threads, ..reference }, 1),
+            ("reference_plus_threads_dynamic", "add: threads with dynamic chunks", BatchConfig { threads: max_threads, chunk: 8, ..reference }, 1),
+            ("reference_plus_soa", "add: SoA", BatchConfig { layout: Layout::Soa, ..reference }, 1),
+            ("full_fast_open_loop", "extra: whole episode in one dispatch (open loop, no per-step sync)", fast, steps),
+            ("full_fast_shortcut_newton", "extra shortcut: max Newton iterations cut to a third", BatchConfig { max_newton: shortcut_newton, ..fast }, 1),
+        ];
+        let ref_metric = ground_truth_metric(kind, &ref_run);
+        // Interleave repeats across variants so drifting background load hits every variant alike.
+        let mut reps: Vec<Vec<Run>> = variants.iter().map(|_| Vec::new()).collect();
+        for _ in 0..REPEATS {
+            for (j, &(_, _, cfg, per_dispatch)) in variants.iter().enumerate() {
+                reps[j].push(run_batch_once(kind, n_ab, cfg, steps, per_dispatch, per_dispatch == 1));
+            }
+        }
+        let medians: Vec<Run> = reps.into_iter().map(|mut v| {
+            v.sort_by(|a, b| a.env_steps_per_s.total_cmp(&b.env_steps_per_s));
+            v.swap_remove(REPEATS / 2)
+        }).collect();
+        let ref_speed = medians[0].env_steps_per_s;
+        let mut rows = Vec::new();
+        for ((label, what, cfg, per_dispatch), r) in variants.into_iter().zip(medians) {
+            let (dp, dt) = if per_dispatch == 1 { traj_diff(&r, &ref_run) } else { (f64::NAN, f64::NAN) };
+            let final_dp = r.final_q.iter().zip(&ref_run.final_q).map(|(a, b)| {
+                ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt() * 1e3
+            }).fold(0.0f64, f64::max);
+            let bitwise = r.final_q == ref_run.final_q;
+            let metric = if per_dispatch == 1 { format!("{:.6}", ground_truth_metric(kind, &r)) } else { "null".into() };
+            rows.push(format!(
+                "{{\"variant\": \"{label}\", \"what\": \"{what}\", \"threads\": {}, \"layout\": \"{:?}\", \"chunk\": {}, \"pool\": {}, \"max_newton\": {}, \"steps_per_dispatch\": {per_dispatch}, \"env_steps_per_s\": {:.1}, \"speedup_vs_reference\": {:.3}, \"bytes_per_env\": {}, \"bitwise_equal_final_state\": {bitwise}, \"max_traj_pos_diff_mm\": {}, \"max_traj_tilt_diff_deg\": {}, \"max_final_pos_diff_mm\": {:.6e}, \"ground_truth_metric\": {metric}, \"min_clearance_mm\": {:.4}}}",
+                cfg.threads, cfg.layout, cfg.chunk, cfg.pool, cfg.max_newton, r.env_steps_per_s, r.env_steps_per_s / ref_speed,
+                r.bytes_per_env,
+                if dp.is_nan() { "null".to_string() } else { format!("{dp:.6e}") },
+                if dt.is_nan() { "null".to_string() } else { format!("{dt:.6e}") },
+                final_dp, r.min_clearance_m * 1e3
+            ));
+        }
+        let gt_name = match kind {
+            SceneKind::ChamferHole { .. } => "mean final radial offset from hole axis, mm (ground truth 0: chamfer centres the part)",
+            SceneKind::LeaningBolt { .. } => "mean |tilt change| from step 5 to end over 60 s idle, deg (real bolt: 0)",
+        };
+        out.push(format!(
+            "\"{name}\": {{\"steps\": {steps}, \"dt_s\": {}, \"scaling_steps\": {scale_steps}, \"scaling\": [{}], \"ablation_n_envs\": {n_ab}, \"ground_truth_metric\": \"{gt_name}\", \"reference_ground_truth_metric\": {ref_metric:.6}, \"ablation\": [{}]}}",
+            AbdScene::new(kind).dt, scaling.join(", "), rows.join(", ")
+        ));
+    }
+    println!("{{\"threads_available\": {max_threads}, \"timing\": \"median of {REPEATS} runs, wall time of step calls only\", {}}}", out.join(", "));
+}
+
+/// UltiBench regime 4 (leaning M24x70 bolt, 12 tilts, 60 s idle, real drift 0) run through the batch,
+/// per physics config, scored with UltiBench's formula: similarity = 100 * max(0, 1 - |drift| / 10 deg).
+/// Same protocol as `SimWorld::run_leaning_bolt_test` (5 settle steps at 16 Newton iterations, then 1200
+/// steps at 10); the reference config must reproduce it bit for bit.
+fn ultibench_leaning_batch() {
+    let tilts = [2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0];
+    let max_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let configs = [
+        ("reference", BatchConfig { threads: 1, layout: Layout::Aos, max_newton: 10, chunk: 0, pool: false }),
+        ("full_fast", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 10, chunk: 1, pool: true }),
+        ("full_fast_shortcut_newton", BatchConfig { threads: max_threads, layout: Layout::Soa, max_newton: 3, chunk: 1, pool: true }),
+    ];
+    let mut rows = Vec::new();
+    for (label, cfg) in configs {
+        let kind = SceneKind::LeaningBolt { lean_deg: 0.0, jitter_deg: 0.0 };
+        let mut batch = AbdBatch::new(AbdScene::new(kind), tilts.len(), BatchConfig { max_newton: 16, ..cfg }, 0);
+        for (i, &lean) in tilts.iter().enumerate() {
+            let q = AbdScene::new(SceneKind::LeaningBolt { lean_deg: lean, jitter_deg: 0.0 }).initial_q(0);
+            let mut st = batch.snapshot(i);
+            st.q = q;
+            batch.restore(i, &st);
+        }
+        let t0 = Instant::now();
+        batch.step_n(5);
+        let init: Vec<f64> = (0..tilts.len()).map(|i| tilt_deg(&batch.q(i))).collect();
+        batch.cfg.max_newton = cfg.max_newton;
+        batch.step_n(1200);
+        let wall = t0.elapsed().as_secs_f64();
+        let drift: Vec<f64> = (0..tilts.len()).map(|i| (tilt_deg(&batch.q(i)) - init[i]).abs()).collect();
+        if label == "reference" {
+            for (&lean, &d) in tilts.iter().zip(&drift) {
+                let want = SimWorld::run_leaning_bolt_test(lean, 60.0, 0.05).drift_deg;
+                assert!((d - want).abs() < 1e-12, "batch reference drifts {d} at {lean} deg, serial {want}");
+            }
+        }
+        let sim: Vec<f64> = drift.iter().map(|d| 100.0 * (1.0 - d / 10.0).max(0.0)).collect();
+        rows.push(format!(
+            "{{\"variant\": \"{label}\", \"threads\": {}, \"layout\": \"{:?}\", \"max_newton_after_settle\": {}, \"wall_s\": {wall:.4}, \"mean_similarity_pct\": {:.4}, \"mean_drift_deg\": {:.6}, \"drift_deg\": [{}]}}",
+            cfg.threads, cfg.layout, cfg.max_newton,
+            sim.iter().sum::<f64>() / sim.len() as f64,
+            drift.iter().sum::<f64>() / drift.len() as f64,
+            drift.iter().map(|d| format!("{d:.6}")).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    println!("{{\"regime\": \"UltiBench 4: leaning M24x70 bolt, 12 tilts +2..+20 deg, 60 s idle, real drift 0\", \"metric\": \"similarity_pct = 100 * max(0, 1 - |drift_deg| / 10), UltiBench formula\", \"rows\": [{}]}}", rows.join(", "));
+}
+
+#[repr(C)]
+struct Timeval {
+    sec: i64,
+    usec: i32,
+}
+#[repr(C)]
+struct Rusage {
+    utime: Timeval,
+    stime: Timeval,
+    rest: [i64; 14],
+}
+extern "C" {
+    fn getrusage(who: i32, usage: *mut Rusage) -> i32;
+}
+
+/// User + system CPU seconds of this process so far (all threads).
+fn cpu_seconds() -> f64 {
+    let mut r = Rusage { utime: Timeval { sec: 0, usec: 0 }, stime: Timeval { sec: 0, usec: 0 }, rest: [0; 14] };
+    // SAFETY: plain libc call writing into a correctly sized struct (macOS struct rusage, RUSAGE_SELF = 0).
+    let rc = unsafe { getrusage(0, &mut r) };
+    assert_eq!(rc, 0, "getrusage failed");
+    let tv = |t: &Timeval| t.sec as f64 + t.usec as f64 * 1e-6;
+    tv(&r.utime) + tv(&r.stime)
+}
+
+/// Closed loop (one dispatch per 50 ms step) with threads spawned per step vs a persistent pool, against
+/// open loop (one dispatch per episode). Leaning bolt, 200 steps; minimum wall time of `reps` interleaved
+/// runs, plus process CPU time (user + system), which counts thread creation and wake-up work whatever the
+/// background load. Then the bare dispatch cost: empty jobs, one per thread.
+fn pool_ablation() {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let kind = SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 3.0 };
+    let steps = 200;
+    let reps = 7;
+    let fast = BatchConfig { threads, layout: Layout::Soa, max_newton: 10, chunk: 8, pool: true };
+    let variants: [(&str, BatchConfig, usize); 3] = [
+        ("spawn_per_step", BatchConfig { pool: false, ..fast }, 1),
+        ("pool_per_step", fast, 1),
+        ("open_loop", fast, steps),
+    ];
+    let mut rows = Vec::new();
+    for &n in &[64usize, 256, 1024, 4096] {
+        let mut best = [f64::INFINITY; 3];
+        let mut cpu = [f64::INFINITY; 3];
+        let mut finals: Vec<Vec<[f64; 12]>> = vec![Vec::new(); 3];
+        for _ in 0..reps {
+            for (j, &(_, cfg, per)) in variants.iter().enumerate() {
+                let mut batch = AbdBatch::new(AbdScene::new(kind), n, cfg, 1000);
+                let (t0, c0) = (Instant::now(), cpu_seconds());
+                let mut done = 0;
+                while done < steps {
+                    let k = per.min(steps - done);
+                    batch.step_n(k);
+                    done += k;
+                }
+                best[j] = best[j].min(t0.elapsed().as_secs_f64());
+                cpu[j] = cpu[j].min(cpu_seconds() - c0);
+                finals[j] = (0..n).map(|i| batch.q(i)).collect();
+            }
+        }
+        assert!(finals[1] == finals[0] && finals[2] == finals[0], "pool changed results");
+        let fmt: Vec<String> = variants.iter().enumerate().map(|(j, &(name, _, per))| {
+            format!(
+                "\"{name}\": {{\"dispatches\": {}, \"wall_s\": {:.5}, \"env_steps_per_s\": {:.1}, \"cpu_s\": {:.5}}}",
+                steps.div_ceil(per), best[j], (n * steps) as f64 / best[j], cpu[j]
+            )
+        }).collect();
+        rows.push(format!(
+            "{{\"n_envs\": {n}, {}, \"wall_spawn_over_open_loop\": {:.3}, \"wall_pool_over_open_loop\": {:.3}, \"cpu_spawn_over_open_loop\": {:.3}, \"cpu_pool_over_open_loop\": {:.3}}}",
+            fmt.join(", "), best[0] / best[2], best[1] / best[2], cpu[0] / cpu[2], cpu[1] / cpu[2]
+        ));
+    }
+    // Bare dispatch: `threads` empty jobs, 2000 dispatches; min and median latency per dispatch.
+    let pool = ultisim::batch::Pool::new(threads);
+    let mut bare = Vec::new();
+    for (name, use_pool) in [("spawn", false), ("pool", true)] {
+        let mut lat = Vec::with_capacity(2000);
+        let c0 = cpu_seconds();
+        for _ in 0..2000 {
+            let t0 = Instant::now();
+            ultisim::batch::dispatch_jobs(use_pool.then_some(&pool), (0..threads).collect(), threads, |j: usize| {
+                std::hint::black_box(j);
+            });
+            lat.push(t0.elapsed().as_secs_f64() * 1e6);
+        }
+        let cpu_us = (cpu_seconds() - c0) / 2000.0 * 1e6;
+        lat.sort_by(f64::total_cmp);
+        bare.push(format!(
+            "\"{name}\": {{\"min_us\": {:.1}, \"median_us\": {:.1}, \"cpu_us_per_dispatch\": {cpu_us:.1}}}",
+            lat[0], lat[1000]
+        ));
+    }
+    println!(
+        "{{\"scene\": \"leaning bolt, 200 steps of 50 ms\", \"threads\": {threads}, \"timing\": \"minimum of {reps} interleaved runs (wall time and process CPU time of step calls), bitwise equal results\", \"rows\": [{}], \"bare_dispatch_{threads}_empty_jobs\": {{{}}}}}",
+        rows.join(", "), bare.join(", ")
+    );
 }
