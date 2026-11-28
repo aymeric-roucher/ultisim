@@ -128,6 +128,71 @@ Ablation (speedup against the unoptimised reference in the same interleaved run,
 | MuJoCo lights instead of legacy shade | no measurable cost | MAE vs MuJoCo 17.0 -> 8.3, vs real 56.8 -> 49.9 |
 | 5 mm decimation | 1.8x (previous run) | MAE vs MuJoCo 6.9 -> 12.0 |
 
+## Fidelity to the real camera frames (`benchmarks/real_fidelity.py`, `benchmarks/results_real_fidelity.json`)
+
+Goal: images close to the REAL camera frames (closeness to MuJoCo does not count). Split: the shared split
+`capture/eval_frames/manifest.json` (written by `benchmarks/eval_frames.py`; held out when episode < 59 and
+episode % 4 == 1). Tuning used 25 train frames (one per third train episode), and the scores are on all 45
+held-out frames, 3 cameras each, at 640x360. Metrics: mean absolute error (MAE, grey levels), SSIM on luma,
+and blurred-gradient error (luma blurred with sigma 2, mean |gradient| difference). Laptop: Apple M4, load
+average 4 to 22 during the run. Images per second are for one `dump` process including start-up, so they are
+indicative only.
+
+| config (held-out) | MAE | SSIM | gradient error | images/s |
+| --- | --- | --- | --- | --- |
+| MuJoCo as rc_engine renders it | 52.3 | 0.371 | 2.96 | |
+| ultisim, previous default (MuJoCo lights, shadows) | 53.0 | 0.451 | 3.12 | 205 |
+| all levers on | 42.6 | 0.488 | 2.86 | 128 |
+| all levers, minus photoreal's calibrated side cameras | 43.3 | 0.480 | 2.89 | 80 |
+| all levers, minus the real tabletop texture | 40.9 | 0.511 | 2.89 | 166 |
+| all levers, minus fitted light intensities | 43.9 | 0.481 | 2.82 | 144 |
+| all levers, minus fitted camera response | 50.5 | 0.433 | 3.44 | 140 |
+| all levers, minus shadows | 42.6 | 0.487 | 2.86 | 143 |
+| all levers, minus 2x2 supersampling | 42.7 | 0.484 | 2.86 | 247 |
+| **selected on train (new default)** | **41.0** | **0.506** | **2.88** | 334 |
+
+The selected config keeps a lever only when removing it raises the train error by more than 0.1 levels. It
+uses calibrated side cameras, fitted light intensities and a fitted camera response, with no table texture,
+no shadows and no supersampling. It beats MuJoCo on held-out frames by 11.3 grey levels, by 0.135 in SSIM and
+slightly on the gradient error. It is now the default: `benchmarks/real_fit.json` is applied by
+`export_render_scene.py` (`--no-real-fit` turns it off), and shadow maps are off by default.
+
+Limits, seen on the contact sheets:
+- The win is partly a move toward the mean. The fit sets the key and fill lights to zero and keeps ambient and
+  headlight.
+- The wrist response hits its bounds (black level 0.08, saturation 1.6), so wrist images are flatter and greyer
+  than real.
+- The real tabletop (photoreal's back-projected texture) adds the right structure (gradient error 2.86 against
+  2.89 without it) but raises MAE. Its colours are camera display values, not albedo, and fixture-coloured
+  texels are dropped, which leaves holes.
+- The real frames contain people, hands and cables that neither renderer has; the Huber loss limits their pull
+  on the fit.
+
+## Compatibility with photoreal (`/Users/aymeric/Documents/Code/DAVE/photoreal`, read only)
+
+- Same world frame: MuJoCo world, z up, metres, table top at z = 0, quaternions (w, x, y, z), UR base at
+  z = 0.187. Same body, geom and camera names (both come from rc_engine).
+- Unit test `photoreal_scene_export_agrees_with_ultisim` checks four things:
+  - photoreal's `web/assets/scene` export loads with our reader (`render/src/lib.rs`, `photoreal` module);
+  - it has 54 geoms and the cameras left, right and wrist;
+  - its right camera matches the rc_engine pose;
+  - ultisim's arm kinematics at the joint state of its first real replay frame match its MuJoCo body poses within
+    2e-5 m.
+- ultisim episodes in photoreal's `states*.json` format: `ULTISIM_STATES_OUT=<file> ultisim_render loop ...`
+  writes environment 0 for photoreal's `moving` body list, matched by name. Its viewer loads states from its own
+  `web/assets/scene` folder, so playing the file means copying it there; that is photoreal's call.
+- Camera response: the fit starts from photoreal's colour stage (`web/src/camera_model.js`: gain, saturation,
+  black) and uses the same formula on linear light. It is refitted on real train frames because photoreal's
+  numbers were fitted against its own path tracer.
+- Side cameras: from photoreal's `corrections.json` (silhouette fit). The wrist mount stays the organisers', as
+  photoreal recommends.
+- Gaps:
+  - Geometry is still read from our own bake of the rc_engine model, not from photoreal's `meshes.bin`. Both come
+    from the same MuJoCo model, so the shapes are identical, but its materials (physically based, textures) are
+    not used.
+  - Shared formats agreed with the photoreal session (format_version, names as keys, `measured/cameras.json`,
+    `lights.json`, `camera_model.json`) will be adopted as they land.
+
 ## Roadmap toward full Tier 2 and Tier 3
 
 - **Tier 2:** Full articulated UR12e Featherstone kinematics coupled monolithically to ABD/FEM, GPU compute (`wgpu` / CUDA) Matrix-Free Multigrid Newton, quadratic (`P2`) / mixed (`u-p`) locking-free FEM, Python bindings (`PyO3`), and zero-copy ray-traced rendering.

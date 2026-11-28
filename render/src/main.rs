@@ -23,7 +23,7 @@ fn parse_mode(s: &str) -> Mode {
     }
 }
 
-/// Default lighting: MuJoCo's lights with 2048 px shadow maps (`ULTISIM_LIGHTING=legacy|mujoco`,
+/// Default lighting: MuJoCo's lights (scaled by benchmarks/real_fit.json at export), no shadow maps (fitted on real frames: off is as good and cheaper) (`ULTISIM_LIGHTING=legacy|mujoco`,
 /// `ULTISIM_SHADOW=<px>` with 0 = off override it, for ablations; `ULTISIM_LIGHT_SOLO=ambient|<i>` renders one
 /// light term for fitting).
 fn cfg(width: u32, height: u32, mode: Mode, depth: bool, readback: bool) -> RenderConfig {
@@ -34,7 +34,7 @@ fn cfg(width: u32, height: u32, mode: Mode, depth: bool, readback: bool) -> Rend
     };
     let shadow_size = match std::env::var("ULTISIM_SHADOW") {
         Ok(v) => v.parse().expect("ULTISIM_SHADOW must be an integer"),
-        Err(_) => 2048,
+        Err(_) => 0,
     };
     let solo = match std::env::var("ULTISIM_LIGHT_SOLO").as_deref() {
         Err(std::env::VarError::NotPresent) => Solo::All,
