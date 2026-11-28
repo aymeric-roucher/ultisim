@@ -206,14 +206,14 @@ def _bench_batched_cpu_and_mjwarp(n_envs: int = 1024, n_steps: int = 200) -> dic
     from multiprocessing import get_context
     import mujoco
 
-    # 1. Ultisim (8 CPU threads via summary benchmark, coupled ABD + FEM + IPC)
-    u_sum = json.loads(
-        subprocess.check_output(["/work/ultisim/target/release/ultisim_bench", "summary"], text=True)
-    )
+    # 1. Ultisim (8 CPU threads, World batch on the leaning bolt: 1 environment serial, then 1024 on the pool)
+    rows = json.loads(subprocess.check_output(["/work/ultisim/target/release/ultisim_bench", "world_batch"], text=True,
+                                              env={**os.environ, "ULTISIM_THREADS": "8"}))["leaning_bolt"]
+    by_n = {r["n_envs"]: r for r in rows}
     ultisim_batched = {
         "backend": "CPU (8 Rust threads)",
-        "single_thread_steps_per_sec": u_sum["coupled_single_core_steps_per_sec"],
-        "batched_8thread_steps_per_sec": u_sum["coupled_multi_core_steps_per_sec"],
+        "single_thread_steps_per_sec": by_n[1]["serial_one_thread_env_steps_per_s"],
+        "batched_8thread_steps_per_sec": by_n[n_envs]["env_control_steps_per_s"],
     }
 
     # 2. MuJoCo 4.0.1 (8 CPU processes, 1024 total envs split 128 envs/worker x 200 steps)

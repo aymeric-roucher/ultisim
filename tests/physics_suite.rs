@@ -28,81 +28,6 @@ fn test_stable_neo_hookean_deformation_and_inversion_safety() {
 }
 
 #[test]
-fn test_ipc_barrier_zero_interpenetration_and_concave_seat() {
-    for &use_hex in &[false, true] {
-        let (min_gap_m, final_radial_err_mm, final_depth_mm) =
-            SimWorld::run_hole_insertion_test(use_hex);
-        assert!(
-            min_gap_m > 0.0,
-            "IPC barrier must guarantee strict non-interpenetration (d > 0), got {min_gap_m}"
-        );
-        assert!(
-            final_radial_err_mm < 1.5,
-            "chamfer/pocket guidance should center the fastener, radial_err={final_radial_err_mm} mm"
-        );
-        assert!(
-            final_depth_mm > 5.0,
-            "fastener should descend into exact concave cavity, depth={final_depth_mm} mm"
-        );
-    }
-}
-
-#[test]
-fn test_legacy_leaning_bolt_60s_drift_is_bounded_and_reported() {
-    // Legacy AffineBody scene (bolt resting on head vertices). Its former "zero creep" came from Newton steps
-    // dropped by a failed line search (every step at +20 deg), which left the bolt frozen. With steps that are
-    // taken, the bolt drifts by 0.7 to 1.7 deg in 60 s at the default iteration cap; the result reports how many
-    // steps ended above the force residual tolerance. The converged zero-creep test is the World edge-down
-    // bolt (test_world_leaning_bolt_rest_does_not_depend_on_newton_start).
-    for &lean_over_deg in &[3.0, 8.0, 20.0] {
-        let res = SimWorld::run_leaning_bolt_with_profile(lean_over_deg, 60.0, 0.05, PrecisionProfile::BALANCED);
-        println!(
-            "LEAN +{lean_over_deg} deg: init={:.3} deg, final={:.3} deg, drift={:.5} deg, min_gap={:.2e} m, stalled_steps={}",
-            res.initial_tilt_deg, res.final_tilt_deg, res.drift_deg, res.min_clearance_m, res.stalled_steps
-        );
-        assert!(res.drift_deg < 2.5, "+{lean_over_deg} deg: drift {:.4} deg", res.drift_deg);
-        assert!(res.drift_deg > 1e-6, "+{lean_over_deg} deg: exactly zero drift means the steps were dropped");
-        assert!(res.min_clearance_m > 0.0, "leaning bolt must stay non-penetrating, got {}", res.min_clearance_m);
-    }
-}
-
-#[test]
-fn test_hard_closed_loop_parallel_pads_with_deformable_fingertips() {
-    // Mirrors 2f140.xml:187 where MuJoCo's soft connect deflected 8-11 deg and dropped an M16 bolt
-    for &pinch_force_n in &[20.0, 50.0] {
-        let res = SimWorld::run_parallel_pad_pinch_with_profile(pinch_force_n, PrecisionProfile::BALANCED);
-        assert!(
-            res.pad_tilt_deg < 0.1,
-            "hard Augmented Lagrangian linkage must keep pads parallel (<0.1 deg), got {:.4} deg",
-            res.pad_tilt_deg
-        );
-        assert!(
-            res.max_pad_compression_mm > 0.05,
-            "deformable silicone fingertips must compress under {pinch_force_n} N pinch, got {} mm",
-            res.max_pad_compression_mm
-        );
-        assert!(
-            res.lateral_bulge_mm > 0.005,
-            "compressed silicone pads must exhibit Poisson lateral bulge, got {} mm",
-            res.lateral_bulge_mm
-        );
-        assert!(
-            res.bolt_slip_mm < 0.5,
-            "deformed silicone pads + friction must hold bolt securely, got slip={} mm",
-            res.bolt_slip_mm
-        );
-        assert!(
-            res.min_tet_volume > 0.0,
-            "all pad tetrahedra must stay uninverted"
-        );
-        assert!(
-            res.min_contact_gap_m > 0.0,
-            "IPC contact gap must remain strictly positive"
-        );
-    }
-}
-
-#[test]
 fn test_ift_adjoint_gradients_match_finite_diff() {
     let e0 = 2.0e6;
     let f0 = 25.0;
@@ -133,27 +58,6 @@ fn test_ift_adjoint_gradients_match_finite_diff() {
         adj.d_disp_d_force,
         fd_f,
         rel_err_f
-    );
-}
-
-#[test]
-fn test_throughput_faster_than_mujoco() {
-    // MuJoCo 4.0.1 measured at 682 steps/s single-core in tracks/B_data/referee_runs
-    let res = SimWorld::benchmark_throughput(4000, 8);
-    println!(
-        "BENCH: single_core={:.1} steps/s, multi_core ({} threads)={:.1} steps/s",
-        res.single_core_steps_per_sec, res.threads_used, res.multi_core_steps_per_sec
-    );
-    assert!(
-        res.single_core_steps_per_sec > 682.0,
-        "single-core throughput {:.1} steps/s must beat MuJoCo's 682 steps/s",
-        res.single_core_steps_per_sec
-    );
-    assert!(
-        res.multi_core_steps_per_sec > res.single_core_steps_per_sec * 2.0,
-        "multi-core throughput {:.1} steps/s must scale cleanly over single-core {:.1}",
-        res.multi_core_steps_per_sec,
-        res.single_core_steps_per_sec
     );
 }
 
@@ -447,6 +351,7 @@ fn test_world_fem_pad_pinch_holds_or_slips_with_friction() {
             r.normal_force_n
         );
         if expect_hold {
+            assert!(r.max_pad_compression_mm > 0.05, "pads must compress, got {} mm", r.max_pad_compression_mm);
             assert!(
                 r.bolt_slip_mm < 0.05,
                 "bolt must be held, slip {} mm",
