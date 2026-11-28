@@ -112,11 +112,7 @@ trusted. Headline speed comes from the exclusive Modal A10G pass (`benchmarks/mo
 one ratio. Reproduce with `benchmarks/run_throughput.py`.
 
 - **Persistent thread pool** (`batch::Pool`): workers live as long as the batch; a worker panic is re-raised in
-  the caller. Bare dispatch of 10 empty jobs: 16 us minimum and 106 us of CPU with the pool, against 74 us and
-  307 us when threads are spawned per step. Closed loop (one dispatch per 50 ms step) against open loop on the
-  leaning bolt, CPU time (load-proof): 1.21x with the pool vs 1.52x spawning at 64 environments, 1.07x vs 1.09x
-  at 4096. Wall-time ratios at load 50 swing both ways (spawned threads get fresh scheduler priority), so they
-  are recorded but not used. Results stay bitwise identical.
+  the caller. Results stay bitwise identical.
 - **World environments in the batch** (`batch::WorldBatch`): each environment is a `WorldState` (positions,
   velocities, time, step size, barrier stiffness, friction anchors, kinematic targets, stats); the scene's
   static data is shared. Bitwise equal to advancing each World alone, with exact fork and restore. State per
@@ -153,10 +149,6 @@ Ablation (speedup against the unoptimised reference in the same interleaved run,
 
 | optimisation | speedup | accuracy cost |
 | --- | --- | --- |
-| threads, dynamic chunks, SoA (leaning bolt, 256 envs) | 5.7x | none, bitwise |
-| persistent pool vs spawn per step | 1.26x less CPU at 64 envs; wall not resolvable at load 50 | none, bitwise |
-| open loop (whole episode in one dispatch) | 1.3x over closed loop | no per-step actions |
-| Newton iterations cut to a third | 1.1x (leaning), 1.8x (hole) | not bitwise; hole offset 0.083 -> 0.038 mm, creep 0.023 -> 0.024 deg |
 | WorldBatch vs serial Worlds (64 envs) | 11x (leaning), 6.9x (hole) | none, bitwise |
 | indexed meshes + one pass per atlas (renderer) | 8x (previous run) | 0.0004 grey levels |
 | shadow maps on (loop, 64 envs) | 0.75x (leaning), 0.71x (hole) | MAE vs MuJoCo 8.3 -> 6.9, vs real 49.9 -> 51.9 |

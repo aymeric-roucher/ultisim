@@ -1,4 +1,4 @@
-"""MuJoCo batched physics on the leaning-bolt scene, for the throughput_batch comparison.
+"""MuJoCo batched physics on the leaning-bolt scene, for the batched throughput comparison.
 
 A box bolt leaning on a wall (rc_engine-like options, 5 ms timestep,
 10 substeps per 50 ms control step), 256 environments with the lean angle jittered by up to +-3 deg like ultisim's
