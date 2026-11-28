@@ -31,9 +31,26 @@ pub struct CamDesc {
     pub fovy: f64,
 }
 
+/// What ultisim needs to pose the arm itself (benchmarks/export_render_scene.py `arm`).
+#[derive(Deserialize, Clone, Debug)]
+pub struct ArmDesc {
+    pub base_body: usize,
+    /// UR base_link world pose (x, y, z, qw, qx, qy, qz).
+    pub base_world: [f64; 7],
+    /// Scene body ids of `ultisim::arm::ARM_BODIES`, same order.
+    pub bodies: Vec<usize>,
+    /// qpos addresses of the six arm joints.
+    pub qpos_adr: Vec<usize>,
+    pub gripper_base: usize,
+}
+
 #[derive(Deserialize, Clone, Debug)]
 pub struct SceneDesc {
     pub n_bodies: usize,
+    pub body_parent: Vec<usize>,
+    pub arm: ArmDesc,
+    /// MuJoCo qpos of every frame (the arm joint angles are read from here).
+    pub qpos: Vec<Vec<f64>>,
     pub geoms: Vec<GeomDesc>,
     pub cameras: std::collections::BTreeMap<String, CamDesc>,
     pub znear: f64,
@@ -56,6 +73,9 @@ pub struct Scene {
     pub vertices: Vec<Vertex>,
     /// Camera names in render order.
     pub cam_names: Vec<String>,
+    /// Gripper linkage bodies (descendants of the gripper base); they keep their baked pose relative
+    /// to the gripper base when ultisim poses the arm.
+    pub linkage: Vec<usize>,
 }
 
 /// Camera order of the policy (rc_engine cameras.py three_view).
@@ -93,8 +113,87 @@ impl Scene {
                 return Err(format!("scene has no camera {c}"));
             }
         }
-        Ok(Self { desc, vertices, cam_names })
+        if desc.arm.bodies.len() != ultisim::arm::ARM_BODIES.len() || desc.arm.qpos_adr.len() != 6 {
+            return Err("scene arm description does not match ultisim::arm::ARM_BODIES".into());
+        }
+        let linkage = linkage_bodies(&desc.body_parent, desc.arm.gripper_base);
+        Ok(Self { desc, vertices, cam_names, linkage })
     }
+
+    pub fn arm_q(&self, f: usize) -> [f64; 6] {
+        let qpos = &self.desc.qpos[f];
+        std::array::from_fn(|j| qpos[self.desc.arm.qpos_adr[j]])
+    }
+
+    /// `baked` (n_bodies x 7 world poses) with the arm posed by ultisim's own kinematics
+    /// (`ultisim::arm::arm_body_poses`) at joint angles `q`; gripper linkage bodies follow the new
+    /// gripper base with their baked relative pose; every other body is unchanged.
+    pub fn pose_arm(&self, baked: &[f64], q: &[f64; 6]) -> Vec<f64> {
+        let a = &self.desc.arm;
+        let base = pose([a.base_world[0], a.base_world[1], a.base_world[2]], [a.base_world[3], a.base_world[4], a.base_world[5], a.base_world[6]]);
+        let mut out = baked.to_vec();
+        for (&b, p) in a.bodies.iter().zip(ultisim::arm::arm_body_poses(q)) {
+            write_pose(&mut out, b, &mul(&base, &arm_m4(&p)));
+        }
+        let to_new = mul(&body_pose(&out, a.gripper_base), &rigid_inv(&body_pose(baked, a.gripper_base)));
+        for &b in &self.linkage {
+            write_pose(&mut out, b, &mul(&to_new, &body_pose(baked, b)));
+        }
+        out
+    }
+
+    /// Frame `f` posed by ultisim (`pose_arm` with the frame's joint angles).
+    pub fn ultisim_frame(&self, f: usize) -> Vec<f64> {
+        self.pose_arm(&self.desc.frames[f], &self.arm_q(f))
+    }
+}
+
+/// Bodies whose parent chain reaches `root` (root excluded).
+fn linkage_bodies(parent: &[usize], root: usize) -> Vec<usize> {
+    (0..parent.len())
+        .filter(|&b| {
+            let mut c = b;
+            while c != 0 && c != root {
+                c = parent[c];
+            }
+            c == root && b != root
+        })
+        .collect()
+}
+
+fn arm_m4(p: &ultisim::arm::Pose) -> M4 {
+    let mut m = [[0.0; 4]; 4];
+    for i in 0..3 {
+        m[i][..3].copy_from_slice(&p.rot.0[i]);
+        m[i][3] = p.pos.0[i];
+    }
+    m[3][3] = 1.0;
+    m
+}
+
+/// Unit quaternion (w, x, y, z) of a rotation matrix (Shepperd's method).
+pub fn mat_quat(m: &M4) -> [f64; 4] {
+    let tr = m[0][0] + m[1][1] + m[2][2];
+    let q = if tr > 0.0 {
+        let s = (tr + 1.0).sqrt() * 2.0;
+        [0.25 * s, (m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s]
+    } else if m[0][0] > m[1][1] && m[0][0] > m[2][2] {
+        let s = (1.0 + m[0][0] - m[1][1] - m[2][2]).sqrt() * 2.0;
+        [(m[2][1] - m[1][2]) / s, 0.25 * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s]
+    } else if m[1][1] > m[2][2] {
+        let s = (1.0 + m[1][1] - m[0][0] - m[2][2]).sqrt() * 2.0;
+        [(m[0][2] - m[2][0]) / s, (m[0][1] + m[1][0]) / s, 0.25 * s, (m[1][2] + m[2][1]) / s]
+    } else {
+        let s = (1.0 + m[2][2] - m[0][0] - m[1][1]).sqrt() * 2.0;
+        [(m[1][0] - m[0][1]) / s, (m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s]
+    };
+    let n = q.iter().map(|v| v * v).sum::<f64>().sqrt();
+    q.map(|v| v / n)
+}
+
+pub fn write_pose(frame: &mut [f64], b: usize, m: &M4) {
+    let q = mat_quat(m);
+    frame[b * 7..b * 7 + 7].copy_from_slice(&[m[0][3], m[1][3], m[2][3], q[0], q[1], q[2], q[3]]);
 }
 
 /// Deduplicate bit-identical vertices of a triangle soup: (unique vertices, index list).
@@ -221,7 +320,7 @@ fn gpu_mat(m: &M4) -> [[f32; 4]; 4] {
     o
 }
 
-fn body_pose(frame: &[f64], b: usize) -> M4 {
+pub fn body_pose(frame: &[f64], b: usize) -> M4 {
     let v = &frame[b * 7..b * 7 + 7];
     pose([v[0], v[1], v[2]], [v[3], v[4], v[5], v[6]])
 }
@@ -496,8 +595,9 @@ impl Renderer {
         }
     }
 
-    /// Render every camera of every environment; environment e uses scene frame `frames[e]`.
-    pub fn render(&self, scene: &Scene, frames: &[usize]) -> Images {
+    /// Render every camera of every environment; environment e uses body poses `frames[e]`
+    /// (n_bodies x (x, y, z, qw, qx, qy, qz)).
+    pub fn render(&self, scene: &Scene, frames: &[&[f64]]) -> Images {
         let (w, h) = (self.cfg.width, self.cfg.height);
         let n_cams = scene.cam_names.len();
         let n_tiles = frames.len() * n_cams;
@@ -505,8 +605,8 @@ impl Renderer {
         let mut models = Vec::with_capacity(frames.len() * self.n_geoms);
         let mut cams = Vec::with_capacity(n_tiles);
         let geom_local: Vec<M4> = scene.desc.geoms.iter().map(|g| pose(g.pos, g.quat)).collect();
-        for &f in frames {
-            let frame = &scene.desc.frames[f];
+        for &frame in frames {
+            assert_eq!(frame.len(), scene.desc.n_bodies * 7, "frame size");
             for (g, local) in scene.desc.geoms.iter().zip(&geom_local) {
                 models.push(gpu_mat(&mul(&body_pose(frame, g.body), local)));
             }
@@ -774,16 +874,20 @@ mod tests {
         let frame = |x: f64| vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, x, 0.0, 0.0, 0.92, 0.2, 0.3, 0.1];
         let desc = SceneDesc {
             n_bodies: 2,
+            body_parent: vec![0, 0],
+            arm: ArmDesc { base_body: 0, base_world: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], bodies: Vec::new(), qpos_adr: Vec::new(), gripper_base: 0 },
+            qpos: Vec::new(),
             geoms: vec![GeomDesc { name: "box".into(), body: 1, pos: [0.0; 3], quat: [1.0, 0.0, 0.0, 0.0], tri_offset: 0, n_tri: 12 }],
             cameras,
             znear: 0.02,
             zfar: 10.0,
             frames: vec![frame(0.0), frame(0.08)],
         };
-        let scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect() };
+        let scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect(), linkage: Vec::new() };
+        let poses: Vec<&[f64]> = [0, 1, 1].iter().map(|&f| scene.desc.frames[f].as_slice()).collect();
         let render = |(mode, indexed)| {
             let cfg = RenderConfig { width: 48, height: 40, mode, depth: true, readback: true, max_atlas: 100, indexed };
-            Renderer::new(&scene, cfg).unwrap().render(&scene, &[0, 1, 1])
+            Renderer::new(&scene, cfg).unwrap().render(&scene, &poses)
         };
         let a = render((Mode::Instanced, false));
         let lit = a.rgb.iter().filter(|&&v| v > 0).count();

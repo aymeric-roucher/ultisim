@@ -3,6 +3,10 @@
 //!   ultisim_render first_frame <scene_dir>                     time to first 3-camera 224x224 frame
 //!   ultisim_render dump <scene_dir> <out_dir> <w> <h> <frames> [mode] [decimate_cell_m]   PNG + raw f32 depth per tile
 //!   ultisim_render bench <scene_dir>                           JSON: scaling with N and ablation
+//!   ultisim_render check_arm <scene_dir>                       JSON: ultisim arm poses vs MuJoCo's baked poses
+//!
+//! Every render poses the arm with ultisim's kinematics (`Scene::ultisim_frame`); MuJoCo's baked poses are
+//! used only for the non-arm bodies and as the reference in `check_arm`.
 
 use std::path::Path;
 use std::time::Instant;
@@ -42,7 +46,8 @@ fn main() {
             let t_load = t_start.elapsed().as_secs_f64();
             let r = Renderer::new(&scene, cfg(224, 224, Mode::ViewportPerTile, true, true)).unwrap();
             let t_init = t_start.elapsed().as_secs_f64();
-            let img = r.render(&scene, &[0]);
+            let f0 = scene.ultisim_frame(0);
+            let img = r.render(&scene, &[&f0]);
             let t_frame = t_start.elapsed().as_secs_f64();
             assert!(img.rgb.iter().any(|&v| v > 0), "first frame is black");
             println!(
@@ -59,7 +64,8 @@ fn main() {
             std::fs::create_dir_all(out).unwrap();
             let scene = load_scene(scene_dir, cell);
             let r = Renderer::new(&scene, cfg(w, h, m, true, true)).unwrap();
-            let img = r.render(&scene, &frames);
+            let posed: Vec<Vec<f64>> = frames.iter().map(|&f| scene.ultisim_frame(f)).collect();
+            let img = r.render(&scene, &posed.iter().map(Vec::as_slice).collect::<Vec<_>>());
             for (e, f) in frames.iter().enumerate() {
                 for (c, name) in scene.cam_names.iter().enumerate() {
                     let t = e * scene.cam_names.len() + c;
@@ -71,6 +77,7 @@ fn main() {
             println!("{} tiles {w}x{h} -> {}", img.n_tiles, out.display());
         }
         "bench" => bench(scene_dir),
+        "check_arm" => check_arm(scene_dir),
         other => panic!("unknown mode {other}"),
     }
 }
@@ -78,7 +85,10 @@ fn main() {
 const REPEATS: usize = 5;
 
 /// Median seconds per batch render (after 2 warm-up renders) and the last images.
-fn time_render(scene: &Scene, c: RenderConfig, frames: &[usize]) -> (f64, Images) {
+fn time_render(scene: &Scene, c: RenderConfig, frame_ids: &[usize]) -> (f64, Images) {
+    let posed: Vec<Vec<f64>> = frame_ids.iter().map(|&f| scene.ultisim_frame(f)).collect();
+    let frames: Vec<&[f64]> = posed.iter().map(Vec::as_slice).collect();
+    let frames = frames.as_slice();
     let r = Renderer::new(scene, c).unwrap();
     for _ in 0..2 {
         r.render(scene, frames);
@@ -224,5 +234,39 @@ fn bench(scene_dir: &Path) {
     println!(
         "{{\"adapter\": \"{adapter}\", \"timing\": \"median of {REPEATS} batch renders after 2 warm-ups; includes CPU pose->matrix upload, GPU render, and (when on) readback into tile-major host arrays\", \"scene_triangles\": {}, \"scene_geoms\": {}, \"cameras\": {n_cams}, \"scaling_224x224\": [{}], \"ablation_n_envs\": {n}, \"ablation_224x224\": [{}], \"resolution_n_envs\": {n}, \"resolution\": [{}]}}",
         scene.vertices.len() / 3, scene.desc.geoms.len(), scaling.join(", "), rows.join(", "), res_rows.join(", ")
+    );
+}
+
+/// Largest position and rotation difference between ultisim-posed and MuJoCo-baked body poses over every
+/// frame of the scene: the arm bodies, the gripper linkage and every body (the rest must be untouched).
+fn check_arm(scene_dir: &Path) {
+    use ultisim_render::body_pose;
+    let scene = Scene::load(scene_dir).unwrap();
+    let groups: [(&str, Vec<usize>); 3] = [
+        ("arm_bodies", scene.desc.arm.bodies.clone()),
+        ("gripper_linkage", scene.linkage.clone()),
+        ("all_bodies", (0..scene.desc.n_bodies).collect()),
+    ];
+    let mut rows = Vec::new();
+    for (name, bodies) in &groups {
+        let (mut dp, mut dr) = (0.0f64, 0.0f64);
+        for f in 0..scene.desc.frames.len() {
+            let mj = &scene.desc.frames[f];
+            let us = scene.ultisim_frame(f);
+            for &b in bodies {
+                let (a, m) = (body_pose(&us, b), body_pose(mj, b));
+                for i in 0..3 {
+                    dp = dp.max((a[i][3] - m[i][3]).abs());
+                    for j in 0..3 {
+                        dr = dr.max((a[i][j] - m[i][j]).abs());
+                    }
+                }
+            }
+        }
+        rows.push(format!("\"{name}\": {{\"n_bodies\": {}, \"max_pos_diff_mm\": {:.3e}, \"max_rot_entry_diff\": {dr:.3e}}}", bodies.len(), dp * 1e3));
+    }
+    println!(
+        "{{\"frames\": {}, \"what\": \"ultisim arm kinematics vs MuJoCo mj_kinematics poses baked into scene.json (rounded to 1e-7)\", {}}}",
+        scene.desc.frames.len(), rows.join(", ")
     );
 }

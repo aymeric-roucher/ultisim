@@ -71,15 +71,55 @@ const LINKS: [([f64; 3], [f64; 4]); 6] = [
 const FLANGE: [f64; 4] = [0.5, -0.5, -0.5, -0.5];
 const TOOL0: [f64; 4] = [0.5, 0.5, 0.5, 0.5];
 
-/// tool0 -> Robotiq 2F-140 `base` body (embodiment.py: tool_mount Rz(7pi/8), 24.4 mm bracket spacer,
-/// 2f140.xml base_mount z 7 mm, base z 3.8 mm with quat (1, 0, 0, -1)).
-pub fn tool0_to_gripper_base() -> Pose {
+/// tool0 -> Robotiq 2F-140 `base_mount` body (embodiment.py: tool_mount Rz(7pi/8), 24.4 mm bracket
+/// spacer, 2f140.xml base_mount z 7 mm).
+pub fn tool0_to_gripper_mount() -> Pose {
     let yaw = 7.0 * std::f64::consts::PI / 8.0;
     let mount = Pose::from_pos_quat([0.0; 3], [(yaw / 2.0).cos(), 0.0, 0.0, (yaw / 2.0).sin()]);
     let spacer = Pose::from_pos_quat([0.0, 0.0, 0.0244], [1.0, 0.0, 0.0, 0.0]);
     let base_mount = Pose::from_pos_quat([0.0, 0.0, 0.007], [1.0, 0.0, 0.0, 0.0]);
-    let base = Pose::from_pos_quat([0.0, 0.0, 0.0038], [1.0, 0.0, 0.0, -1.0]);
-    mount.mul(&spacer).mul(&base_mount).mul(&base)
+    mount.mul(&spacer).mul(&base_mount)
+}
+
+/// 2f140.xml: `base` in `base_mount`, z 3.8 mm with quat (1, 0, 0, -1).
+const GRIPPER_BASE_IN_MOUNT: ([f64; 3], [f64; 4]) = ([0.0, 0.0, 0.0038], [1.0, 0.0, 0.0, -1.0]);
+
+/// tool0 -> Robotiq 2F-140 `base` body.
+pub fn tool0_to_gripper_base() -> Pose {
+    tool0_to_gripper_mount().mul(&Pose::from_pos_quat(GRIPPER_BASE_IN_MOUNT.0, GRIPPER_BASE_IN_MOUNT.1))
+}
+
+/// MuJoCo body names of `arm_body_poses`, in order.
+pub const ARM_BODIES: [&str; 11] = [
+    "base_link_inertia",
+    "shoulder_link",
+    "upper_arm_link",
+    "forearm_link",
+    "wrist_1_link",
+    "wrist_2_link",
+    "wrist_3_link",
+    "flange",
+    "tool0",
+    "gripper/base_mount",
+    "gripper/base",
+];
+
+/// Pose in the UR base_link frame of every rigid arm body, in `ARM_BODIES` order (what a renderer
+/// needs to pose the arm meshes and the wrist camera).
+pub fn arm_body_poses(q: &[f64; 6]) -> [Pose; 11] {
+    let mut out = [Pose::IDENTITY; 11];
+    let mut cur = Pose::from_pos_quat(BASE_INERTIA.0, BASE_INERTIA.1);
+    out[0] = cur;
+    for (i, (p, quat)) in LINKS.iter().enumerate() {
+        cur = cur.mul(&Pose::from_pos_quat(*p, *quat));
+        cur.rot = cur.rot.mul_mat(Mat3::rot_z(q[i]));
+        out[1 + i] = cur;
+    }
+    out[7] = cur.mul(&Pose::from_pos_quat([0.0; 3], FLANGE));
+    out[8] = out[7].mul(&Pose::from_pos_quat([0.0; 3], TOOL0));
+    out[9] = out[8].mul(&tool0_to_gripper_mount());
+    out[10] = out[9].mul(&Pose::from_pos_quat(GRIPPER_BASE_IN_MOUNT.0, GRIPPER_BASE_IN_MOUNT.1));
+    out
 }
 
 /// World (UR base_link) poses of the six joint bodies after their rotation, then tool0.
@@ -162,5 +202,25 @@ mod tests {
         assert!(pos_err < 1e-5, "pos err {pos_err}");
         assert!(rot_err < 1e-5, "rot err {rot_err}");
         assert!(jac_err < 1e-5, "jac err {jac_err}");
+    }
+
+    /// Every rigid arm body (base_link_inertia .. gripper base) against MuJoCo 4.0.1 world poses
+    /// (benchmarks/real_reality_check.py write_link_fixture, 20 random joint vectors): under 0.01 mm.
+    #[test]
+    fn every_arm_body_matches_mujoco() {
+        let data = rows(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/ur12e_links_mujoco.txt"));
+        assert_eq!(data.len(), 20);
+        let (mut pos_err, mut rot_err): (f64, f64) = (0.0, 0.0);
+        for r in &data {
+            let q: [f64; 6] = r[0..6].try_into().unwrap();
+            for (b, pose) in arm_body_poses(&q).iter().enumerate() {
+                let o = 6 + b * 12;
+                pos_err = pos_err.max((pose.pos - Vec3([r[o], r[o + 1], r[o + 2]])).norm());
+                rot_err = rot_err.max(max_rot_err(pose.rot, &r[o + 3..o + 12]));
+            }
+        }
+        println!("UR12e bodies vs MuJoCo: pos {pos_err:.3e} m, rot {rot_err:.3e}");
+        assert!(pos_err < 1e-5, "pos err {pos_err}");
+        assert!(rot_err < 1e-5, "rot err {rot_err}");
     }
 }

@@ -4,6 +4,7 @@ MuJoCo stays the source of geometry and poses: meshes come from the compiled mod
 rc_engine/assets: fastener OBJ, fixture STL, UR12e and 2F-140 visual meshes), primitives are tessellated here.
 Writes into <out>/:
   scene.json   geoms (body, local pose, rgba, triangle range), cameras (body, local pose, fovy), clip planes,
+               body names and parents, arm (base_link world pose, arm body ids, arm joint qpos addresses),
                frames: per frame, every body's world pose (pos + quat wxyz)
   tris.bin     float32 per vertex: position (3), normal (3), linear-ish rgb (3) = material rgba times the 2D
                texture sampled at the vertex uv (textures baked per vertex; no texture sampling at render);
@@ -35,6 +36,9 @@ from rc_engine.tasks import builtin_catalog  # noqa: E402
 from rc_engine.tasks.tabletop import PUBLIC_IDS  # noqa: E402
 
 ROOM = "real_cell"
+# Rigid arm bodies that ultisim poses from its own kinematics (src/arm.rs ARM_BODIES, same order).
+ARM_BODIES = ("base_link_inertia", "shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link", "wrist_2_link",
+              "wrist_3_link", "flange", "tool0", "gripper/base_mount", "gripper/base")
 CAMERAS = ("wrist", "left", "right")
 G = mujoco.mjtGeom
 
@@ -264,8 +268,15 @@ def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, in
         rf, info = real_frames(env, dataset, picks, out)
         frames += rf
         source += [{"real": k, **i} for k, i in enumerate(info)]
+    base = m.body("base_link").id
+    arm = {"base_body": base, "base_world": [*d.xpos[base].tolist(), *d.xquat[base].tolist()],
+           "bodies": [m.body(b).id for b in ARM_BODIES],
+           "qpos_adr": [int(m.jnt_qposadr[m.joint(j).id]) for j in ARM_JOINTS],
+           "gripper_base": m.body("gripper/base").id}
     scene = {
         "task": PUBLIC_IDS[0], "seed": 0, "room": ROOM, "n_bodies": int(m.nbody), "geoms": geoms, "cameras": cams,
+        "body_names": [m.body(b).name for b in range(m.nbody)],
+        "body_parent": [int(m.body_parentid[b]) for b in range(m.nbody)], "arm": arm,
         "znear": float(m.vis.map.znear * m.stat.extent), "zfar": float(m.vis.map.zfar * m.stat.extent),
         "frames": frames, "qpos": QPOS, "frame_source": source,
     }
