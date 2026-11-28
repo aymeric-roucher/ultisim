@@ -159,3 +159,69 @@ fn test_throughput_faster_than_mujoco() {
         res.single_core_steps_per_sec
     );
 }
+
+// ----- Monolithic World tests -----
+use ultisim::scene::{world_drop_episode, world_hole_insertion, world_leaning_bolt, world_pinch};
+use ultisim::world::SolverOptions;
+
+#[test]
+fn test_world_small_standoff_and_zero_creep_leaning_bolt() {
+    // Before (legacy step_ipc, d_hat 0.8 mm): resting gap 0.74 mm at +8 deg, 0.29 mm at +20 deg.
+    for (lean, opts) in [(8.0, SolverOptions::fast()), (20.0, SolverOptions::fast()), (8.0, SolverOptions::reference())] {
+        let r = world_leaning_bolt(lean, 60.0, opts);
+        println!("WORLD LEAN +{lean}: drift={:.5} deg, rest_gap_max={:.3e} m, min_gap={:.3e} m, support={:.4}, steps={}, newton={}, wall={:.3}s", r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.support_ratio, r.steps, r.newton_iters, r.wall_s);
+        assert!(r.drift_deg < 0.05, "creep {:.4} deg", r.drift_deg);
+        assert!(r.min_gap_m > 0.0, "penetration {:e}", r.min_gap_m);
+        assert!(r.rest_gap_max_m < 5.0e-5, "standoff {:e} m above 0.05 mm", r.rest_gap_max_m);
+    }
+}
+
+#[test]
+fn test_world_hole_insertion_seats_on_floor() {
+    // Before (legacy, d_hat 1.5 mm): chamfer part hung at 7.4 mm depth with 1.30 mm standoff.
+    for &(hex, floor_depth_mm) in &[(false, 35.0), (true, 25.0)] {
+        let r = world_hole_insertion(hex, SolverOptions::fast());
+        println!("WORLD HOLE hex={hex}: depth={:.4} mm, radial={:.3} mm, rest_gap_max={:.3e} m, min_gap={:.3e}", r.depth_mm, r.radial_err_mm, r.rest_gap_max_m, r.min_gap_m);
+        assert!(r.min_gap_m > 0.0);
+        assert!((r.support_ratio - 1.0).abs() < 0.01, "support ratio {}", r.support_ratio);
+        assert!((r.depth_mm - floor_depth_mm).abs() < 0.05, "part must seat on the floor, depth {}", r.depth_mm);
+        assert!(r.rest_gap_max_m < 5.0e-5);
+    }
+}
+
+#[test]
+fn test_world_fem_pad_pinch_holds_or_slips_with_friction() {
+    // Real FEM pads on position-driven fingers squeeze a bolt under gravity. Slip is measured, not
+    // imposed: high friction must hold, near-zero friction must let the bolt fall.
+    for &(mu, squeeze_mm, expect_hold) in &[(0.01, 0.4, false), (0.8, 0.4, true)] {
+        let r = world_pinch(mu, squeeze_mm * 1e-3, SolverOptions::fast());
+        println!("WORLD PINCH mu={mu}: normal={:.2} N, slip={:.4} mm, tilt={:.4} deg, comp={:.4} mm, min_gap={:.3e}, min_vol={:.3e}", r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume);
+        assert!(r.min_gap_m > 0.0 && r.min_tet_volume > 0.0);
+        assert!(r.normal_force_n > 1.0, "pads must press the bolt, got {} N", r.normal_force_n);
+        if expect_hold {
+            assert!(r.bolt_slip_mm < 0.05, "bolt must be held, slip {} mm", r.bolt_slip_mm);
+        } else {
+            assert!(r.bolt_slip_mm > 5.0, "bolt must slip out, slip {} mm", r.bolt_slip_mm);
+        }
+    }
+}
+
+#[test]
+fn test_world_multi_fidelity_and_adaptive_steps_agree_with_fine() {
+    // Long free flight then a short landing: multi-fidelity must match the same solver without it,
+    // and the adaptive fast configuration must match the 1 ms fixed-step reference.
+    let mut no_mf = SolverOptions::fast();
+    no_mf.multi_fidelity = None;
+    let fine = world_drop_episode(no_mf);
+    let fast = world_drop_episode(SolverOptions::fast());
+    let reference = world_drop_episode(SolverOptions::reference());
+    let dev = |a: &[[f64; 3]], b: &[[f64; 3]]| -> f64 {
+        a.iter().zip(b).map(|(p, q)| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()).fold(0.0, f64::max)
+    };
+    let d_mf = dev(&fast.samples, &fine.samples);
+    let d_ref = dev(&fast.samples, &reference.samples);
+    println!("DROP: mf dev={:.3e} m (wall {:.4}s vs {:.4}s, coarse steps {}), fast vs ref dev={:.3e} m (ref wall {:.4}s)", d_mf, fast.wall_s, fine.wall_s, fast.coarse_steps, d_ref, reference.wall_s);
+    assert!(d_mf < 1.0e-4, "multi-fidelity deviates {d_mf:e} m");
+    assert!(fast.coarse_steps > 0 && fast.wall_s < fine.wall_s);
+    assert!(fast.wall_s < reference.wall_s);
+}

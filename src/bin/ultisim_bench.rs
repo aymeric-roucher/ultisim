@@ -1,6 +1,8 @@
 use std::io::{self, BufRead};
 use std::time::Instant;
 
+use ultisim::scene;
+use ultisim::world::SolverOptions;
 use ultisim::SimWorld;
 
 fn main() {
@@ -160,6 +162,69 @@ fn main() {
                 );
                 let vals: Vec<String> = res.openings.iter().map(|v| format!("{v:.6}")).collect();
                 println!("{:.4} {}", res.wall_ms, vals.join(" "));
+            }
+        }
+        "world" => {
+            // ultisim_bench world <scene> [key=value solver options...]
+            // scenes: lean8, lean20, hole, hex, drop, pinch:<mu>:<squeeze_mm>, push (stdin like mit_push)
+            let scene = args.get(2).expect("world needs a scene name").as_str();
+            let opts = SolverOptions::from_kv(&args[3..]);
+            match scene {
+                "lean8" | "lean20" => {
+                    let lean = if scene == "lean8" { 8.0 } else { 20.0 };
+                    let r = scene::world_leaning_bolt(lean, 60.0, opts);
+                    println!(
+                        "{{\"drift_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"steps\": {}, \"newton_iters\": {}, \"wall_s\": {:e}}}",
+                        r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.steps, r.newton_iters, r.wall_s
+                    );
+                }
+                "hole" | "hex" => {
+                    let r = scene::world_hole_insertion(scene == "hex", opts);
+                    println!(
+                        "{{\"depth_mm\": {:e}, \"radial_err_mm\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"wall_s\": {:e}}}",
+                        r.depth_mm, r.radial_err_mm, r.rest_gap_max_m, r.min_gap_m, r.wall_s
+                    );
+                }
+                "drop" => {
+                    let r = scene::world_drop_episode(opts);
+                    let pts: Vec<String> = r.samples.iter().map(|p| format!("[{:e},{:e},{:e}]", p[0], p[1], p[2])).collect();
+                    println!(
+                        "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"samples\": [{}]}}",
+                        r.wall_s, r.steps, r.coarse_steps, pts.join(",")
+                    );
+                }
+                s if s.starts_with("pinch") => {
+                    let parts: Vec<f64> = s.split(':').skip(1).map(|v| v.parse().expect("pinch:<mu>:<squeeze_mm>")).collect();
+                    let r = scene::world_pinch(parts[0], parts[1] * 1e-3, opts);
+                    println!(
+                        "{{\"normal_force_n\": {:e}, \"bolt_slip_mm\": {:e}, \"bolt_tilt_deg\": {:e}, \"max_pad_compression_mm\": {:e}, \"min_gap_m\": {:e}, \"min_tet_volume\": {:e}, \"wall_s\": {:e}}}",
+                        r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume, r.wall_s
+                    );
+                }
+                "push" => {
+                    // Same stdin protocol and output columns as `mit_push`, plus newton iterations and steps.
+                    let stdin = io::stdin();
+                    for line in stdin.lock().lines() {
+                        let line = line.unwrap();
+                        let nums: Vec<f64> = line.split_whitespace().map(|s| s.parse::<f64>().unwrap()).collect();
+                        if nums.len() < 9 {
+                            continue;
+                        }
+                        let n = nums[6] as usize;
+                        let tips: Vec<[f64; 2]> = (0..n).map(|k| [nums[7 + 2 * k], nums[8 + 2 * k]]).collect();
+                        let t0 = Instant::now();
+                        let (res, stats) = scene::world_planar_push(
+                            [nums[0], nums[1]], nums[2], &tips, nums[3], [0.045, 0.045], 0.837, 0.00475, nums[4], nums[5], opts,
+                        );
+                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                        println!(
+                            "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {}",
+                            res.final_xy[0], res.final_xy[1], res.final_theta, res.min_gap_m, res.steps_per_sec, wall_ms,
+                            stats.newton_iters, stats.steps
+                        );
+                    }
+                }
+                other => panic!("unknown world scene {other:?}"),
             }
         }
         other => panic!("unknown mode: {other}"),
