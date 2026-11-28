@@ -1,4 +1,5 @@
 /target
+/target-fast
 /data
 /.venv
 .env

@@ -15,7 +15,7 @@ pub struct AffineBody {
     pub volume: f64,
     pub kappa_ortho: f64,
     pub sample_points: Vec<Vec3>,
-    anchors: Vec<Option<Vec3>>,
+    pub(crate) anchors: Vec<Option<Vec3>>,
 }
 
 impl AffineBody {
