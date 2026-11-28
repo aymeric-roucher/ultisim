@@ -10,7 +10,11 @@ Fairness rules applied here:
 from __future__ import annotations
 
 import functools
+import io
 import json
+import pickle
+import posixpath
+import re
 import math
 import subprocess
 import time
@@ -36,10 +40,12 @@ MJ_TUNE_SPACE: dict[str, list[object]] = {
     "timestep": [0.0005, 0.001, 0.002, 0.005],
     "integrator": ["Euler", "implicitfast", "implicit", "RK4"],
     "cone": ["pyramidal", "elliptic"],
-    "impratio": [1.0, 10.0, 100.0],
+    "impratio": [1.0, 10.0, 20.0, 100.0],
     "noslip_iterations": [0, 5, 20],
-    "solref": [(0.002, 1.0), (0.005, 1.0), (0.01, 1.0), (0.02, 1.0), (0.05, 1.0), (0.01, 0.5), (0.01, 2.0)],
-    "solimp": [(0.9, 0.95, 0.001), (0.95, 0.99, 0.001), (0.99, 0.999, 0.0005), (0.8, 0.9, 0.002)],
+    "solref": [(0.001, 1.0), (0.002, 1.0), (0.005, 1.0), (0.01, 1.0), (0.02, 1.0), (0.05, 1.0), (0.01, 0.5),
+               (0.01, 2.0)],
+    "solimp": [(0.9, 0.95, 0.001), (0.95, 0.99, 0.001), (0.99, 0.999, 0.0005), (0.998, 0.998, 0.001),
+               (0.8, 0.9, 0.002)],
     "condim": [3, 4, 6],
 }
 
@@ -56,18 +62,21 @@ def ultisim_bin(mode: str, payload: str, options: dict) -> str:
 MU_GRID = [0.02, 0.03, 0.05, 0.08, 0.12, 0.18, 0.27, 0.40, 0.60, 0.90, 1.35, 2.0, 3.0]
 
 
-def fit_friction(score: Callable[[float, float], float], grid: list[float] = MU_GRID) -> dict:
-    """Minimise score(mu_a, mu_b) over grid x grid, then refine twice with a 5x5 local grid in log space."""
-    best = min(((score(a, b), a, b) for a in grid for b in grid))
+def fit_friction(score: Callable[..., float], grid: list[float] = MU_GRID, ndim: int = 2) -> dict:
+    """Minimise score(*mu) over the grid in every dimension, then refine twice with a 5-point local grid per
+    dimension in log space. Reports whether the optimum sits on the coarse grid's boundary."""
+    import itertools
+
+    best = min((score(*m), *m) for m in itertools.product(grid, repeat=ndim))
     log_step = math.log(grid[1] / grid[0])
     for _ in range(2):
         log_step *= 0.5
-        cands = [(best[1] * math.exp(i * log_step), best[2] * math.exp(j * log_step))
-                 for i in (-2, -1, 0, 1, 2) for j in (-2, -1, 0, 1, 2)]
-        best = min([best] + [(score(a, b), a, b) for a, b in cands if (a, b) != (best[1], best[2])])
+        cands = [tuple(best[1 + d] * math.exp(o[d] * log_step) for d in range(ndim))
+                 for o in itertools.product((-2, -1, 0, 1, 2), repeat=ndim) if any(o)]
+        best = min([best] + [(score(*m), *m) for m in cands])
     lo, hi = grid[0], grid[-1]
-    return {"mu": [best[1], best[2]], "train_score": best[0],
-            "on_boundary": [not (lo < best[1] < hi), not (lo < best[2] < hi)], "grid": [lo, hi]}
+    mu = list(best[1:])
+    return {"mu": mu, "train_score": best[0], "on_boundary": [not (lo < m < hi) for m in mu], "grid": [lo, hi]}
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -247,14 +256,14 @@ def push_run_mujoco_default(split: Split) -> dict:
     return res
 
 
-Scorer = Callable[[dict, float, float], dict]  # (settings, mu_a, mu_b) -> {"score": ..., speed_key: ...}
+Scorer = Callable[..., dict]  # (settings, *mu) -> {"score": ..., speed_key: ...}
 
 
 def guarded(scorer: Scorer) -> Scorer:
     """A setting that makes MuJoCo diverge scores +inf, so the tuner rejects it (it is logged, not hidden)."""
-    def inner(s: dict, a: float, b: float) -> dict:
+    def inner(s: dict, *mu: float) -> dict:
         try:
-            return scorer(s, a, b)
+            return scorer(s, *mu)
         except FloatingPointError:
             return {"score": float("inf")}
     return inner
@@ -265,7 +274,7 @@ def tune_mujoco(scorer: Scorer, speed_key: str, mu0: list[float] | None, rounds:
     given, friction is refit after every round with the shared search. Every setting tried is logged with its
     train score and speed, so speed can be compared at matched accuracy."""
     s = dict(MJ_DEFAULT)
-    mu = mu0 if mu0 is not None else [0.0, 0.0]
+    mu = list(mu0) if mu0 is not None else []
     tried: list[dict] = []
 
     def run(settings: dict) -> float:
@@ -283,7 +292,7 @@ def tune_mujoco(scorer: Scorer, speed_key: str, mu0: list[float] | None, rounds:
                     if sc < best:
                         best, s = sc, {**s, key: v}
         if mu0 is not None:
-            fit = fit_friction(lambda a, b: scorer(s, a, b)["score"])
+            fit = fit_friction(lambda *m: scorer(s, *m)["score"], ndim=len(mu))
             mu, best = fit["mu"], fit["train_score"]
     return {**fit, "settings": s, "train_score": best, "tried": tried}
 
@@ -511,7 +520,7 @@ def bolt_train_score(s: dict, angles: list[float]) -> dict:
 
 def bolt_run_mujoco_tuned(split: Split) -> dict:
     """Solver settings tuned for least drift on the train angles (friction is the cell's, not fitted)."""
-    fit = tune_mujoco(guarded(lambda s, _a, _b: bolt_train_score(s, split["train"])), "sim_s_per_wall_s", None)
+    fit = tune_mujoco(guarded(lambda s: bolt_train_score(s, split["train"])), "sim_s_per_wall_s", None)
     res = bolt_parts(split, lambda a: bolt_mujoco_one(fit["settings"], a))
     res["fitted"] = fit
     return res
@@ -519,6 +528,288 @@ def bolt_run_mujoco_tuned(split: Split) -> dict:
 
 def bolt_make_split() -> Split:
     return {"train": [8.0], "test": [3.0, 20.0], "holdout": [5.0, 14.0]}
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Case 3: real hexagon peg in a hex socket (Zenodo 22802802, arXiv 2509.12151). A real arm under admittance
+# control pushes a 62 mm hex peg tool around and into a hex socket (0.88 mm radial clearance); recorded at
+# 100 Hz: tool pose and velocity, the commanded wrench (`ft_seq`, the control input) and the measured F/T
+# wrench. Every simulator replays open-loop windows of H steps from the recorded state with the recorded
+# commanded wrench, and is scored on the pose after H steps and on the contact force vs the measured one.
+# Shared free-space dynamics (same for every simulator, not fitted per simulator): the arm behaves as a
+# damper, F_cmd = c v, with c fitted by least squares on the contact-free calibration split
+# cylinder_peg/sysid_no_con_10k; gravity is compensated by the controller (no bias in that fit).
+# ----------------------------------------------------------------------------------------------------------
+PEG_ZIP = DATA / "real_peg_hex_insertion.zip"
+PEG_PACK = "real_world_datasets_pack"
+PEG_H = 10  # window length in records
+PEG_CALIB = "cylinder_peg/sysid_no_con_10k"
+# Record t -> t+1 is driven by ft_seq[t + 1]: on the calibration split the displacement q[t+1] - q[t] correlates
+# best with qvel[t+1], and ft_seq[t] with qvel[t].
+PEG_FT_OFFSET = 1
+
+
+class _ArrayUnpickler(pickle.Unpickler):
+    """The pack stores episodes as pickled dicts of numpy arrays; only those classes may be rebuilt."""
+    ALLOWED = {("numpy.core.multiarray", "_reconstruct"), ("numpy._core.multiarray", "_reconstruct"),
+               ("numpy", "ndarray"), ("numpy", "dtype"), ("numpy.core.multiarray", "scalar"),
+               ("numpy._core.multiarray", "scalar"), ("builtins", "dict")}
+
+    def find_class(self, module: str, name: str) -> object:
+        if (module, name) not in self.ALLOWED:
+            raise pickle.UnpicklingError(f"refusing to unpickle {module}.{name}")
+        return super().find_class(module, name)
+
+
+@functools.cache
+def peg_episodes(split: str) -> list[dict]:
+    with zipfile.ZipFile(PEG_ZIP) as z:
+        with zipfile.ZipFile(io.BytesIO(z.read(f"{PEG_PACK}/{split}/episode.npz"))) as npz:
+            raw = npz.read("episodes.npy")
+    buf = io.BytesIO(raw)
+    version = np.lib.format.read_magic(buf)
+    read_header = np.lib.format.read_array_header_1_0 if version == (1, 0) else np.lib.format.read_array_header_2_0
+    read_header(buf)  # header of an object array: the payload after it is a pickle
+    eps = _ArrayUnpickler(buf).load()
+    return [dict(e) for e in eps]
+
+
+@functools.cache
+def peg_model_xml(split: str) -> tuple[str, dict[str, bytes]]:
+    with zipfile.ZipFile(PEG_ZIP) as z:
+        manifest = json.loads(z.read(f"{PEG_PACK}/manifest.json"))
+        rel = manifest[split]["abstract"]
+        xml = z.read(f"{PEG_PACK}/{rel}").decode()
+        base = posixpath.dirname(f"{PEG_PACK}/{rel}")
+        assets = {ref: z.read(posixpath.normpath(posixpath.join(base, ref)))
+                  for ref in set(re.findall(r'file\s*=\s*"([^"]*)"', xml))}
+    return xml, assets
+
+
+@functools.cache
+def peg_damping() -> dict:
+    """Least-squares damper F_cmd = c v (+ bias) per axis on the contact-free calibration split, and the record
+    interval implied by the data: the pack's `timestep` column says 0.01 s, but q[t+1] - q[t] = qvel * 0.098 s
+    (least squares, correlation 0.99), so records are ~10 Hz; positions, the scored quantity, are trusted."""
+    eps = peg_episodes(PEG_CALIB)
+    dq = np.concatenate([e["qpos"][1:, :3] - e["qpos"][:-1, :3] for e in eps]).ravel()
+    vq = np.concatenate([e["qvel"][1:, :3] for e in eps]).ravel()
+    record_dt = float(dq @ vq / (vq @ vq))
+    v = np.concatenate([e["qvel"] for e in eps])
+    f = np.concatenate([e["ft_seq"][:, 1] for e in eps])
+    out = {}
+    for ax in range(6):
+        x = np.stack([v[:, ax], np.ones(len(v))], 1)
+        coef, *_ = np.linalg.lstsq(x, f[:, ax], rcond=None)
+        out[ax] = (float(coef[0]), float(coef[1]))
+    # Isotropic damper (ultisim's AffineBody damping is isotropic; MuJoCo gets the same values).
+    c_lin = float(np.mean([out[a][0] for a in range(3)]))
+    c_ang = float(np.mean([out[a][0] for a in range(3, 6)]))
+    return {"c_lin": c_lin, "record_dt": record_dt, "per_axis": [out[a][0] for a in range(6)], "c_ang": c_ang, "bias": [out[a][1] for a in range(6)], "source": PEG_CALIB}
+
+
+def peg_xml(split: str, s: dict, mu: float) -> tuple[str, dict[str, bytes]]:
+    xml, assets = peg_model_xml(split)
+    damp = peg_damping()
+    xml = re.sub(r"<option[^>]*/>", f'<option timestep="{s["timestep"]}" integrator="{s["integrator"]}" '
+                 f'cone="{s["cone"]}" impratio="{s["impratio"]}" noslip_iterations="{s["noslip_iterations"]}" '
+                 f'gravity="0 0 0"/>', xml, count=1)
+    joints = "".join(f'<joint name="slide{a}" type="slide" axis="{" ".join("1" if i == a else "0" for i in range(3))}" '
+                     f'damping="{damp["c_lin"]}"/>' for a in range(3))
+    joints += f'<joint name="rot" type="ball" damping="{damp["c_ang"]}"/>'
+    assert xml.count('<joint type="free" />') == 1
+    xml = xml.replace('<joint type="free" />', joints)
+    xml = re.sub(r'\s(solref|solimp|friction|condim)="[^"]*"', "", xml)
+    sr, si = " ".join(map(str, s["solref"])), " ".join(map(str, s["solimp"]))
+    default = (f'<default><geom solref="{sr}" solimp="{si}" condim="{s["condim"]}" '
+               f'friction="{mu} 0.005 0.0001"/></default>')
+    xml = xml.replace("<asset>", default + "<asset>", 1)
+    return xml, assets
+
+
+def peg_windows(eps: list[dict]) -> list[tuple[int, int]]:
+    return [(ei, t0) for ei, e in enumerate(eps) for t0 in range(0, len(e["qpos"]) - PEG_H, PEG_H)]
+
+
+def peg_ids(split: Split, part: str) -> dict[str, list[int]]:
+    """Split ids are "<pack split>#<episode>"; grouped by pack split."""
+    out: dict[str, list[int]] = {}
+    for x in split[part]:
+        name, ep = x.split("#")
+        out.setdefault(name, []).append(int(ep))
+    return out
+
+
+def quat_angle_deg(qa: np.ndarray, qb: np.ndarray) -> float:
+    return math.degrees(2.0 * math.acos(min(1.0, abs(float(np.dot(qa, qb)) / (np.linalg.norm(qa) * np.linalg.norm(qb))))))
+
+
+def peg_metrics(rows: list[dict], wall_s: float) -> dict:
+    """rows: per window {pos_err_mm, rot_err_deg, f_sim (H,3), f_meas (H,3), skipped}. All simulators are scored
+    on the windows every simulator could start (a skipped window is counted, not hidden)."""
+    used = [r for r in rows if not r["skipped"]]
+    f_sim = np.concatenate([r["f_sim"] for r in used])
+    f_meas = np.concatenate([r["f_meas"] for r in used])
+    contact = np.linalg.norm(f_meas, axis=1) > 2.0
+    return {"pos_err_mm": float(np.mean([r["pos_err_mm"] for r in used])),
+            "rot_err_deg": float(np.mean([r["rot_err_deg"] for r in used])),
+            "force_rmse_N": float(np.sqrt(np.mean(np.sum((f_sim - f_meas) ** 2, axis=1)))),
+            "force_rmse_contact_N": float(np.sqrt(np.mean(np.sum((f_sim[contact] - f_meas[contact]) ** 2, axis=1)))),
+            "n_windows": len(used), "n_skipped": len(rows) - len(used),
+            "window_steps_per_s": len(used) * PEG_H / wall_s}
+
+
+def peg_mujoco(ids: dict[str, list[int]], s: dict, mu: float) -> dict:
+    rows: list[dict] = []
+    wall = 0.0
+    for split, eps_idx in ids.items():
+        xml, assets = peg_xml(split, s, mu)
+        model = mujoco.MjModel.from_xml_string(xml, assets)
+        data = mujoco.MjData(model)
+        body = 1
+        p0 = model.body_pos[body].copy()
+        sub = max(1, round(peg_damping()["record_dt"] / model.opt.timestep))
+        eps = peg_episodes(split)
+        for ei in eps_idx:
+            e = eps[ei]
+            for t0 in range(0, len(e["qpos"]) - PEG_H, PEG_H):
+                t_start = time.perf_counter()
+                mujoco.mj_resetData(model, data)
+                data.qpos[:3] = e["qpos"][t0, :3] - p0
+                data.qpos[3:7] = e["qpos"][t0, 3:7]
+                rmat = np.zeros(9)
+                mujoco.mju_quat2Mat(rmat, e["qpos"][t0, 3:7])
+                data.qvel[:3] = e["qvel"][t0, :3]
+                data.qvel[3:6] = rmat.reshape(3, 3).T @ e["qvel"][t0, 3:6]
+                f_sim = np.zeros((PEG_H, 3))
+                for k in range(PEG_H):
+                    data.xfrc_applied[body] = e["ft_seq"][t0 + k + PEG_FT_OFFSET, 1]
+                    acc = np.zeros(3)
+                    for _ in range(sub):
+                        mujoco.mj_step(model, data)
+                        acc += data.qfrc_constraint[:3]
+                    f_sim[k] = acc / sub
+                wall += time.perf_counter() - t_start
+                check_mujoco_stable(data, f"{split}#{ei}@{t0}", s)
+                rows.append({"pos_err_mm": float(np.linalg.norm(data.qpos[:3] + p0 - e["qpos"][t0 + PEG_H, :3])) * 1e3,
+                             "rot_err_deg": quat_angle_deg(data.qpos[3:7], e["qpos"][t0 + PEG_H, 3:7]),
+                             "f_sim": f_sim, "f_meas": e["wrench_data"][t0 + 1:t0 + PEG_H + 1, :3], "skipped": False,
+                             "key": (split, ei, t0)})
+    return {"rows": rows, "wall_s": wall}
+
+
+@functools.cache
+def peg_scene(split: str) -> dict:
+    """Hex pocket of the split's socket measured on the MuJoCo collision meshes by ray casting, and the tool's
+    surface sample points (body frame at the centre of mass) from its collision meshes."""
+    xml, assets = peg_xml(split, MJ_DEFAULT, 1.0)
+    m = mujoco.MjModel.from_xml_string(xml, assets)
+    d = mujoco.MjData(m)
+    d.qpos[2] = 2.0  # tool far above the socket
+    mujoco.mj_forward(m, d)
+    socket = [g for g in range(m.ngeom) if (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g) or "").startswith("socket_")
+              and m.geom_contype[g]]
+    # mesh geoms are recentred by MuJoCo, so the socket frame origin (the hole axis) is read from the XML
+    pos = re.search(r'name="socket_[a-z]+_g0" pos="([^"]+)"', xml)
+    assert pos is not None, f"{split}: socket frame not found"
+    centre = np.array([float(x) for x in pos.group(1).split()])
+    top_z = max(float((m.mesh_vert[m.mesh_vertadr[m.geom_dataid[g]]:m.mesh_vertadr[m.geom_dataid[g]] + m.mesh_vertnum[m.geom_dataid[g]]]
+                       @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 2].max()) for g in socket)
+    gid = np.zeros(1, np.int32)
+    mid = np.array([centre[0], centre[1], top_z - 0.02])
+    assert mujoco.mj_ray(m, d, mid, np.array([0, 0, 1.0]), None, 1, -1, gid) == -1, "ray origin not in the hole"
+    angles = np.radians(np.arange(0.0, 360.0, 0.5))
+    radii = np.array([mujoco.mj_ray(m, d, mid, np.array([math.cos(a), math.sin(a), 0.0]), None, 1, -1, gid) for a in angles])
+    floor = top_z - mujoco.mj_ray(m, d, np.array([centre[0], centre[1], top_z + 0.01]), np.array([0, 0, -1.0]), None, 1, -1, gid) + 0.01
+    inradius = float(radii.min())
+    yaw = float(angles[radii.argmin()]) % (math.pi / 3)
+    # Tool sample points: hex tip prism edges and flat midlines, its chamfered end face, and the base underside.
+    body = 1
+    com = m.body_ipos[body].copy()
+    pts = []
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] != body or not m.geom_contype[g]:
+            continue
+        mid_ = m.geom_dataid[g]
+        v = m.mesh_vert[m.mesh_vertadr[mid_]:m.mesh_vertadr[mid_] + m.mesh_vertnum[mid_]]
+        gm = np.zeros(9)
+        mujoco.mju_quat2Mat(gm, m.geom_quat[g])
+        vb = v @ gm.reshape(3, 3).T + m.geom_pos[g]  # body frame
+        name = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g)
+        if "tip" in name:
+            zs = np.unique(np.round(vb[:, 2], 5))
+            rings = {z: vb[np.abs(vb[:, 2] - z) < 1e-5] for z in zs}
+            back, front = zs.min(), zs[-2]
+            ring_b = sorted(rings[back].tolist(), key=lambda p: math.atan2(p[1], p[0]))
+            ring_b = np.unique(np.round(ring_b, 6), axis=0)
+            ring_b = np.array(sorted(ring_b.tolist(), key=lambda p: math.atan2(p[1], p[0])))
+            for z in np.linspace(back, front, 8):
+                for k in range(len(ring_b)):
+                    a, b = ring_b[k], ring_b[(k + 1) % len(ring_b)]
+                    for f in (0.0, 1 / 3, 2 / 3):
+                        pts.append([a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]), z])
+            end = rings[zs.max()]
+            pts += end.tolist()
+            pts.append([0.0, 0.0, float(zs.max())])
+            pts += (0.5 * end).tolist()
+        else:
+            zmax = vb[:, 2].max()
+            pts += vb[vb[:, 2] > zmax - 1e-5].tolist()
+    pts = np.unique(np.round(np.asarray(pts), 7), axis=0) - com
+    return {"centre": centre[:2].tolist(), "top_z": top_z, "floor_z": float(floor), "depth": top_z - float(floor),
+            "inradius": inradius, "corner_radius": float(radii.max()), "yaw": yaw, "points": pts, "com": com,
+            "mass": float(m.body_mass[body]), "inertia": m.body_inertia[body].copy(), "body_pos0": m.body_pos[body].copy()}
+
+
+def peg_ultisim(ids: dict[str, list[int]], options: dict, mu: float) -> dict:
+    damp = peg_damping()
+    rows: list[dict] = []
+    wall = 0.0
+    for split, eps_idx in ids.items():
+        sc = peg_scene(split)
+        I = sc["inertia"]
+        j = 0.5 * np.array([I[1] + I[2] - I[0], I[0] + I[2] - I[1], I[0] + I[1] - I[2]])
+        head = [*sc["centre"], sc["top_z"], sc["depth"], sc["inradius"], sc["yaw"], sc["floor_z"]]
+        pts = sc["points"]
+        eps = peg_episodes(split)
+        lines, keys = [], []
+        for ei in eps_idx:
+            e = eps[ei]
+            for t0 in range(0, len(e["qpos"]) - PEG_H, PEG_H):
+                rmat = np.zeros(9)
+                mujoco.mju_quat2Mat(rmat, e["qpos"][t0, 3:7])
+                R = rmat.reshape(3, 3)
+                r_com = R @ sc["com"]
+                p_com = e["qpos"][t0, :3] + r_com
+                w = e["qvel"][t0, 3:6]
+                v_com = e["qvel"][t0, :3] + np.cross(w, r_com)
+                wr = e["ft_seq"][t0 + PEG_FT_OFFSET:t0 + PEG_H + PEG_FT_OFFSET, 1].ravel()
+                vals = [*head, *p_com, *R.ravel(), *v_com, *w, sc["mass"], *j, damp["c_lin"], damp["c_ang"], mu,
+                        damp["record_dt"], PEG_H, *wr, len(pts), *pts.ravel()]
+                lines.append(" ".join(f"{x:.10g}" for x in vals))
+                keys.append((split, ei, t0))
+        t_start = time.perf_counter()
+        out = ultisim_bin("peg_rollout", "\n".join(lines) + "\n", options).strip().splitlines()
+        wall += time.perf_counter() - t_start
+        assert len(out) == len(keys)
+        for (split_, ei, t0), line in zip(keys, out):
+            e = eps[ei]
+            if line.startswith("infeasible"):
+                rows.append({"skipped": True, "key": (split_, ei, t0)})
+                continue
+            v = [float(x) for x in line.split()]
+            shift, q = v[2], v[3:15]
+            f_sim = np.asarray(v[15:15 + 3 * PEG_H]).reshape(PEG_H, 3)
+            A = np.column_stack([q[3:6], q[6:9], q[9:12]])
+            origin = np.asarray(q[:3]) - A @ sc["com"]
+            U, _, Vt = np.linalg.svd(A)
+            quat = np.empty(4)
+            mujoco.mju_mat2Quat(quat, (U @ Vt).ravel())
+            rows.append({"pos_err_mm": float(np.linalg.norm(origin - e["qpos"][t0 + PEG_H, :3])) * 1e3,
+                         "rot_err_deg": quat_angle_deg(quat, e["qpos"][t0 + PEG_H, 3:7]), "f_sim": f_sim,
+                         "f_meas": e["wrench_data"][t0 + 1:t0 + PEG_H + 1, :3], "skipped": False,
+                         "start_shift_mm": shift * 1e3, "key": (split_, ei, t0)})
+    return {"rows": rows, "wall_s": wall}
 
 
 CASES: list[Case] = [

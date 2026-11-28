@@ -179,3 +179,51 @@ fn test_planar_push_reports_resting_contact_standoff() {
         );
     }
 }
+
+#[test]
+fn test_affine_body_external_wrench_with_damping_reaches_terminal_velocity() {
+    // Admittance-controlled tool (Zenodo 22802802 peg data): v = F / c_lin, omega = tau / c_ang at steady state.
+    use ultisim::{AffineBody, FrictionParams, IpcParams, Mat3, Vec3};
+    for &(f, tau, c_lin, c_ang) in &[([2.0, -1.0, 0.5], [0.0, 0.0, 0.3], 900.0, 13.0), ([0.0, 3.0, 0.0], [0.2, 0.0, 0.0], 500.0, 5.0)] {
+        let mut body = AffineBody::new(Vec3::ZERO, Mat3::IDENTITY, 0.03, [1e-4; 3], 1e-5, 1e9, vec![Vec3::ZERO]);
+        body.ext_force = Vec3(f);
+        body.ext_torque = Vec3(tau);
+        body.lin_damping = c_lin;
+        body.ang_damping = c_ang;
+        let fr = FrictionParams { mu_static: 0.5, mu_kinetic: 0.5, v_stribeck: 0.01, eps_v: 1e-4 };
+        let ipc = IpcParams { d_hat: 1e-4, kappa: 1e4 };
+        let dt = 0.01;
+        for _ in 0..20 {
+            body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 10);
+        }
+        let a0 = AffineBody::mat_a(&body.q);
+        body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 10);
+        let v = [body.q_dot[0], body.q_dot[1], body.q_dot[2]];
+        for k in 0..3 {
+            assert!((v[k] - f[k] / c_lin).abs() < 1e-3 * (f[k] / c_lin).abs().max(1e-6), "v[{k}] = {}, want {}", v[k], f[k] / c_lin);
+        }
+        // omega from dA = [omega]x A dt
+        let a1 = AffineBody::mat_a(&body.q);
+        let w = (a1 - a0).mul_mat(a1.transpose()) * (1.0 / dt);
+        let omega = [w.0[2][1], w.0[0][2], w.0[1][0]];
+        for k in 0..3 {
+            assert!((omega[k] - tau[k] / c_ang).abs() < 2e-2 * (tau[k] / c_ang).abs().max(1e-3), "omega[{k}] = {}, want {}", omega[k], tau[k] / c_ang);
+        }
+    }
+}
+
+#[test]
+fn test_pocket_sdf_just_below_top_face_outside_mouth_is_shallow() {
+    // A point 0.2 mm under the socket's top face, well outside the mouth, is 0.2 mm deep (normal +z), not
+    // measured against the mouth's chamfer cone (found replaying the real hex-peg data, Zenodo 22802802).
+    use ultisim::{ContactGeometry, Vec3};
+    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, inradius: 0.0277, yaw: 0.0 };
+    let hole = ContactGeometry::ChamferedHole {
+        center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, hole_radius: 0.014, chamfer_depth: 0.008, chamfer_radius: 0.022,
+    };
+    for (g, r) in [(hex, 0.043), (hole, 0.035), (hex, 0.080), (hole, 0.060)] {
+        let (d, n) = g.signed_distance_and_normal(Vec3::new(r, 0.0, 0.0498));
+        assert!((d + 2.0e-4).abs() < 1e-9, "depth {d} at r = {r}, want -0.0002");
+        assert!((n.0[2] - 1.0).abs() < 1e-12, "normal {:?}, want +z", n.0);
+    }
+}

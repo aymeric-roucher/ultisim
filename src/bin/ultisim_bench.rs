@@ -232,6 +232,88 @@ fn main() {
                 println!("{wall_ms:.4} {min_c:.8e} {} {}", fmt(&q_settled), fmt(&body.q));
             }
         }
+        "peg_rollout" => {
+            // Open-loop window replay of an admittance-controlled peg (Zenodo 22802802) against a hex pocket and the
+            // table plane. Stdin line: cx cy top_z depth inradius yaw table_z | p(3) R(9 row-major) v(3) w(3) (world,
+            // at the centre of mass) | mass jx jy jz c_lin c_ang mu dt H | H x (fx fy fz tx ty tz) | N x (x y z)
+            // body-frame points. Stdout line: wall_ms min_clearance_m start_shift_m p_final(3) A_final(9, q[3..12])
+            // then H x contact force on the body (3, world), implied by the step's momentum balance.
+            let d_hat = opts.take_f64("d_hat", 2.0e-4);
+            let kappa = opts.take_f64("kappa", 1.0e4);
+            let newton = opts.take_f64("newton_iters", 16.0) as usize;
+            let eps_v = opts.take_f64("eps_v", 1.0e-4);
+            opts.finish(mode);
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let v = parse_line(&line.unwrap());
+                let geoms = [
+                    ContactGeometry::HexPocket { center_xy: [v[0], v[1]], top_z: v[2], depth: v[3], inradius: v[4], yaw: v[5] },
+                    ContactGeometry::Plane { point: Vec3::new(0.0, 0.0, v[6]), normal: Vec3::new(0.0, 0.0, 1.0) },
+                ];
+                let o = 7;
+                let rot = Mat3([[v[o + 3], v[o + 4], v[o + 5]], [v[o + 6], v[o + 7], v[o + 8]], [v[o + 9], v[o + 10], v[o + 11]]]);
+                let vel = Vec3::new(v[o + 12], v[o + 13], v[o + 14]);
+                let w = Vec3::new(v[o + 15], v[o + 16], v[o + 17]);
+                let o2 = o + 18;
+                let (mass, j) = (v[o2], [v[o2 + 1], v[o2 + 2], v[o2 + 3]]);
+                let (c_lin, c_ang, mu, dt) = (v[o2 + 4], v[o2 + 5], v[o2 + 6], v[o2 + 7]);
+                let h = v[o2 + 8] as usize;
+                let ow = o2 + 9;
+                let op = ow + 6 * h;
+                let n = v[op] as usize;
+                let pts: Vec<Vec3> = (0..n).map(|k| Vec3::new(v[op + 1 + 3 * k], v[op + 2 + 3 * k], v[op + 3 + 3 * k])).collect();
+                let mut body = AffineBody::new(Vec3::new(v[o], v[o + 1], v[o + 2]), rot, mass, j, 1.0e-5, 1.0e9, pts);
+                body.q_dot[0..3].copy_from_slice(&vel.0);
+                for c in 0..3 {
+                    body.q_dot[3 + 3 * c..6 + 3 * c].copy_from_slice(&w.cross(rot.col(c)).0);
+                }
+                body.lin_damping = c_lin;
+                body.ang_damping = c_ang;
+                let ipc = IpcParams { d_hat, kappa };
+                let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v };
+                let t0 = Instant::now();
+                // A recorded start pose can sit inside ultisim's analytic pocket (sensor and geometry error are
+                // sub-mm): translate it out along the deepest point's normal to 0.5 d_hat, and report the shift.
+                let mut shift = Vec3::ZERO;
+                for _ in 0..20 {
+                    let q = body.q;
+                    let worst = body
+                        .sample_points
+                        .iter()
+                        .flat_map(|&lp| geoms.iter().map(move |g| g.signed_distance_and_normal(AffineBody::world_point(&q, lp))))
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                        .unwrap();
+                    if worst.0 >= 0.5 * d_hat {
+                        break;
+                    }
+                    let dx = worst.1 * (0.5 * d_hat - worst.0);
+                    shift = shift + dx;
+                    for i in 0..3 {
+                        body.q[i] += dx.0[i];
+                    }
+                }
+                let mut min_c = body.min_clearance(&body.q.clone(), &geoms);
+                if min_c <= 0.0 {
+                    println!("infeasible {min_c:.6e}");
+                    continue;
+                }
+                let mut forces = Vec::with_capacity(3 * h);
+                for k in 0..h {
+                    let f = Vec3::new(v[ow + 6 * k], v[ow + 6 * k + 1], v[ow + 6 * k + 2]);
+                    body.ext_force = f;
+                    body.ext_torque = Vec3::new(v[ow + 6 * k + 3], v[ow + 6 * k + 4], v[ow + 6 * k + 5]);
+                    let p_prev = AffineBody::pos(&body.q);
+                    let v_prev = Vec3::new(body.q_dot[0], body.q_dot[1], body.q_dot[2]);
+                    min_c = min_c.min(body.step_ipc(&geoms, ipc, friction, Vec3::ZERO, dt, newton));
+                    let dp = AffineBody::pos(&body.q) - p_prev;
+                    let fc = (dp - v_prev * dt) * (mass / (dt * dt)) + dp * (c_lin / dt) - f;
+                    forces.extend_from_slice(&fc.0);
+                }
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                let vals: Vec<String> = body.q.iter().chain(forces.iter()).map(|x| format!("{x:.9e}")).collect();
+                println!("{wall_ms:.4} {min_c:.8e} {:.6e} {}", shift.norm(), vals.join(" "));
+            }
+        }
         other => panic!("unknown mode: {other}"),
     }
 }
