@@ -1,6 +1,17 @@
 {
- "machine": "Apple M4 (4 performance + 6 efficiency cores, 10-core GPU), 24 GB; shared with other sessions during the run, so timings carry load noise (load averages recorded)",
- "load_before": "14:16  up 5 days,  1:11, 5 users, load averages: 6.44 6.11 9.14",
+ "hardware": {
+  "label": "laptop (Apple M4 MacBook), shared with other sessions",
+  "cpu": "Apple M4",
+  "performance_cores": 4,
+  "efficiency_cores": 6,
+  "logical_cpus": 10,
+  "memory_gb": 24.0,
+  "gpu": "Apple M4, 10 cores",
+  "threads_used": 10,
+  "os": "macOS 26.5"
+ },
+ "load_before": "16:21  up 5 days,  3:16, 5 users, load averages: 31.72 36.72 42.13",
+ "note": "laptop numbers only; the Modal A10G pass is benchmarks/results_throughput_a10g.json, never mixed into one ratio with these",
  "physics_ultisim": {
   "threads_available": 10,
   "timing": "median of 5 runs, wall time of step calls only",
@@ -11,64 +22,64 @@
    "scaling": [
     {
      "n_envs": 1,
-     "env_steps_per_s": 65625.5,
+     "env_steps_per_s": 36753.4,
      "bytes_per_env": 720,
      "total_state_bytes": 720,
-     "reference_single_thread_env_steps_per_s": 63965.7,
+     "reference_single_thread_env_steps_per_s": 43199.6,
      "reference_n_envs": 1,
      "reference_bytes_per_env": 1200
     },
     {
      "n_envs": 4,
-     "env_steps_per_s": 63281.8,
+     "env_steps_per_s": 36840.0,
      "bytes_per_env": 720,
      "total_state_bytes": 2880,
-     "reference_single_thread_env_steps_per_s": 63854.2,
+     "reference_single_thread_env_steps_per_s": 39741.3,
      "reference_n_envs": 4,
      "reference_bytes_per_env": 1200
     },
     {
      "n_envs": 16,
-     "env_steps_per_s": 47658.3,
+     "env_steps_per_s": 30971.3,
      "bytes_per_env": 720,
      "total_state_bytes": 11520,
-     "reference_single_thread_env_steps_per_s": 35081.6,
+     "reference_single_thread_env_steps_per_s": 22994.9,
      "reference_n_envs": 16,
      "reference_bytes_per_env": 1200
     },
     {
      "n_envs": 64,
-     "env_steps_per_s": 118707.0,
+     "env_steps_per_s": 89768.5,
      "bytes_per_env": 720,
      "total_state_bytes": 46080,
-     "reference_single_thread_env_steps_per_s": 37855.5,
+     "reference_single_thread_env_steps_per_s": 25592.3,
      "reference_n_envs": 64,
      "reference_bytes_per_env": 1200
     },
     {
      "n_envs": 256,
-     "env_steps_per_s": 217385.5,
+     "env_steps_per_s": 157100.6,
      "bytes_per_env": 720,
      "total_state_bytes": 184320,
-     "reference_single_thread_env_steps_per_s": 47621.8,
+     "reference_single_thread_env_steps_per_s": 33038.6,
      "reference_n_envs": 256,
      "reference_bytes_per_env": 1200
     },
     {
      "n_envs": 1024,
-     "env_steps_per_s": 274171.3,
+     "env_steps_per_s": 191847.9,
      "bytes_per_env": 720,
      "total_state_bytes": 737280,
-     "reference_single_thread_env_steps_per_s": 48865.9,
+     "reference_single_thread_env_steps_per_s": 33180.8,
      "reference_n_envs": 256,
      "reference_bytes_per_env": 1200
     },
     {
      "n_envs": 4096,
-     "env_steps_per_s": 285472.4,
+     "env_steps_per_s": 183382.5,
      "bytes_per_env": 720,
      "total_state_bytes": 2949120,
-     "reference_single_thread_env_steps_per_s": 51121.1,
+     "reference_single_thread_env_steps_per_s": 14579.0,
      "reference_n_envs": 256,
      "reference_bytes_per_env": 1200
     }
@@ -83,9 +94,10 @@
      "threads": 1,
      "layout": "Aos",
      "chunk": 0,
+     "pool": false,
      "max_newton": 16,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 41234.7,
+     "env_steps_per_s": 15354.3,
      "speedup_vs_reference": 1.0,
      "bytes_per_env": 1200,
      "bitwise_equal_final_state": true,
@@ -101,10 +113,11 @@
      "threads": 10,
      "layout": "Soa",
      "chunk": 8,
+     "pool": true,
      "max_newton": 16,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 176460.1,
-     "speedup_vs_reference": 4.279,
+     "env_steps_per_s": 115747.3,
+     "speedup_vs_reference": 7.538,
      "bytes_per_env": 720,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -119,10 +132,11 @@
      "threads": 1,
      "layout": "Soa",
      "chunk": 8,
+     "pool": true,
      "max_newton": 16,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 40472.5,
-     "speedup_vs_reference": 0.982,
+     "env_steps_per_s": 20040.4,
+     "speedup_vs_reference": 1.305,
      "bytes_per_env": 720,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -137,10 +151,11 @@
      "threads": 10,
      "layout": "Aos",
      "chunk": 8,
+     "pool": true,
      "max_newton": 16,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 185453.4,
-     "speedup_vs_reference": 4.498,
+     "env_steps_per_s": 96098.6,
+     "speedup_vs_reference": 6.259,
      "bytes_per_env": 1200,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -155,10 +170,30 @@
      "threads": 10,
      "layout": "Soa",
      "chunk": 0,
+     "pool": true,
      "max_newton": 16,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 145799.6,
-     "speedup_vs_reference": 3.536,
+     "env_steps_per_s": 83062.7,
+     "speedup_vs_reference": 5.41,
+     "bytes_per_env": 720,
+     "bitwise_equal_final_state": true,
+     "max_traj_pos_diff_mm": 0.0,
+     "max_traj_tilt_diff_deg": 0.0,
+     "max_final_pos_diff_mm": 0.0,
+     "ground_truth_metric": 0.083319,
+     "min_clearance_mm": 1.0863
+    },
+    {
+     "variant": "full_fast_minus_pool",
+     "what": "remove: persistent thread pool -> threads spawned every step",
+     "threads": 10,
+     "layout": "Soa",
+     "chunk": 8,
+     "pool": false,
+     "max_newton": 16,
+     "steps_per_dispatch": 1,
+     "env_steps_per_s": 137575.7,
+     "speedup_vs_reference": 8.96,
      "bytes_per_env": 720,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -169,14 +204,15 @@
     },
     {
      "variant": "reference_plus_threads",
-     "what": "add: threads (static chunks)",
+     "what": "add: threads (static chunks, spawned every step)",
      "threads": 10,
      "layout": "Aos",
      "chunk": 0,
+     "pool": false,
      "max_newton": 16,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 152187.4,
-     "speedup_vs_reference": 3.691,
+     "env_steps_per_s": 118143.7,
+     "speedup_vs_reference": 7.695,
      "bytes_per_env": 1200,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -191,10 +227,11 @@
      "threads": 10,
      "layout": "Aos",
      "chunk": 8,
+     "pool": false,
      "max_newton": 16,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 174071.7,
-     "speedup_vs_reference": 4.221,
+     "env_steps_per_s": 150837.6,
+     "speedup_vs_reference": 9.824,
      "bytes_per_env": 1200,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -209,10 +246,11 @@
      "threads": 1,
      "layout": "Soa",
      "chunk": 0,
+     "pool": false,
      "max_newton": 16,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 38605.3,
-     "speedup_vs_reference": 0.936,
+     "env_steps_per_s": 18790.3,
+     "speedup_vs_reference": 1.224,
      "bytes_per_env": 720,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -227,10 +265,11 @@
      "threads": 10,
      "layout": "Soa",
      "chunk": 8,
+     "pool": true,
      "max_newton": 16,
      "steps_per_dispatch": 80,
-     "env_steps_per_s": 212049.5,
-     "speedup_vs_reference": 5.142,
+     "env_steps_per_s": 198027.6,
+     "speedup_vs_reference": 12.897,
      "bytes_per_env": 720,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": null,
@@ -245,10 +284,11 @@
      "threads": 10,
      "layout": "Soa",
      "chunk": 8,
+     "pool": true,
      "max_newton": 5,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 267391.1,
-     "speedup_vs_reference": 6.485,
+     "env_steps_per_s": 208552.2,
+     "speedup_vs_reference": 13.583,
      "bytes_per_env": 720,
      "bitwise_equal_final_state": false,
      "max_traj_pos_diff_mm": 0.8599952,
@@ -266,64 +306,64 @@
    "scaling": [
     {
      "n_envs": 1,
-     "env_steps_per_s": 148915.9,
+     "env_steps_per_s": 101484.3,
      "bytes_per_env": 976,
      "total_state_bytes": 976,
-     "reference_single_thread_env_steps_per_s": 106973.6,
+     "reference_single_thread_env_steps_per_s": 103744.2,
      "reference_n_envs": 1,
      "reference_bytes_per_env": 1360
     },
     {
      "n_envs": 4,
-     "env_steps_per_s": 128976.9,
+     "env_steps_per_s": 58760.9,
      "bytes_per_env": 976,
      "total_state_bytes": 3904,
-     "reference_single_thread_env_steps_per_s": 145286.9,
+     "reference_single_thread_env_steps_per_s": 89997.6,
      "reference_n_envs": 4,
      "reference_bytes_per_env": 1360
     },
     {
      "n_envs": 16,
-     "env_steps_per_s": 125700.2,
+     "env_steps_per_s": 150376.5,
      "bytes_per_env": 976,
      "total_state_bytes": 15616,
-     "reference_single_thread_env_steps_per_s": 130446.1,
+     "reference_single_thread_env_steps_per_s": 77600.6,
      "reference_n_envs": 16,
      "reference_bytes_per_env": 1360
     },
     {
      "n_envs": 64,
-     "env_steps_per_s": 232826.9,
+     "env_steps_per_s": 362166.7,
      "bytes_per_env": 976,
      "total_state_bytes": 62464,
-     "reference_single_thread_env_steps_per_s": 126716.9,
+     "reference_single_thread_env_steps_per_s": 70949.9,
      "reference_n_envs": 64,
      "reference_bytes_per_env": 1360
     },
     {
      "n_envs": 256,
-     "env_steps_per_s": 465914.8,
+     "env_steps_per_s": 472214.6,
      "bytes_per_env": 976,
      "total_state_bytes": 249856,
-     "reference_single_thread_env_steps_per_s": 140340.5,
+     "reference_single_thread_env_steps_per_s": 91120.7,
      "reference_n_envs": 256,
      "reference_bytes_per_env": 1360
     },
     {
      "n_envs": 1024,
-     "env_steps_per_s": 779695.6,
+     "env_steps_per_s": 318883.9,
      "bytes_per_env": 976,
      "total_state_bytes": 999424,
-     "reference_single_thread_env_steps_per_s": 185124.7,
+     "reference_single_thread_env_steps_per_s": 50097.9,
      "reference_n_envs": 256,
      "reference_bytes_per_env": 1360
     },
     {
      "n_envs": 4096,
-     "env_steps_per_s": 900569.1,
+     "env_steps_per_s": 154191.6,
      "bytes_per_env": 976,
      "total_state_bytes": 3997696,
-     "reference_single_thread_env_steps_per_s": 179373.5,
+     "reference_single_thread_env_steps_per_s": 33261.0,
      "reference_n_envs": 256,
      "reference_bytes_per_env": 1360
     }
@@ -338,9 +378,10 @@
      "threads": 1,
      "layout": "Aos",
      "chunk": 0,
+     "pool": false,
      "max_newton": 10,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 230561.9,
+     "env_steps_per_s": 27374.0,
      "speedup_vs_reference": 1.0,
      "bytes_per_env": 1360,
      "bitwise_equal_final_state": true,
@@ -356,10 +397,11 @@
      "threads": 10,
      "layout": "Soa",
      "chunk": 8,
+     "pool": true,
      "max_newton": 10,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 750387.8,
-     "speedup_vs_reference": 3.255,
+     "env_steps_per_s": 155881.2,
+     "speedup_vs_reference": 5.695,
      "bytes_per_env": 976,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -374,10 +416,11 @@
      "threads": 1,
      "layout": "Soa",
      "chunk": 8,
+     "pool": true,
      "max_newton": 10,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 229253.4,
-     "speedup_vs_reference": 0.994,
+     "env_steps_per_s": 31350.6,
+     "speedup_vs_reference": 1.145,
      "bytes_per_env": 976,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -392,10 +435,11 @@
      "threads": 10,
      "layout": "Aos",
      "chunk": 8,
+     "pool": true,
      "max_newton": 10,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 772797.4,
-     "speedup_vs_reference": 3.352,
+     "env_steps_per_s": 154208.7,
+     "speedup_vs_reference": 5.633,
      "bytes_per_env": 1360,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -410,10 +454,30 @@
      "threads": 10,
      "layout": "Soa",
      "chunk": 0,
+     "pool": true,
      "max_newton": 10,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 622160.4,
-     "speedup_vs_reference": 2.698,
+     "env_steps_per_s": 142173.2,
+     "speedup_vs_reference": 5.194,
+     "bytes_per_env": 976,
+     "bitwise_equal_final_state": true,
+     "max_traj_pos_diff_mm": 0.0,
+     "max_traj_tilt_diff_deg": 0.0,
+     "max_final_pos_diff_mm": 0.0,
+     "ground_truth_metric": 0.023412,
+     "min_clearance_mm": 0.2708
+    },
+    {
+     "variant": "full_fast_minus_pool",
+     "what": "remove: persistent thread pool -> threads spawned every step",
+     "threads": 10,
+     "layout": "Soa",
+     "chunk": 8,
+     "pool": false,
+     "max_newton": 10,
+     "steps_per_dispatch": 1,
+     "env_steps_per_s": 281444.8,
+     "speedup_vs_reference": 10.281,
      "bytes_per_env": 976,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -424,14 +488,15 @@
     },
     {
      "variant": "reference_plus_threads",
-     "what": "add: threads (static chunks)",
+     "what": "add: threads (static chunks, spawned every step)",
      "threads": 10,
      "layout": "Aos",
      "chunk": 0,
+     "pool": false,
      "max_newton": 10,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 609926.1,
-     "speedup_vs_reference": 2.645,
+     "env_steps_per_s": 256279.3,
+     "speedup_vs_reference": 9.362,
      "bytes_per_env": 1360,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -446,10 +511,11 @@
      "threads": 10,
      "layout": "Aos",
      "chunk": 8,
+     "pool": false,
      "max_newton": 10,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 699517.6,
-     "speedup_vs_reference": 3.034,
+     "env_steps_per_s": 206897.7,
+     "speedup_vs_reference": 7.558,
      "bytes_per_env": 1360,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -464,10 +530,11 @@
      "threads": 1,
      "layout": "Soa",
      "chunk": 0,
+     "pool": false,
      "max_newton": 10,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 225214.0,
-     "speedup_vs_reference": 0.977,
+     "env_steps_per_s": 28651.2,
+     "speedup_vs_reference": 1.047,
      "bytes_per_env": 976,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": 0.0,
@@ -482,10 +549,11 @@
      "threads": 10,
      "layout": "Soa",
      "chunk": 8,
+     "pool": true,
      "max_newton": 10,
      "steps_per_dispatch": 1200,
-     "env_steps_per_s": 1237090.6,
-     "speedup_vs_reference": 5.366,
+     "env_steps_per_s": 203486.7,
+     "speedup_vs_reference": 7.434,
      "bytes_per_env": 976,
      "bitwise_equal_final_state": true,
      "max_traj_pos_diff_mm": null,
@@ -500,10 +568,11 @@
      "threads": 10,
      "layout": "Soa",
      "chunk": 8,
+     "pool": true,
      "max_newton": 3,
      "steps_per_dispatch": 1,
-     "env_steps_per_s": 741252.9,
-     "speedup_vs_reference": 3.215,
+     "env_steps_per_s": 169396.8,
+     "speedup_vs_reference": 6.188,
      "bytes_per_env": 976,
      "bitwise_equal_final_state": false,
      "max_traj_pos_diff_mm": 0.008457697,
@@ -513,618 +582,313 @@
      "min_clearance_mm": 0.2708
     }
    ]
-  }
- },
- "physics_mujoco_leaning_bolt": {
-  "scene": "leaning bolt, 8 deg +- 3 deg past tip-over, 60 s idle",
-  "n_envs": 256,
-  "control_step_s": 0.05,
-  "substeps_per_control_step": 10,
-  "timing": "median of 3 runs; wall time of rollout calls only",
-  "threads_1": {
-   "nthread": 1,
-   "wall_s": 20.666822877989034,
-   "control_steps_per_s": 14864.403774765975,
-   "substeps_per_s": 148644.03774765975,
-   "mean_abs_tilt_change_deg_step5_to_60s": 2.547564231877792
   },
-  "threads_10": {
-   "nthread": 10,
-   "wall_s": 4.133112001007248,
-   "control_steps_per_s": 74326.56069449236,
-   "substeps_per_s": 743265.6069449236,
-   "mean_abs_tilt_change_deg_step5_to_60s": 2.547564231877792
-  }
+  "loadavg_before": [
+   31.72314453125,
+   36.72412109375,
+   42.12548828125
+  ],
+  "loadavg_after": [
+   50.69140625,
+   46.146484375,
+   44.25439453125
+  ]
  },
- "render_ultisim": {
-  "adapter": "Apple M4 (Metal)",
-  "timing": "median of 5 batch renders after 2 warm-ups; includes CPU pose->matrix upload, GPU render, and (when on) readback into tile-major host arrays",
-  "scene_triangles": 310743,
-  "scene_geoms": 54,
-  "cameras": 3,
-  "scaling_224x224": [
-   {
-    "n_envs": 1,
-    "images": 3,
-    "batch_s": 0.00539,
-    "images_per_s": 556.2,
-    "env_frames_per_s": 185.4,
-    "gpu_only_images_per_s": 580.0
-   },
-   {
-    "n_envs": 4,
-    "images": 12,
-    "batch_s": 0.00867,
-    "images_per_s": 1383.6,
-    "env_frames_per_s": 461.2,
-    "gpu_only_images_per_s": 1529.2
-   },
-   {
-    "n_envs": 16,
-    "images": 48,
-    "batch_s": 0.03341,
-    "images_per_s": 1436.7,
-    "env_frames_per_s": 478.9,
-    "gpu_only_images_per_s": 2105.9
-   },
+ "physics_pool_ablation": {
+  "scene": "leaning bolt, 200 steps of 50 ms",
+  "threads": 10,
+  "timing": "minimum of 7 interleaved runs (wall time and process CPU time of step calls), bitwise equal results",
+  "rows": [
    {
     "n_envs": 64,
-    "images": 192,
-    "batch_s": 0.11116,
-    "images_per_s": 1727.2,
-    "env_frames_per_s": 575.7,
-    "gpu_only_images_per_s": 2057.0
+    "spawn_per_step": {
+     "dispatches": 200,
+     "wall_s": 0.04352,
+     "env_steps_per_s": 294136.8,
+     "cpu_s": 0.17819
+    },
+    "pool_per_step": {
+     "dispatches": 200,
+     "wall_s": 0.03538,
+     "env_steps_per_s": 361784.6,
+     "cpu_s": 0.1418
+    },
+    "open_loop": {
+     "dispatches": 1,
+     "wall_s": 0.01642,
+     "env_steps_per_s": 779408.6,
+     "cpu_s": 0.11696
+    },
+    "wall_spawn_over_open_loop": 2.65,
+    "wall_pool_over_open_loop": 2.154,
+    "cpu_spawn_over_open_loop": 1.524,
+    "cpu_pool_over_open_loop": 1.212
    },
    {
     "n_envs": 256,
-    "images": 768,
-    "batch_s": 0.52704,
-    "images_per_s": 1457.2,
-    "env_frames_per_s": 485.7,
-    "gpu_only_images_per_s": 1902.4
+    "spawn_per_step": {
+     "dispatches": 200,
+     "wall_s": 0.10985,
+     "env_steps_per_s": 466074.9,
+     "cpu_s": 0.57523
+    },
+    "pool_per_step": {
+     "dispatches": 200,
+     "wall_s": 0.10755,
+     "env_steps_per_s": 476037.5,
+     "cpu_s": 0.50867
+    },
+    "open_loop": {
+     "dispatches": 1,
+     "wall_s": 0.06181,
+     "env_steps_per_s": 828368.4,
+     "cpu_s": 0.46054
+    },
+    "wall_spawn_over_open_loop": 1.777,
+    "wall_pool_over_open_loop": 1.74,
+    "cpu_spawn_over_open_loop": 1.249,
+    "cpu_pool_over_open_loop": 1.104
    },
    {
-    "n_envs": 512,
-    "images": 1536,
-    "batch_s": 0.94963,
-    "images_per_s": 1617.5,
-    "env_frames_per_s": 539.2,
-    "gpu_only_images_per_s": 1885.6
+    "n_envs": 1024,
+    "spawn_per_step": {
+     "dispatches": 200,
+     "wall_s": 0.3416,
+     "env_steps_per_s": 599530.4,
+     "cpu_s": 2.06512
+    },
+    "pool_per_step": {
+     "dispatches": 200,
+     "wall_s": 0.55143,
+     "env_steps_per_s": 371396.6,
+     "cpu_s": 1.95324
+    },
+    "open_loop": {
+     "dispatches": 1,
+     "wall_s": 0.40763,
+     "env_steps_per_s": 502419.7,
+     "cpu_s": 1.83403
+    },
+    "wall_spawn_over_open_loop": 0.838,
+    "wall_pool_over_open_loop": 1.353,
+    "cpu_spawn_over_open_loop": 1.126,
+    "cpu_pool_over_open_loop": 1.065
+   },
+   {
+    "n_envs": 4096,
+    "spawn_per_step": {
+     "dispatches": 200,
+     "wall_s": 1.26127,
+     "env_steps_per_s": 649502.8,
+     "cpu_s": 7.85953
+    },
+    "pool_per_step": {
+     "dispatches": 200,
+     "wall_s": 2.03255,
+     "env_steps_per_s": 403040.3,
+     "cpu_s": 7.69721
+    },
+    "open_loop": {
+     "dispatches": 1,
+     "wall_s": 1.92724,
+     "env_steps_per_s": 425063.8,
+     "cpu_s": 7.22681
+    },
+    "wall_spawn_over_open_loop": 0.654,
+    "wall_pool_over_open_loop": 1.055,
+    "cpu_spawn_over_open_loop": 1.088,
+    "cpu_pool_over_open_loop": 1.065
    }
   ],
-  "ablation_n_envs": 64,
-  "ablation_224x224": [
-   {
-    "variant": "reference",
-    "what": "triangle soup, one render + copy + wait per (env, camera) image",
-    "mode": "SubmitPerTile",
-    "indexed": false,
-    "triangles": 310743,
-    "batch_s": 0.95525,
-    "images_per_s": 201.0,
-    "speedup_vs_reference": 1.0,
-    "rgb_mae_levels_vs_reference": 0.0
+  "bare_dispatch_10_empty_jobs": {
+   "spawn": {
+    "min_us": 73.5,
+    "median_us": 123.9,
+    "cpu_us_per_dispatch": 306.6
    },
-   {
-    "variant": "full_fast",
-    "what": "indexed meshes, all tiles of a 4096^2 atlas in one pass (one draw + viewport per tile), RGB + depth, readback",
-    "mode": "ViewportPerTile",
-    "indexed": true,
-    "triangles": 310743,
-    "depth": true,
-    "readback": true,
-    "batch_s": 0.11931,
-    "images_per_s": 1609.2,
-    "speedup_vs_reference": 8.01,
-    "rgb_mae_levels_vs_reference": 0.00041,
-    "rgb_psnr_db_vs_reference": 67.18,
-    "depth_fraction_pixels_differ_gt_0.1mm": 0.000326,
-    "depth_p99_abs_diff_mm": 0.0088
-   },
-   {
-    "variant": "full_fast_minus_indexed",
-    "what": "remove: indexed vertices -> triangle soup",
-    "mode": "ViewportPerTile",
-    "indexed": false,
-    "triangles": 310743,
-    "depth": true,
-    "readback": true,
-    "batch_s": 0.15651,
-    "images_per_s": 1226.8,
-    "speedup_vs_reference": 6.1,
-    "rgb_mae_levels_vs_reference": 0.00041,
-    "rgb_psnr_db_vs_reference": 67.18,
-    "depth_fraction_pixels_differ_gt_0.1mm": 0.000326,
-    "depth_p99_abs_diff_mm": 0.0088
-   },
-   {
-    "variant": "full_fast_minus_one_pass",
-    "what": "remove: one pass per atlas -> one submit + readback per image",
-    "mode": "SubmitPerTile",
-    "indexed": true,
-    "triangles": 310743,
-    "depth": true,
-    "readback": true,
-    "batch_s": 0.76151,
-    "images_per_s": 252.1,
-    "speedup_vs_reference": 1.25,
-    "rgb_mae_levels_vs_reference": 0.0,
-    "rgb_psnr_db_vs_reference": "inf",
-    "depth_fraction_pixels_differ_gt_0.1mm": 0.0,
-    "depth_p99_abs_diff_mm": 0.0
-   },
-   {
-    "variant": "full_fast_instanced_atlas",
-    "what": "swap: one instanced draw for the whole atlas (tile clipping by fragment discard)",
-    "mode": "Instanced",
-    "indexed": true,
-    "triangles": 310743,
-    "depth": true,
-    "readback": true,
-    "batch_s": 0.26451,
-    "images_per_s": 725.9,
-    "speedup_vs_reference": 3.61,
-    "rgb_mae_levels_vs_reference": 0.00073,
-    "rgb_psnr_db_vs_reference": 63.41,
-    "depth_fraction_pixels_differ_gt_0.1mm": 0.000472,
-    "depth_p99_abs_diff_mm": 0.013
-   },
-   {
-    "variant": "full_fast_no_depth",
-    "what": "drop the depth target (RGB only)",
-    "mode": "ViewportPerTile",
-    "indexed": true,
-    "triangles": 310743,
-    "depth": false,
-    "readback": true,
-    "batch_s": 0.12957,
-    "images_per_s": 1481.8,
-    "speedup_vs_reference": 7.37,
-    "rgb_mae_levels_vs_reference": 0.00041,
-    "rgb_psnr_db_vs_reference": 67.18,
-    "depth_fraction_pixels_differ_gt_0.1mm": null
-   },
-   {
-    "variant": "full_fast_no_readback",
-    "what": "GPU only, images stay on the GPU",
-    "mode": "ViewportPerTile",
-    "indexed": true,
-    "triangles": 310743,
-    "depth": true,
-    "readback": false,
-    "batch_s": 0.09547,
-    "images_per_s": 2011.2,
-    "speedup_vs_reference": 10.01,
-    "rgb_mae_levels_vs_reference": null
-   },
-   {
-    "variant": "reference_plus_indexed",
-    "what": "add: indexed vertices",
-    "mode": "SubmitPerTile",
-    "indexed": true,
-    "triangles": 310743,
-    "depth": true,
-    "readback": true,
-    "batch_s": 0.78654,
-    "images_per_s": 244.1,
-    "speedup_vs_reference": 1.21,
-    "rgb_mae_levels_vs_reference": 0.0,
-    "rgb_psnr_db_vs_reference": "inf",
-    "depth_fraction_pixels_differ_gt_0.1mm": 0.0,
-    "depth_p99_abs_diff_mm": 0.0
-   },
-   {
-    "variant": "reference_plus_one_pass",
-    "what": "add: one pass per atlas",
-    "mode": "ViewportPerTile",
-    "indexed": false,
-    "triangles": 310743,
-    "depth": true,
-    "readback": true,
-    "batch_s": 0.14267,
-    "images_per_s": 1345.8,
-    "speedup_vs_reference": 6.7,
-    "rgb_mae_levels_vs_reference": 0.00041,
-    "rgb_psnr_db_vs_reference": 67.18,
-    "depth_fraction_pixels_differ_gt_0.1mm": 0.000326,
-    "depth_p99_abs_diff_mm": 0.0088
-   },
-   {
-    "variant": "full_fast_decimate_2mm",
-    "what": "shortcut: vertex-clustering decimation, 2 mm cells",
-    "mode": "ViewportPerTile",
-    "indexed": true,
-    "triangles": 182877,
-    "depth": true,
-    "readback": true,
-    "batch_s": 0.07788,
-    "images_per_s": 2465.4,
-    "speedup_vs_reference": 12.27,
-    "rgb_mae_levels_vs_reference": 4.23455,
-    "rgb_psnr_db_vs_reference": 30.48,
-    "depth_fraction_pixels_differ_gt_0.1mm": 0.040914,
-    "depth_p99_abs_diff_mm": 0.3583
-   },
-   {
-    "variant": "full_fast_decimate_5mm",
-    "what": "shortcut: vertex-clustering decimation, 5 mm cells",
-    "mode": "ViewportPerTile",
-    "indexed": true,
-    "triangles": 137605,
-    "depth": true,
-    "readback": true,
-    "batch_s": 0.06608,
-    "images_per_s": 2905.5,
-    "speedup_vs_reference": 14.46,
-    "rgb_mae_levels_vs_reference": 4.55152,
-    "rgb_psnr_db_vs_reference": 29.32,
-    "depth_fraction_pixels_differ_gt_0.1mm": 0.071353,
-    "depth_p99_abs_diff_mm": 0.949
+   "pool": {
+    "min_us": 16.2,
+    "median_us": 30.0,
+    "cpu_us_per_dispatch": 106.0
    }
+  },
+  "loadavg_before": [
+   50.69140625,
+   46.146484375,
+   44.25439453125
   ],
-  "resolution_n_envs": 64,
-  "resolution": [
-   {
-    "width": 640,
-    "height": 360,
-    "batch_s": 0.21899,
-    "images_per_s": 876.7,
-    "speedup_vs_native": 1.0,
-    "rgb_mae_levels_vs_native_downsampled": 0.0
-   },
-   {
-    "width": 320,
-    "height": 180,
-    "batch_s": 0.13015,
-    "images_per_s": 1475.2,
-    "speedup_vs_native": 1.68,
-    "rgb_mae_levels_vs_native_downsampled": 0.699,
-    "rgb_psnr_db_vs_native_downsampled": 35.81
-   },
-   {
-    "width": 160,
-    "height": 90,
-    "batch_s": 0.09696,
-    "images_per_s": 1980.1,
-    "speedup_vs_native": 2.26,
-    "rgb_mae_levels_vs_native_downsampled": 1.266,
-    "rgb_psnr_db_vs_native_downsampled": 33.8
-   }
+  "loadavg_after": [
+   48.3994140625,
+   45.9208984375,
+   44.2744140625
   ]
  },
- "render_mujoco": {
-  "what": "mujoco.Renderer, one image per update_scene + render call, rc_engine scene (real_cell room)",
-  "offsamples": 0,
-  "shadowsize": 4096,
-  "variants": [
+ "physics_world_batch": {
+  "what": "WorldBatch, SolverOptions::fast, 1 s simulated in 50 ms control steps (adaptive inner steps), 10 threads on the persistent pool",
+  "timing": "minimum of 3 runs",
+  "leaning_bolt": [
    {
-    "width": 224,
-    "height": 224,
-    "shadows": true,
-    "depth": true,
     "n_envs": 1,
-    "batch_s": 0.055357582998112775,
-    "images_per_s": 54.19311750121523,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+    "wall_s": 0.0023,
+    "env_control_steps_per_s": 8882.0,
+    "world_steps": 60,
+    "newton_iters": 99,
+    "world_steps_per_s": 26645.9,
+    "bytes_per_env": 524,
+    "total_state_bytes": 524,
+    "serial_one_thread_env_steps_per_s": 9030.4,
+    "batch_speedup_vs_serial": 0.98,
+    "bitwise_equal_to_serial": true
    },
    {
-    "width": 224,
-    "height": 224,
-    "shadows": true,
-    "depth": true,
+    "n_envs": 4,
+    "wall_s": 0.0037,
+    "env_control_steps_per_s": 21911.6,
+    "world_steps": 243,
+    "newton_iters": 428,
+    "world_steps_per_s": 66556.4,
+    "bytes_per_env": 524,
+    "total_state_bytes": 2096,
+    "serial_one_thread_env_steps_per_s": 10442.3,
+    "batch_speedup_vs_serial": 2.1,
+    "bitwise_equal_to_serial": true
+   },
+   {
     "n_envs": 16,
-    "batch_s": 0.9617647499981103,
-    "images_per_s": 49.90825459146253,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+    "wall_s": 0.0095,
+    "env_control_steps_per_s": 33555.7,
+    "world_steps": 975,
+    "newton_iters": 1701,
+    "world_steps_per_s": 102240.1,
+    "bytes_per_env": 524,
+    "total_state_bytes": 8384,
+    "serial_one_thread_env_steps_per_s": 10611.3,
+    "batch_speedup_vs_serial": 3.16,
+    "bitwise_equal_to_serial": true
    },
    {
-    "width": 224,
-    "height": 224,
-    "shadows": true,
-    "depth": true,
     "n_envs": 64,
-    "batch_s": 3.7667357500031358,
-    "images_per_s": 50.97251645535267,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+    "wall_s": 0.0306,
+    "env_control_steps_per_s": 41853.9,
+    "world_steps": 3902,
+    "newton_iters": 6770,
+    "world_steps_per_s": 127589.0,
+    "bytes_per_env": 524,
+    "total_state_bytes": 33536,
+    "serial_one_thread_env_steps_per_s": 3725.8,
+    "batch_speedup_vs_serial": 11.23,
+    "bitwise_equal_to_serial": true
    },
    {
-    "width": 224,
-    "height": 224,
-    "shadows": true,
-    "depth": false,
-    "n_envs": 1,
-    "batch_s": 0.04502350000257138,
-    "images_per_s": 66.63187001962673,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+    "n_envs": 256,
+    "wall_s": 0.1248,
+    "env_control_steps_per_s": 41039.0,
+    "world_steps": 15613,
+    "newton_iters": 27124,
+    "world_steps_per_s": 125144.8,
+    "bytes_per_env": 524,
+    "total_state_bytes": 134144,
+    "serial_one_thread_env_steps_per_s": null
    },
    {
-    "width": 224,
-    "height": 224,
-    "shadows": true,
-    "depth": false,
-    "n_envs": 16,
-    "batch_s": 0.7313723329934874,
-    "images_per_s": 65.63004619485302,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 224,
-    "height": 224,
-    "shadows": true,
-    "depth": false,
-    "n_envs": 64,
-    "batch_s": 4.414008708001347,
-    "images_per_s": 43.497875219855906,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 224,
-    "height": 224,
-    "shadows": false,
-    "depth": true,
-    "n_envs": 1,
-    "batch_s": 0.06246087500039721,
-    "images_per_s": 48.030066821525025,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 224,
-    "height": 224,
-    "shadows": false,
-    "depth": true,
-    "n_envs": 16,
-    "batch_s": 0.9228671250020852,
-    "images_per_s": 52.011821311644994,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 224,
-    "height": 224,
-    "shadows": false,
-    "depth": true,
-    "n_envs": 64,
-    "batch_s": 2.7767344590029097,
-    "images_per_s": 69.1459708642593,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 224,
-    "height": 224,
-    "shadows": false,
-    "depth": false,
-    "n_envs": 1,
-    "batch_s": 0.037504083004023414,
-    "images_per_s": 79.99129053970368,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 224,
-    "height": 224,
-    "shadows": false,
-    "depth": false,
-    "n_envs": 16,
-    "batch_s": 0.47160954200080596,
-    "images_per_s": 101.77911116123678,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 224,
-    "height": 224,
-    "shadows": false,
-    "depth": false,
-    "n_envs": 64,
-    "batch_s": 1.8914054999986547,
-    "images_per_s": 101.51181224763096,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": true,
-    "depth": true,
-    "n_envs": 1,
-    "batch_s": 0.06146008400537539,
-    "images_per_s": 48.81216888245085,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": true,
-    "depth": true,
-    "n_envs": 16,
-    "batch_s": 0.9723435420019086,
-    "images_per_s": 49.36526847411898,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": true,
-    "depth": true,
-    "n_envs": 64,
-    "batch_s": 3.6478630839992547,
-    "images_per_s": 52.63355437932309,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": true,
-    "depth": false,
-    "n_envs": 1,
-    "batch_s": 0.03819791699788766,
-    "images_per_s": 78.53831401764394,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": true,
-    "depth": false,
-    "n_envs": 16,
-    "batch_s": 0.6151363749959273,
-    "images_per_s": 78.03147716686043,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": true,
-    "depth": false,
-    "n_envs": 64,
-    "batch_s": 3.47265383299964,
-    "images_per_s": 55.28912734562792,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": false,
-    "depth": true,
-    "n_envs": 1,
-    "batch_s": 0.061370875002467074,
-    "images_per_s": 48.883122488955905,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": false,
-    "depth": true,
-    "n_envs": 16,
-    "batch_s": 0.9352584170046612,
-    "images_per_s": 51.3227137305312,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": false,
-    "depth": true,
-    "n_envs": 64,
-    "batch_s": 3.257200959000329,
-    "images_per_s": 58.94631691958206,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": false,
-    "depth": false,
-    "n_envs": 1,
-    "batch_s": 0.032815416998346336,
-    "images_per_s": 91.4204442427527,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": false,
-    "depth": false,
-    "n_envs": 16,
-    "batch_s": 0.5031153749951045,
-    "images_per_s": 95.40555185869057,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
-   },
-   {
-    "width": 640,
-    "height": 360,
-    "shadows": false,
-    "depth": false,
-    "n_envs": 64,
-    "batch_s": 1.995423041000322,
-    "images_per_s": 96.22019795048013,
-    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+    "n_envs": 1024,
+    "wall_s": 0.6575,
+    "env_control_steps_per_s": 31149.9,
+    "world_steps": 62455,
+    "newton_iters": 108459,
+    "world_steps_per_s": 94993.5,
+    "bytes_per_env": 524,
+    "total_state_bytes": 536576,
+    "serial_one_thread_env_steps_per_s": null
    }
   ],
-  "timing": "median of 5 batches after 1 warm-up; includes qpos -> mj_kinematics per env"
- },
- "render_image_accuracy": [
-  {
-   "config": "full_640x360",
-   "width": 640,
-   "height": 360,
-   "decimate_cell_m": 0.0,
-   "resolution": [
-    640,
-    360
-   ],
-   "n_images": 18,
-   "mean_us_vs_mj_rgb_mae_levels": 16.9868956565072,
-   "mean_us_vs_mj_rgb_psnr_db": 21.29486420169263,
-   "mean_depth_hit_mask_iou": 1.0,
-   "mean_depth_median_abs_diff_mm_within_5m": 0.0014073318905300563,
-   "n_real_images": 12,
-   "mean_us_vs_real_rgb_mae": 56.836334394290134,
-   "mean_us_vs_real_rgb_psnr_db": 10.893829105664352,
-   "mean_mj_vs_real_rgb_mae": 50.78428132233798,
-   "mean_mj_vs_real_rgb_psnr_db": 11.634320028184616
-  },
-  {
-   "config": "decimate5mm_640x360",
-   "width": 640,
-   "height": 360,
-   "decimate_cell_m": 0.005,
-   "resolution": [
-    640,
-    360
-   ],
-   "n_images": 18,
-   "mean_us_vs_mj_rgb_mae_levels": 19.87171601723251,
-   "mean_us_vs_mj_rgb_psnr_db": 20.15965652150222,
-   "mean_depth_hit_mask_iou": 1.0,
-   "mean_depth_median_abs_diff_mm_within_5m": 0.0021374887890285915,
-   "n_real_images": 12,
-   "mean_us_vs_real_rgb_mae": 59.15426613136574,
-   "mean_us_vs_real_rgb_psnr_db": 10.64775155834497,
-   "mean_mj_vs_real_rgb_mae": 50.78428132233798,
-   "mean_mj_vs_real_rgb_psnr_db": 11.634320028184616
-  },
-  {
-   "config": "full_320x180",
-   "width": 320,
-   "height": 180,
-   "decimate_cell_m": 0.0,
-   "resolution": [
-    320,
-    180
-   ],
-   "n_images": 18,
-   "mean_us_vs_mj_rgb_mae_levels": 16.70710615997942,
-   "mean_us_vs_mj_rgb_psnr_db": 21.51307610725303,
-   "mean_depth_hit_mask_iou": 1.0,
-   "mean_depth_median_abs_diff_mm_within_5m": 0.0028726127412584093,
-   "n_real_images": 12,
-   "mean_us_vs_real_rgb_mae": 56.26520447530864,
-   "mean_us_vs_real_rgb_psnr_db": 11.031454651807039,
-   "mean_mj_vs_real_rgb_mae": 49.836083140432095,
-   "mean_mj_vs_real_rgb_psnr_db": 11.833700656272171
-  }
- ],
- "startup_to_first_frame": {
-  "what": "process start to exit after the first 3-camera 224x224 RGB + depth frame is in host memory; warm file cache; ultisim reads the pre-baked scene (bake: benchmarks/export_render_scene.py, one-off)",
-  "ultisim_render": {
-   "process_wall_s_median_of_5": 0.12609245899511734,
-   "peak_rss_mb_median_of_5": 228.109375,
-   "breakdown_last_run": {
-    "scene_load_s": 0.0094,
-    "gpu_init_s": 0.1082,
-    "first_frame_s": 0.0118,
-    "since_main_s": 0.1294,
-    "adapter": "Apple M4 (Metal)"
+  "bolt_in_hole": [
+   {
+    "n_envs": 1,
+    "wall_s": 0.099,
+    "env_control_steps_per_s": 202.0,
+    "world_steps": 99,
+    "newton_iters": 1349,
+    "world_steps_per_s": 1000.1,
+    "bytes_per_env": 887,
+    "total_state_bytes": 887,
+    "serial_one_thread_env_steps_per_s": 211.8,
+    "batch_speedup_vs_serial": 0.95,
+    "bitwise_equal_to_serial": true
+   },
+   {
+    "n_envs": 4,
+    "wall_s": 0.0614,
+    "env_control_steps_per_s": 1302.6,
+    "world_steps": 396,
+    "newton_iters": 5396,
+    "world_steps_per_s": 6448.0,
+    "bytes_per_env": 887,
+    "total_state_bytes": 3548,
+    "serial_one_thread_env_steps_per_s": 199.6,
+    "batch_speedup_vs_serial": 6.53,
+    "bitwise_equal_to_serial": true
+   },
+   {
+    "n_envs": 16,
+    "wall_s": 0.165,
+    "env_control_steps_per_s": 1939.8,
+    "world_steps": 1584,
+    "newton_iters": 21584,
+    "world_steps_per_s": 9602.0,
+    "bytes_per_env": 887,
+    "total_state_bytes": 14192,
+    "serial_one_thread_env_steps_per_s": 196.9,
+    "batch_speedup_vs_serial": 9.85,
+    "bitwise_equal_to_serial": true
+   },
+   {
+    "n_envs": 64,
+    "wall_s": 0.8692,
+    "env_control_steps_per_s": 1472.7,
+    "world_steps": 6336,
+    "newton_iters": 86336,
+    "world_steps_per_s": 7289.8,
+    "bytes_per_env": 887,
+    "total_state_bytes": 56768,
+    "serial_one_thread_env_steps_per_s": 214.0,
+    "batch_speedup_vs_serial": 6.88,
+    "bitwise_equal_to_serial": true
+   },
+   {
+    "n_envs": 256,
+    "wall_s": 5.4403,
+    "env_control_steps_per_s": 941.1,
+    "world_steps": 25344,
+    "newton_iters": 345344,
+    "world_steps_per_s": 4658.6,
+    "bytes_per_env": 887,
+    "total_state_bytes": 227072,
+    "serial_one_thread_env_steps_per_s": null
+   },
+   {
+    "n_envs": 1024,
+    "wall_s": 27.7353,
+    "env_control_steps_per_s": 738.4,
+    "world_steps": 101376,
+    "newton_iters": 1381376,
+    "world_steps_per_s": 3655.1,
+    "bytes_per_env": 887,
+    "total_state_bytes": 908288,
+    "serial_one_thread_env_steps_per_s": null
    }
-  },
-  "mujoco_rc_engine": {
-   "process_wall_s_median_of_5": 1.5869887500011828,
-   "peak_rss_mb_median_of_5": 2027.4375,
-   "breakdown_last_run": {
-    "import_and_env_s": 1.2750910419999855,
-    "since_interpreter_start_s": 1.4983959999954095
-   }
-  }
+  ],
+  "loadavg_before": [
+   48.3994140625,
+   45.9208984375,
+   44.2744140625
+  ],
+  "loadavg_after": [
+   55.06298828125,
+   49.78173828125,
+   46.11865234375
+  ]
  },
- "load_after": "14:23  up 5 days,  1:18, 5 users, load averages: 5.82 6.47 8.23",
  "physics_ultibench_leaning_batch": {
   "regime": "UltiBench 4: leaning M24x70 bolt, 12 tilts +2..+20 deg, 60 s idle, real drift 0",
   "metric": "similarity_pct = 100 * max(0, 1 - |drift_deg| / 10), UltiBench formula",
@@ -1134,7 +898,7 @@
     "threads": 1,
     "layout": "Aos",
     "max_newton_after_settle": 10,
-    "wall_s": 0.1981,
+    "wall_s": 1.1537,
     "mean_similarity_pct": 99.7722,
     "mean_drift_deg": 0.022775,
     "drift_deg": [
@@ -1157,7 +921,7 @@
     "threads": 10,
     "layout": "Soa",
     "max_newton_after_settle": 10,
-    "wall_s": 0.0691,
+    "wall_s": 0.2826,
     "mean_similarity_pct": 99.7722,
     "mean_drift_deg": 0.022775,
     "drift_deg": [
@@ -1180,7 +944,7 @@
     "threads": 10,
     "layout": "Soa",
     "max_newton_after_settle": 3,
-    "wall_s": 0.0683,
+    "wall_s": 0.3096,
     "mean_similarity_pct": 99.7722,
     "mean_drift_deg": 0.022775,
     "drift_deg": [
@@ -1199,6 +963,1383 @@
     ]
    }
   ],
-  "note": "added after the main run (same binary logic); other UltiBench regimes (MIT push, copper rings, gripper replay, pinch) do not go through the batch code, so these optimizations cannot change them"
- }
+  "loadavg_before": [
+   55.06298828125,
+   49.78173828125,
+   46.11865234375
+  ],
+  "loadavg_after": [
+   55.06298828125,
+   49.78173828125,
+   46.11865234375
+  ]
+ },
+ "physics_mujoco_leaning_bolt": {
+  "scene": "leaning bolt, 8 deg +- 3 deg past tip-over, 60 s idle",
+  "n_envs": 256,
+  "control_step_s": 0.05,
+  "substeps_per_control_step": 10,
+  "timing": "median of 3 runs; wall time of rollout calls only",
+  "threads_1": {
+   "nthread": 1,
+   "wall_s": 131.0431220419996,
+   "control_steps_per_s": 2344.266491922726,
+   "substeps_per_s": 23442.664919227256,
+   "mean_abs_tilt_change_deg_step5_to_60s": 2.547564231877792
+  },
+  "threads_10": {
+   "nthread": 10,
+   "wall_s": 12.397862958016049,
+   "control_steps_per_s": 24778.46392078198,
+   "substeps_per_s": 247784.6392078198,
+   "mean_abs_tilt_change_deg_step5_to_60s": 2.547564231877792
+  },
+  "loadavg_before": [
+   55.06298828125,
+   49.78173828125,
+   46.11865234375
+  ],
+  "loadavg_after": [
+   89.35986328125,
+   75.9580078125,
+   60.34521484375
+  ]
+ },
+ "arm_posing_check": {
+  "frames": 68,
+  "what": "ultisim arm kinematics vs MuJoCo mj_kinematics poses baked into scene.json (rounded to 1e-7)",
+  "arm_bodies": {
+   "n_bodies": 11,
+   "max_pos_diff_mm": 4.994e-05,
+   "max_rot_entry_diff": 1.673e-07
+  },
+  "gripper_linkage": {
+   "n_bodies": 10,
+   "max_pos_diff_mm": 6.318e-05,
+   "max_rot_entry_diff": 1.432e-07
+  },
+  "all_bodies": {
+   "n_bodies": 29,
+   "max_pos_diff_mm": 6.318e-05,
+   "max_rot_entry_diff": 1.673e-07
+  },
+  "loadavg_before": [
+   89.35986328125,
+   75.9580078125,
+   60.34521484375
+  ],
+  "loadavg_after": [
+   89.35986328125,
+   75.9580078125,
+   60.34521484375
+  ]
+ },
+ "render_ultisim": {
+  "adapter": "Apple M4 (Metal)",
+  "timing": "median of 5 batch renders after 2 warm-ups; includes CPU pose->matrix upload, GPU render, and (when on) readback into tile-major host arrays",
+  "scene_triangles": 310743,
+  "scene_geoms": 54,
+  "cameras": 3,
+  "scaling_224x224": [
+   {
+    "n_envs": 1,
+    "images": 3,
+    "batch_s": 0.00732,
+    "images_per_s": 410.0,
+    "env_frames_per_s": 136.7,
+    "gpu_only_images_per_s": 378.0
+   },
+   {
+    "n_envs": 4,
+    "images": 12,
+    "batch_s": 0.01169,
+    "images_per_s": 1026.3,
+    "env_frames_per_s": 342.1,
+    "gpu_only_images_per_s": 1305.2
+   },
+   {
+    "n_envs": 16,
+    "images": 48,
+    "batch_s": 0.03532,
+    "images_per_s": 1358.9,
+    "env_frames_per_s": 453.0,
+    "gpu_only_images_per_s": 160.5
+   },
+   {
+    "n_envs": 64,
+    "images": 192,
+    "batch_s": 2.62919,
+    "images_per_s": 73.0,
+    "env_frames_per_s": 24.3,
+    "gpu_only_images_per_s": 75.5
+   },
+   {
+    "n_envs": 256,
+    "images": 768,
+    "batch_s": 7.03515,
+    "images_per_s": 109.2,
+    "env_frames_per_s": 36.4,
+    "gpu_only_images_per_s": 130.9
+   },
+   {
+    "n_envs": 512,
+    "images": 1536,
+    "batch_s": 1.59216,
+    "images_per_s": 964.7,
+    "env_frames_per_s": 321.6,
+    "gpu_only_images_per_s": 1494.0
+   }
+  ],
+  "ablation_n_envs": 64,
+  "ablation_224x224": [
+   {
+    "variant": "reference",
+    "what": "triangle soup, one render + copy + wait per (env, camera) image",
+    "mode": "SubmitPerTile",
+    "indexed": false,
+    "triangles": 310743,
+    "batch_s": 1.2162,
+    "images_per_s": 157.9,
+    "speedup_vs_reference": 1.0,
+    "rgb_mae_levels_vs_reference": 0.0
+   },
+   {
+    "variant": "full_fast",
+    "what": "indexed meshes, all tiles of a 4096^2 atlas in one pass (one draw + viewport per tile), RGB + depth, readback",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.18989,
+    "images_per_s": 1011.1,
+    "speedup_vs_reference": 6.4,
+    "rgb_mae_levels_vs_reference": 0.0005,
+    "rgb_psnr_db_vs_reference": 66.19,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.000325,
+    "depth_p99_abs_diff_mm": 0.0088
+   },
+   {
+    "variant": "full_fast_minus_indexed",
+    "what": "remove: indexed vertices -> triangle soup",
+    "mode": "ViewportPerTile",
+    "indexed": false,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.30763,
+    "images_per_s": 624.1,
+    "speedup_vs_reference": 3.95,
+    "rgb_mae_levels_vs_reference": 0.0005,
+    "rgb_psnr_db_vs_reference": 66.19,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.000325,
+    "depth_p99_abs_diff_mm": 0.0088
+   },
+   {
+    "variant": "full_fast_minus_one_pass",
+    "what": "remove: one pass per atlas -> one submit + readback per image",
+    "mode": "SubmitPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 1.06602,
+    "images_per_s": 180.1,
+    "speedup_vs_reference": 1.14,
+    "rgb_mae_levels_vs_reference": 0.0,
+    "rgb_psnr_db_vs_reference": "inf",
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.0,
+    "depth_p99_abs_diff_mm": 0.0
+   },
+   {
+    "variant": "full_fast_instanced_atlas",
+    "what": "swap: one instanced draw for the whole atlas (tile clipping by fragment discard)",
+    "mode": "Instanced",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.42345,
+    "images_per_s": 453.4,
+    "speedup_vs_reference": 2.87,
+    "rgb_mae_levels_vs_reference": 0.00082,
+    "rgb_psnr_db_vs_reference": 63.33,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.000468,
+    "depth_p99_abs_diff_mm": 0.0129
+   },
+   {
+    "variant": "full_fast_no_depth",
+    "what": "drop the depth target (RGB only)",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": false,
+    "readback": true,
+    "batch_s": 0.14696,
+    "images_per_s": 1306.5,
+    "speedup_vs_reference": 8.28,
+    "rgb_mae_levels_vs_reference": 0.0005,
+    "rgb_psnr_db_vs_reference": 66.19,
+    "depth_fraction_pixels_differ_gt_0.1mm": null
+   },
+   {
+    "variant": "full_fast_no_readback",
+    "what": "GPU only, images stay on the GPU",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": false,
+    "batch_s": 0.12538,
+    "images_per_s": 1531.4,
+    "speedup_vs_reference": 9.7,
+    "rgb_mae_levels_vs_reference": null
+   },
+   {
+    "variant": "reference_plus_indexed",
+    "what": "add: indexed vertices",
+    "mode": "SubmitPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.73096,
+    "images_per_s": 262.7,
+    "speedup_vs_reference": 1.66,
+    "rgb_mae_levels_vs_reference": 0.0,
+    "rgb_psnr_db_vs_reference": "inf",
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.0,
+    "depth_p99_abs_diff_mm": 0.0
+   },
+   {
+    "variant": "reference_plus_one_pass",
+    "what": "add: one pass per atlas",
+    "mode": "ViewportPerTile",
+    "indexed": false,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.32586,
+    "images_per_s": 589.2,
+    "speedup_vs_reference": 3.73,
+    "rgb_mae_levels_vs_reference": 0.0005,
+    "rgb_psnr_db_vs_reference": 66.19,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.000325,
+    "depth_p99_abs_diff_mm": 0.0088
+   },
+   {
+    "variant": "full_fast_decimate_2mm",
+    "what": "shortcut: vertex-clustering decimation, 2 mm cells",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 182877,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.10261,
+    "images_per_s": 1871.2,
+    "speedup_vs_reference": 11.85,
+    "rgb_mae_levels_vs_reference": 6.95549,
+    "rgb_psnr_db_vs_reference": 25.72,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.040916,
+    "depth_p99_abs_diff_mm": 0.3583
+   },
+   {
+    "variant": "full_fast_decimate_5mm",
+    "what": "shortcut: vertex-clustering decimation, 5 mm cells",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 137605,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.10541,
+    "images_per_s": 1821.5,
+    "speedup_vs_reference": 11.54,
+    "rgb_mae_levels_vs_reference": 7.41669,
+    "rgb_psnr_db_vs_reference": 24.93,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.071354,
+    "depth_p99_abs_diff_mm": 0.949
+   }
+  ],
+  "resolution_n_envs": 64,
+  "resolution": [
+   {
+    "width": 640,
+    "height": 360,
+    "batch_s": 0.40594,
+    "images_per_s": 473.0,
+    "speedup_vs_native": 1.0,
+    "rgb_mae_levels_vs_native_downsampled": 0.0
+   },
+   {
+    "width": 320,
+    "height": 180,
+    "batch_s": 0.21051,
+    "images_per_s": 912.1,
+    "speedup_vs_native": 1.93,
+    "rgb_mae_levels_vs_native_downsampled": 0.898,
+    "rgb_psnr_db_vs_native_downsampled": 33.65
+   },
+   {
+    "width": 160,
+    "height": 90,
+    "batch_s": 0.11503,
+    "images_per_s": 1669.1,
+    "speedup_vs_native": 3.53,
+    "rgb_mae_levels_vs_native_downsampled": 1.614,
+    "rgb_psnr_db_vs_native_downsampled": 31.67
+   }
+  ],
+  "loadavg_before": [
+   89.35986328125,
+   75.9580078125,
+   60.34521484375
+  ],
+  "loadavg_after": [
+   47.34814453125,
+   60.52685546875,
+   57.24853515625
+  ]
+ },
+ "render_ultisim_shadows_2048": {
+  "adapter": "Apple M4 (Metal)",
+  "timing": "median of 5 batch renders after 2 warm-ups; includes CPU pose->matrix upload, GPU render, and (when on) readback into tile-major host arrays",
+  "scene_triangles": 310743,
+  "scene_geoms": 54,
+  "cameras": 3,
+  "scaling_224x224": [
+   {
+    "n_envs": 1,
+    "images": 3,
+    "batch_s": 0.01068,
+    "images_per_s": 280.8,
+    "env_frames_per_s": 93.6,
+    "gpu_only_images_per_s": 302.5
+   },
+   {
+    "n_envs": 4,
+    "images": 12,
+    "batch_s": 0.01904,
+    "images_per_s": 630.4,
+    "env_frames_per_s": 210.1,
+    "gpu_only_images_per_s": 726.0
+   },
+   {
+    "n_envs": 16,
+    "images": 48,
+    "batch_s": 0.06942,
+    "images_per_s": 691.5,
+    "env_frames_per_s": 230.5,
+    "gpu_only_images_per_s": 765.5
+   },
+   {
+    "n_envs": 64,
+    "images": 192,
+    "batch_s": 0.33436,
+    "images_per_s": 574.2,
+    "env_frames_per_s": 191.4,
+    "gpu_only_images_per_s": 778.1
+   },
+   {
+    "n_envs": 256,
+    "images": 768,
+    "batch_s": 7.69246,
+    "images_per_s": 99.8,
+    "env_frames_per_s": 33.3,
+    "gpu_only_images_per_s": 121.4
+   },
+   {
+    "n_envs": 512,
+    "images": 1536,
+    "batch_s": 2.36029,
+    "images_per_s": 650.8,
+    "env_frames_per_s": 216.9,
+    "gpu_only_images_per_s": 836.6
+   }
+  ],
+  "ablation_n_envs": 64,
+  "ablation_224x224": [
+   {
+    "variant": "reference",
+    "what": "triangle soup, one render + copy + wait per (env, camera) image",
+    "mode": "SubmitPerTile",
+    "indexed": false,
+    "triangles": 310743,
+    "batch_s": 0.95579,
+    "images_per_s": 200.9,
+    "speedup_vs_reference": 1.0,
+    "rgb_mae_levels_vs_reference": 0.0
+   },
+   {
+    "variant": "full_fast",
+    "what": "indexed meshes, all tiles of a 4096^2 atlas in one pass (one draw + viewport per tile), RGB + depth, readback",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.25584,
+    "images_per_s": 750.5,
+    "speedup_vs_reference": 3.74,
+    "rgb_mae_levels_vs_reference": 0.0005,
+    "rgb_psnr_db_vs_reference": 66.15,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.000325,
+    "depth_p99_abs_diff_mm": 0.0088
+   },
+   {
+    "variant": "full_fast_minus_indexed",
+    "what": "remove: indexed vertices -> triangle soup",
+    "mode": "ViewportPerTile",
+    "indexed": false,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.29394,
+    "images_per_s": 653.2,
+    "speedup_vs_reference": 3.25,
+    "rgb_mae_levels_vs_reference": 0.0005,
+    "rgb_psnr_db_vs_reference": 66.15,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.000325,
+    "depth_p99_abs_diff_mm": 0.0088
+   },
+   {
+    "variant": "full_fast_minus_one_pass",
+    "what": "remove: one pass per atlas -> one submit + readback per image",
+    "mode": "SubmitPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.94654,
+    "images_per_s": 202.8,
+    "speedup_vs_reference": 1.01,
+    "rgb_mae_levels_vs_reference": 0.0,
+    "rgb_psnr_db_vs_reference": "inf",
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.0,
+    "depth_p99_abs_diff_mm": 0.0
+   },
+   {
+    "variant": "full_fast_instanced_atlas",
+    "what": "swap: one instanced draw for the whole atlas (tile clipping by fragment discard)",
+    "mode": "Instanced",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.44745,
+    "images_per_s": 429.1,
+    "speedup_vs_reference": 2.14,
+    "rgb_mae_levels_vs_reference": 0.0009,
+    "rgb_psnr_db_vs_reference": 62.9,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.000468,
+    "depth_p99_abs_diff_mm": 0.0129
+   },
+   {
+    "variant": "full_fast_no_depth",
+    "what": "drop the depth target (RGB only)",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": false,
+    "readback": true,
+    "batch_s": 0.32823,
+    "images_per_s": 584.9,
+    "speedup_vs_reference": 2.91,
+    "rgb_mae_levels_vs_reference": 0.0005,
+    "rgb_psnr_db_vs_reference": 66.15,
+    "depth_fraction_pixels_differ_gt_0.1mm": null
+   },
+   {
+    "variant": "full_fast_no_readback",
+    "what": "GPU only, images stay on the GPU",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": false,
+    "batch_s": 0.21427,
+    "images_per_s": 896.1,
+    "speedup_vs_reference": 4.46,
+    "rgb_mae_levels_vs_reference": null
+   },
+   {
+    "variant": "reference_plus_indexed",
+    "what": "add: indexed vertices",
+    "mode": "SubmitPerTile",
+    "indexed": true,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.79218,
+    "images_per_s": 242.4,
+    "speedup_vs_reference": 1.21,
+    "rgb_mae_levels_vs_reference": 0.0,
+    "rgb_psnr_db_vs_reference": "inf",
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.0,
+    "depth_p99_abs_diff_mm": 0.0
+   },
+   {
+    "variant": "reference_plus_one_pass",
+    "what": "add: one pass per atlas",
+    "mode": "ViewportPerTile",
+    "indexed": false,
+    "triangles": 310743,
+    "depth": true,
+    "readback": true,
+    "batch_s": 2.24944,
+    "images_per_s": 85.4,
+    "speedup_vs_reference": 0.42,
+    "rgb_mae_levels_vs_reference": 0.0005,
+    "rgb_psnr_db_vs_reference": 66.15,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.000325,
+    "depth_p99_abs_diff_mm": 0.0088
+   },
+   {
+    "variant": "full_fast_decimate_2mm",
+    "what": "shortcut: vertex-clustering decimation, 2 mm cells",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 182877,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.30703,
+    "images_per_s": 625.3,
+    "speedup_vs_reference": 3.11,
+    "rgb_mae_levels_vs_reference": 6.56125,
+    "rgb_psnr_db_vs_reference": 26.08,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.040916,
+    "depth_p99_abs_diff_mm": 0.3583
+   },
+   {
+    "variant": "full_fast_decimate_5mm",
+    "what": "shortcut: vertex-clustering decimation, 5 mm cells",
+    "mode": "ViewportPerTile",
+    "indexed": true,
+    "triangles": 137605,
+    "depth": true,
+    "readback": true,
+    "batch_s": 0.99834,
+    "images_per_s": 192.3,
+    "speedup_vs_reference": 0.96,
+    "rgb_mae_levels_vs_reference": 7.00086,
+    "rgb_psnr_db_vs_reference": 25.26,
+    "depth_fraction_pixels_differ_gt_0.1mm": 0.071354,
+    "depth_p99_abs_diff_mm": 0.949
+   }
+  ],
+  "resolution_n_envs": 64,
+  "resolution": [
+   {
+    "width": 640,
+    "height": 360,
+    "batch_s": 2.88484,
+    "images_per_s": 66.6,
+    "speedup_vs_native": 1.0,
+    "rgb_mae_levels_vs_native_downsampled": 0.0
+   },
+   {
+    "width": 320,
+    "height": 180,
+    "batch_s": 2.57124,
+    "images_per_s": 74.7,
+    "speedup_vs_native": 1.12,
+    "rgb_mae_levels_vs_native_downsampled": 0.902,
+    "rgb_psnr_db_vs_native_downsampled": 33.79
+   },
+   {
+    "width": 160,
+    "height": 90,
+    "batch_s": 0.79981,
+    "images_per_s": 240.1,
+    "speedup_vs_native": 3.61,
+    "rgb_mae_levels_vs_native_downsampled": 1.638,
+    "rgb_psnr_db_vs_native_downsampled": 31.7
+   }
+  ],
+  "loadavg_before": [
+   47.34814453125,
+   60.52685546875,
+   57.24853515625
+  ],
+  "loadavg_after": [
+   43.98876953125,
+   56.5791015625,
+   56.8515625
+  ]
+ },
+ "render_mujoco": {
+  "what": "mujoco.Renderer, one image per update_scene + render call, rc_engine scene (real_cell room)",
+  "offsamples": 0,
+  "shadowsize": 4096,
+  "variants": [
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": true,
+    "depth": true,
+    "n_envs": 1,
+    "batch_s": 0.18372800000361167,
+    "images_per_s": 16.328485587069075,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": true,
+    "depth": true,
+    "n_envs": 16,
+    "batch_s": 3.513214500002505,
+    "images_per_s": 13.662701209950539,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": true,
+    "depth": true,
+    "n_envs": 64,
+    "batch_s": 10.073601708994829,
+    "images_per_s": 19.059717223936012,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": true,
+    "depth": false,
+    "n_envs": 1,
+    "batch_s": 0.10922312500042608,
+    "images_per_s": 27.466710918482665,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": true,
+    "depth": false,
+    "n_envs": 16,
+    "batch_s": 1.5213373329970636,
+    "images_per_s": 31.55118786537571,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": true,
+    "depth": false,
+    "n_envs": 64,
+    "batch_s": 4.584433625001111,
+    "images_per_s": 41.88085502054869,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": false,
+    "depth": true,
+    "n_envs": 1,
+    "batch_s": 0.05476137500227196,
+    "images_per_s": 54.78313866069898,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": false,
+    "depth": true,
+    "n_envs": 16,
+    "batch_s": 0.883108166999591,
+    "images_per_s": 54.353477630132964,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": false,
+    "depth": true,
+    "n_envs": 64,
+    "batch_s": 3.7639705410038005,
+    "images_per_s": 51.00996352346482,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": false,
+    "depth": false,
+    "n_envs": 1,
+    "batch_s": 0.040716165996855125,
+    "images_per_s": 73.6808077713338,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": false,
+    "depth": false,
+    "n_envs": 16,
+    "batch_s": 0.704394542000955,
+    "images_per_s": 68.14362851768793,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 224,
+    "height": 224,
+    "shadows": false,
+    "depth": false,
+    "n_envs": 64,
+    "batch_s": 2.9434485840029083,
+    "images_per_s": 65.22960891638606,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": true,
+    "depth": true,
+    "n_envs": 1,
+    "batch_s": 0.09416274999966845,
+    "images_per_s": 31.85973221906288,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": true,
+    "depth": true,
+    "n_envs": 16,
+    "batch_s": 1.6782700829935493,
+    "images_per_s": 28.600879254417656,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": true,
+    "depth": true,
+    "n_envs": 64,
+    "batch_s": 6.040380125006777,
+    "images_per_s": 31.786079025909743,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": true,
+    "depth": false,
+    "n_envs": 1,
+    "batch_s": 0.07660775000113063,
+    "images_per_s": 39.16052879709591,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": true,
+    "depth": false,
+    "n_envs": 16,
+    "batch_s": 1.1449676669944893,
+    "images_per_s": 41.92258120790325,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": true,
+    "depth": false,
+    "n_envs": 64,
+    "batch_s": 7.890625375002855,
+    "images_per_s": 24.33267211091371,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": false,
+    "depth": true,
+    "n_envs": 1,
+    "batch_s": 0.10161162499571219,
+    "images_per_s": 29.524180920505838,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": false,
+    "depth": true,
+    "n_envs": 16,
+    "batch_s": 1.0143009590028669,
+    "images_per_s": 47.323232393655196,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": false,
+    "depth": true,
+    "n_envs": 64,
+    "batch_s": 6.962657958996715,
+    "images_per_s": 27.575676003430488,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": false,
+    "depth": false,
+    "n_envs": 1,
+    "batch_s": 0.03828166699531721,
+    "images_per_s": 78.36649329735233,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": false,
+    "depth": false,
+    "n_envs": 16,
+    "batch_s": 0.7843079169979319,
+    "images_per_s": 61.20045324000799,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   },
+   {
+    "width": 640,
+    "height": 360,
+    "shadows": false,
+    "depth": false,
+    "n_envs": 64,
+    "batch_s": 5.773413041002641,
+    "images_per_s": 33.25589190248829,
+    "rgb_images_and_depth_maps_counted_as": "one image per camera"
+   }
+  ],
+  "timing": "median of 5 batches after 1 warm-up; includes qpos -> mj_kinematics per env",
+  "loadavg_before": [
+   43.98876953125,
+   56.5791015625,
+   56.8515625
+  ],
+  "loadavg_after": [
+   31.787109375,
+   42.6953125,
+   50.580078125
+  ]
+ },
+ "render_image_accuracy": [
+  {
+   "config": "legacy_shading_640x360",
+   "width": 640,
+   "height": 360,
+   "decimate_cell_m": 0.0,
+   "lighting": "legacy",
+   "shadow_size": 0,
+   "resolution": [
+    640,
+    360
+   ],
+   "n_images": 18,
+   "mean_us_vs_mj_rgb_mae_levels": 16.986939139660493,
+   "mean_us_vs_mj_rgb_psnr_db": 21.294801795044627,
+   "mean_depth_hit_mask_iou": 1.0,
+   "mean_depth_median_abs_diff_mm_within_5m": 0.0014073318905300563,
+   "n_real_images": 12,
+   "mean_us_vs_real_rgb_mae": 56.83626892843365,
+   "mean_us_vs_real_rgb_psnr_db": 10.893846135063903,
+   "mean_mj_vs_real_rgb_mae": 50.78428132233798,
+   "mean_mj_vs_real_rgb_psnr_db": 11.634320028184616
+  },
+  {
+   "config": "mujoco_lights_no_shadows_640x360",
+   "width": 640,
+   "height": 360,
+   "decimate_cell_m": 0.0,
+   "lighting": "mujoco",
+   "shadow_size": 0,
+   "resolution": [
+    640,
+    360
+   ],
+   "n_images": 18,
+   "mean_us_vs_mj_rgb_mae_levels": 8.341487590020575,
+   "mean_us_vs_mj_rgb_psnr_db": 24.977745153221598,
+   "mean_depth_hit_mask_iou": 1.0,
+   "mean_depth_median_abs_diff_mm_within_5m": 0.0014073318905300563,
+   "n_real_images": 12,
+   "mean_us_vs_real_rgb_mae": 49.904176793981485,
+   "mean_us_vs_real_rgb_psnr_db": 11.746007116254637,
+   "mean_mj_vs_real_rgb_mae": 50.78428132233798,
+   "mean_mj_vs_real_rgb_psnr_db": 11.634320028184616
+  },
+  {
+   "config": "mujoco_lights_shadows1024_640x360",
+   "width": 640,
+   "height": 360,
+   "decimate_cell_m": 0.0,
+   "lighting": "mujoco",
+   "shadow_size": 1024,
+   "resolution": [
+    640,
+    360
+   ],
+   "n_images": 18,
+   "mean_us_vs_mj_rgb_mae_levels": 6.871133214377572,
+   "mean_us_vs_mj_rgb_psnr_db": 26.605906127750227,
+   "mean_depth_hit_mask_iou": 1.0,
+   "mean_depth_median_abs_diff_mm_within_5m": 0.0014073318905300563,
+   "n_real_images": 12,
+   "mean_us_vs_real_rgb_mae": 51.83519302179784,
+   "mean_us_vs_real_rgb_psnr_db": 11.497911354477743,
+   "mean_mj_vs_real_rgb_mae": 50.78428132233798,
+   "mean_mj_vs_real_rgb_psnr_db": 11.634320028184616
+  },
+  {
+   "config": "full_640x360",
+   "width": 640,
+   "height": 360,
+   "decimate_cell_m": 0.0,
+   "lighting": "mujoco",
+   "shadow_size": 2048,
+   "resolution": [
+    640,
+    360
+   ],
+   "n_images": 18,
+   "mean_us_vs_mj_rgb_mae_levels": 6.8525431616512344,
+   "mean_us_vs_mj_rgb_psnr_db": 26.621204506789624,
+   "mean_depth_hit_mask_iou": 1.0,
+   "mean_depth_median_abs_diff_mm_within_5m": 0.0014073318905300563,
+   "n_real_images": 12,
+   "mean_us_vs_real_rgb_mae": 51.850165653935186,
+   "mean_us_vs_real_rgb_psnr_db": 11.496230341678391,
+   "mean_mj_vs_real_rgb_mae": 50.78428132233798,
+   "mean_mj_vs_real_rgb_psnr_db": 11.634320028184616
+  },
+  {
+   "config": "mujoco_lights_shadows4096_640x360",
+   "width": 640,
+   "height": 360,
+   "decimate_cell_m": 0.0,
+   "lighting": "mujoco",
+   "shadow_size": 4096,
+   "resolution": [
+    640,
+    360
+   ],
+   "n_images": 18,
+   "mean_us_vs_mj_rgb_mae_levels": 6.836747122556584,
+   "mean_us_vs_mj_rgb_psnr_db": 26.640849869493437,
+   "mean_depth_hit_mask_iou": 1.0,
+   "mean_depth_median_abs_diff_mm_within_5m": 0.0014073318905300563,
+   "n_real_images": 12,
+   "mean_us_vs_real_rgb_mae": 51.851653043016974,
+   "mean_us_vs_real_rgb_psnr_db": 11.496281517161306,
+   "mean_mj_vs_real_rgb_mae": 50.78428132233798,
+   "mean_mj_vs_real_rgb_psnr_db": 11.634320028184616
+  },
+  {
+   "config": "decimate5mm_640x360",
+   "width": 640,
+   "height": 360,
+   "decimate_cell_m": 0.005,
+   "lighting": "mujoco",
+   "shadow_size": 2048,
+   "resolution": [
+    640,
+    360
+   ],
+   "n_images": 18,
+   "mean_us_vs_mj_rgb_mae_levels": 11.989225581918724,
+   "mean_us_vs_mj_rgb_psnr_db": 22.54757023738256,
+   "mean_depth_hit_mask_iou": 1.0,
+   "mean_depth_median_abs_diff_mm_within_5m": 0.002141628000471327,
+   "n_real_images": 12,
+   "mean_us_vs_real_rgb_mae": 54.0127220775463,
+   "mean_us_vs_real_rgb_psnr_db": 11.231224392605872,
+   "mean_mj_vs_real_rgb_mae": 50.78428132233798,
+   "mean_mj_vs_real_rgb_psnr_db": 11.634320028184616
+  },
+  {
+   "config": "full_320x180",
+   "width": 320,
+   "height": 180,
+   "decimate_cell_m": 0.0,
+   "lighting": "mujoco",
+   "shadow_size": 2048,
+   "resolution": [
+    320,
+    180
+   ],
+   "n_images": 18,
+   "mean_us_vs_mj_rgb_mae_levels": 6.030694765946502,
+   "mean_us_vs_mj_rgb_psnr_db": 27.331382711813667,
+   "mean_depth_hit_mask_iou": 1.0,
+   "mean_depth_median_abs_diff_mm_within_5m": 0.002868473529815674,
+   "n_real_images": 12,
+   "mean_us_vs_real_rgb_mae": 51.16310956790124,
+   "mean_us_vs_real_rgb_psnr_db": 11.658694530920988,
+   "mean_mj_vs_real_rgb_mae": 49.836083140432095,
+   "mean_mj_vs_real_rgb_psnr_db": 11.833700656272171
+  }
+ ],
+ "loop_ultisim": [
+  {
+   "physics": "leaning",
+   "n_envs": 1,
+   "width": 640,
+   "height": 360,
+   "control_steps": 40,
+   "sim_s": 2.0,
+   "threads": 10,
+   "images": 120,
+   "wall_s": 0.5178,
+   "images_per_s": 231.7,
+   "env_control_steps_per_s": 77.2,
+   "physics_s": 0.0046,
+   "pose_s": 0.0002,
+   "render_s": 0.4911,
+   "world_steps": 120,
+   "newton_iters": 173,
+   "bytes_per_env": 524,
+   "adapter": "Apple M4 (Metal)",
+   "loadavg_before": [
+    31.96630859375,
+    42.40185546875,
+    50.38525390625
+   ],
+   "loadavg_after": [
+    31.96630859375,
+    42.40185546875,
+    50.38525390625
+   ],
+   "shadow_size": 2048,
+   "repeats": 3,
+   "all_wall_s": [
+    0.5178,
+    0.534,
+    0.5223
+   ]
+  },
+  {
+   "physics": "leaning",
+   "n_envs": 1,
+   "width": 640,
+   "height": 360,
+   "control_steps": 40,
+   "sim_s": 2.0,
+   "threads": 10,
+   "images": 120,
+   "wall_s": 0.4413,
+   "images_per_s": 271.9,
+   "env_control_steps_per_s": 90.6,
+   "physics_s": 0.005,
+   "pose_s": 0.0002,
+   "render_s": 0.4133,
+   "world_steps": 120,
+   "newton_iters": 173,
+   "bytes_per_env": 524,
+   "adapter": "Apple M4 (Metal)",
+   "loadavg_before": [
+    30.3671875,
+    41.89697265625,
+    50.16015625
+   ],
+   "loadavg_after": [
+    30.3671875,
+    41.89697265625,
+    50.16015625
+   ],
+   "shadow_size": 0,
+   "repeats": 3,
+   "all_wall_s": [
+    0.4413,
+    0.4422,
+    0.4469
+   ]
+  },
+  {
+   "physics": "leaning",
+   "n_envs": 64,
+   "width": 640,
+   "height": 360,
+   "control_steps": 40,
+   "sim_s": 2.0,
+   "threads": 10,
+   "images": 7680,
+   "wall_s": 18.8239,
+   "images_per_s": 408.0,
+   "env_control_steps_per_s": 136.0,
+   "physics_s": 0.2003,
+   "pose_s": 0.0052,
+   "render_s": 15.637,
+   "world_steps": 7742,
+   "newton_iters": 12128,
+   "bytes_per_env": 524,
+   "adapter": "Apple M4 (Metal)",
+   "loadavg_before": [
+    26.1796875,
+    39.04736328125,
+    48.6767578125
+   ],
+   "loadavg_after": [
+    28.01904296875,
+    38.611328125,
+    48.294921875
+   ],
+   "shadow_size": 2048,
+   "repeats": 3,
+   "all_wall_s": [
+    22.7415,
+    20.1711,
+    18.8239
+   ]
+  },
+  {
+   "physics": "leaning",
+   "n_envs": 64,
+   "width": 640,
+   "height": 360,
+   "control_steps": 40,
+   "sim_s": 2.0,
+   "threads": 10,
+   "images": 7680,
+   "wall_s": 14.0381,
+   "images_per_s": 547.1,
+   "env_control_steps_per_s": 182.4,
+   "physics_s": 0.1191,
+   "pose_s": 0.0052,
+   "render_s": 11.6966,
+   "world_steps": 7742,
+   "newton_iters": 12128,
+   "bytes_per_env": 524,
+   "adapter": "Apple M4 (Metal)",
+   "loadavg_before": [
+    28.01904296875,
+    38.611328125,
+    48.294921875
+   ],
+   "loadavg_after": [
+    24.45263671875,
+    37.31982421875,
+    47.66552734375
+   ],
+   "shadow_size": 0,
+   "repeats": 3,
+   "all_wall_s": [
+    14.0381,
+    15.3866,
+    14.2081
+   ]
+  },
+  {
+   "physics": "hole",
+   "n_envs": 1,
+   "width": 640,
+   "height": 360,
+   "control_steps": 40,
+   "sim_s": 2.0,
+   "threads": 10,
+   "images": 120,
+   "wall_s": 0.5658,
+   "images_per_s": 212.1,
+   "env_control_steps_per_s": 70.7,
+   "physics_s": 0.0685,
+   "pose_s": 0.0002,
+   "render_s": 0.4701,
+   "world_steps": 159,
+   "newton_iters": 1430,
+   "bytes_per_env": 887,
+   "adapter": "Apple M4 (Metal)",
+   "loadavg_before": [
+    19.7578125,
+    34.98583984375,
+    46.46240234375
+   ],
+   "loadavg_after": [
+    19.7578125,
+    34.98583984375,
+    46.46240234375
+   ],
+   "shadow_size": 2048,
+   "repeats": 3,
+   "all_wall_s": [
+    0.5658,
+    0.5891,
+    0.5891
+   ]
+  },
+  {
+   "physics": "hole",
+   "n_envs": 1,
+   "width": 640,
+   "height": 360,
+   "control_steps": 40,
+   "sim_s": 2.0,
+   "threads": 10,
+   "images": 120,
+   "wall_s": 0.3909,
+   "images_per_s": 307.0,
+   "env_control_steps_per_s": 102.3,
+   "physics_s": 0.0576,
+   "pose_s": 0.0002,
+   "render_s": 0.3093,
+   "world_steps": 159,
+   "newton_iters": 1430,
+   "bytes_per_env": 887,
+   "adapter": "Apple M4 (Metal)",
+   "loadavg_before": [
+    19.7578125,
+    34.98583984375,
+    46.46240234375
+   ],
+   "loadavg_after": [
+    19.7578125,
+    34.98583984375,
+    46.46240234375
+   ],
+   "shadow_size": 0,
+   "repeats": 3,
+   "all_wall_s": [
+    0.4355,
+    0.3909,
+    0.452
+   ]
+  },
+  {
+   "physics": "hole",
+   "n_envs": 64,
+   "width": 640,
+   "height": 360,
+   "control_steps": 40,
+   "sim_s": 2.0,
+   "threads": 10,
+   "images": 7680,
+   "wall_s": 22.1113,
+   "images_per_s": 347.3,
+   "env_control_steps_per_s": 115.8,
+   "physics_s": 1.0319,
+   "pose_s": 0.0082,
+   "render_s": 18.4072,
+   "world_steps": 10176,
+   "newton_iters": 91520,
+   "bytes_per_env": 887,
+   "adapter": "Apple M4 (Metal)",
+   "loadavg_before": [
+    18.81591796875,
+    34.53759765625,
+    46.23681640625
+   ],
+   "loadavg_after": [
+    17.69580078125,
+    33.24365234375,
+    45.49951171875
+   ],
+   "shadow_size": 2048,
+   "repeats": 3,
+   "all_wall_s": [
+    22.1113,
+    23.6786,
+    23.3735
+   ]
+  },
+  {
+   "physics": "hole",
+   "n_envs": 64,
+   "width": 640,
+   "height": 360,
+   "control_steps": 40,
+   "sim_s": 2.0,
+   "threads": 10,
+   "images": 7680,
+   "wall_s": 15.6317,
+   "images_per_s": 491.3,
+   "env_control_steps_per_s": 163.8,
+   "physics_s": 0.9748,
+   "pose_s": 0.0052,
+   "render_s": 12.4661,
+   "world_steps": 10176,
+   "newton_iters": 91520,
+   "bytes_per_env": 887,
+   "adapter": "Apple M4 (Metal)",
+   "loadavg_before": [
+    23.9794921875,
+    29.73486328125,
+    42.32080078125
+   ],
+   "loadavg_after": [
+    22.76806640625,
+    29.138671875,
+    41.81689453125
+   ],
+   "shadow_size": 0,
+   "repeats": 3,
+   "all_wall_s": [
+    47.6491,
+    33.8598,
+    15.6317
+   ]
+  }
+ ],
+ "loop_mujoco_rc_engine": {
+  "what": "rc_engine env.step: servo drive + 10 x 5 ms MuJoCo substeps per 50 ms step, full tabletop model, then 3 policy cameras rendered (rc_engine _obs) when render is on",
+  "control_steps": 40,
+  "timing": "minimum of 3 runs, env construction excluded",
+  "with_cameras": {
+   "wall_s": 2.6053608340007486,
+   "images": 120,
+   "images_per_s": 46.05887922853665,
+   "env_control_steps_per_s": 15.352959742845549
+  },
+  "physics_only": {
+   "wall_s": 0.08360225000069477,
+   "images": 0,
+   "images_per_s": 0.0,
+   "env_control_steps_per_s": 478.4560224116885
+  },
+  "camera_sizes": {
+   "wrist": [
+    640,
+    360
+   ],
+   "left": [
+    640,
+    360
+   ],
+   "right": [
+    640,
+    360
+   ]
+  },
+  "loadavg_before": [
+   22.76806640625,
+   29.138671875,
+   41.81689453125
+  ],
+  "loadavg_after": [
+   22.9794921875,
+   28.7080078125,
+   41.36328125
+  ]
+ },
+ "startup_to_first_frame": {
+  "what": "process start to exit after the first 3-camera 224x224 RGB + depth frame is in host memory; warm file cache; ultisim reads the pre-baked scene (bake: benchmarks/export_render_scene.py, one-off)",
+  "ultisim_render": {
+   "process_wall_s_median_of_5": 0.6527240840005106,
+   "peak_rss_mb_median_of_5": 228.453125,
+   "breakdown_last_run": {
+    "scene_load_s": 0.0174,
+    "gpu_init_s": 0.5264,
+    "first_frame_s": 0.058,
+    "since_main_s": 0.6018,
+    "adapter": "Apple M4 (Metal)"
+   }
+  },
+  "mujoco_rc_engine": {
+   "process_wall_s_median_of_5": 4.74354895799479,
+   "peak_rss_mb_median_of_5": 2062.953125,
+   "breakdown_last_run": {
+    "import_and_env_s": 1.6113966249977238,
+    "since_interpreter_start_s": 1.8856552500001271
+   }
+  }
+ },
+ "load_after": "17:00  up 5 days,  3:55, 6 users, load averages: 26.51 28.98 41.02"
 }
