@@ -90,17 +90,6 @@ def nice_linear_limits(vmin: float, vmax: float, max_intervals: int = 7) -> tupl
         k += 1
 
 
-def nice_log_limits(vmin: float, vmax: float) -> tuple[float, float]:
-    """Largest 1-2-5 x 10^k value <= vmin and smallest one >= vmax."""
-    if not 0 < vmin < vmax:
-        raise ValueError(f"need 0 < vmin < vmax, got {vmin}, {vmax}")
-    k_lo = math.floor(math.log10(vmin))
-    lo = max(m * 10.0 ** k_lo for m in (1, 2, 5) if m * 10.0 ** k_lo <= vmin * (1 + 1e-9))
-    k_hi = math.floor(math.log10(vmax))
-    hi = min(m * 10.0 ** k for k in (k_hi, k_hi + 1) for m in (1, 2, 5) if m * 10.0 ** k >= vmax * (1 - 1e-9))
-    return lo, hi
-
-
 def fmt_number(v: float) -> str:
     """Plain decimal with no scientific notation: 0.00003, 0.5, 20, 1,000."""
     if v == 0 or abs(v) >= 1:
@@ -157,16 +146,15 @@ def clean_axis(
     set_lim = ax.set_xlim if axis == "x" else ax.set_ylim
     vmin, vmax = min(values), max(values)
     if scale == "log":
+        # Log axes are not rounded: limits hug the data with a 5% margin of the log span on each side.
         (ax.set_xscale if axis == "x" else ax.set_yscale)("log")
-        lo, hi = nice_log_limits(vmin, vmax)
-        if vmax / vmin >= 10:
-            lo, hi = 10.0 ** math.floor(math.log10(vmin) + 1e-9), 10.0 ** math.ceil(math.log10(vmax) - 1e-9)
-            k0, k1 = math.ceil(math.log10(lo) - 1e-9), math.floor(math.log10(hi) + 1e-9)
-            stride = max(1, math.ceil((k1 - k0) / max_intervals))
-            ticks = [10.0 ** k for k in range(k0, k1 + 1, stride)]
-        else:
-            ticks = [m * 10.0 ** k for k in range(math.floor(math.log10(lo)), math.ceil(math.log10(hi)) + 1)
-                     for m in (1, 2, 5) if lo * (1 - 1e-9) <= m * 10.0 ** k <= hi * (1 + 1e-9)]
+        pad = max((vmax / vmin) ** 0.05, 1.15)
+        lo, hi = vmin / pad, vmax * pad
+        mults = (1,) if hi / lo >= 10 else (1, 2, 3, 4, 5, 6, 7, 8, 9)
+        ticks = [m * 10.0 ** k for k in range(math.floor(math.log10(lo)), math.ceil(math.log10(hi)) + 1)
+                 for m in mults if lo <= m * 10.0 ** k <= hi]
+        if len(ticks) > max_intervals + 1:
+            ticks = ticks[:: math.ceil(len(ticks) / (max_intervals + 1))]
         target.set_major_locator(mticker.FixedLocator(ticks))
         target.set_minor_locator(mticker.LogLocator(subs=tuple(range(2, 10))))
         target.set_minor_formatter(mticker.NullFormatter())
