@@ -1,20 +1,27 @@
 use std::io::{self, BufRead};
 use std::time::Instant;
 
-use ultisim::SimWorld;
+use ultisim::{PrecisionProfile, SimWorld};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).map(String::as_str).unwrap_or("summary");
+    let mut prof_name = "balanced";
+    for w in args.windows(2) {
+        if w[0] == "--profile" {
+            prof_name = w[1].as_str();
+        }
+    }
+    let prof = PrecisionProfile::from_name(prof_name);
 
     match mode {
         "summary" => {
             let t0 = Instant::now();
-            let lean8 = SimWorld::run_leaning_bolt_test(8.0, 60.0, 0.05);
-            let lean20 = SimWorld::run_leaning_bolt_test(20.0, 60.0, 0.05);
+            let lean8 = SimWorld::run_leaning_bolt_with_profile(8.0, 60.0, 0.05, prof);
+            let lean20 = SimWorld::run_leaning_bolt_with_profile(20.0, 60.0, 0.05, prof);
             let lean_s = t0.elapsed().as_secs_f64();
 
-            let pinch50 = SimWorld::run_parallel_pad_pinch_test(50.0);
+            let pinch50 = SimWorld::run_parallel_pad_pinch_with_profile(50.0, prof);
             let hole = SimWorld::run_hole_insertion_test(false);
             let hex = SimWorld::run_hole_insertion_test(true);
             let bench = SimWorld::benchmark_throughput(4000, 8);
@@ -53,9 +60,6 @@ fn main() {
             );
         }
         "mit_push" => {
-            // Reads one trajectory per stdin line:
-            // obj_x obj_y obj_th dt mu_table mu_pusher N tip_x0 tip_y0 tip_x1 tip_y1 ...
-            // Prints: final_x final_y final_th min_gap_m steps_per_sec
             let stdin = io::stdin();
             for line in stdin.lock().lines() {
                 let line = line.unwrap();
@@ -77,7 +81,7 @@ fn main() {
                     tips.push([nums[7 + 2 * k], nums[7 + 2 * k + 1]]);
                 }
                 let t0 = Instant::now();
-                let res = SimWorld::run_planar_push(
+                let res = SimWorld::run_planar_push_with_profile(
                     obj_xy,
                     obj_th,
                     &tips,
@@ -87,6 +91,7 @@ fn main() {
                     0.00475,
                     mu_table,
                     mu_pusher,
+                    prof,
                 );
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 println!(
@@ -101,12 +106,11 @@ fn main() {
             }
         }
         "leaning_sweep" => {
-            // Sweeps 12 leaning angles past tip-over (60 s idle, 1200 steps at 20 Hz)
             for &lean in &[
                 2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0,
             ] {
                 let t0 = Instant::now();
-                let res = SimWorld::run_leaning_bolt_test(lean, 60.0, 0.05);
+                let res = SimWorld::run_leaning_bolt_with_profile(lean, 60.0, 0.05, prof);
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 println!(
                     "{:.1} {:.4} {:.6} {:.4}",
@@ -118,10 +122,9 @@ fn main() {
             }
         }
         "pinch_sweep" => {
-            // Sweeps 10 asymmetric fingertip edge pinch loads (5..50 N)
             for &force in &[5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0] {
                 let t0 = Instant::now();
-                let res = SimWorld::run_parallel_pad_pinch_test(force);
+                let res = SimWorld::run_parallel_pad_pinch_with_profile(force, prof);
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 println!(
                     "{:.1} {:.4} {:.6} {:.4} {:.4}",
@@ -134,8 +137,6 @@ fn main() {
             }
         }
         "gripper_replay" => {
-            // Stdin line: g0 dt v_close v_open part_stop pad_compliance lag_steps N cmd0 cmd1 ...
-            // Stdout line: wall_ms g_pred0 g_pred1 ...
             let stdin = io::stdin();
             for line in stdin.lock().lines() {
                 let line = line.unwrap();
@@ -163,8 +164,6 @@ fn main() {
             }
         }
         "insertion_replay" => {
-            // Stdin line: x0 y0 z0 dt kp_xy kp_z kd hole_r chamfer_r top_z mu N xr0 yr0 zr0 ...
-            // Stdout line: wall_ms min_gap_m x0 y0 z0 fz0 x1 y1 z1 fz1 ...
             let stdin = io::stdin();
             for line in stdin.lock().lines() {
                 let line = line.unwrap();
@@ -189,8 +188,8 @@ fn main() {
                 for k in 0..n {
                     xref.push([nums[12 + 3 * k], nums[13 + 3 * k], nums[14 + 3 * k]]);
                 }
-                let res = SimWorld::run_insertion_replay(
-                    x0, &xref, dt, kp_xy, kp_z, kd, hole_r, chamfer_r, top_z, mu,
+                let res = SimWorld::run_insertion_replay_with_profile(
+                    x0, &xref, dt, kp_xy, kp_z, kd, hole_r, chamfer_r, top_z, mu, prof,
                 );
                 let mut out = Vec::with_capacity(2 + 4 * n);
                 out.push(format!("{:.4}", res.wall_ms));

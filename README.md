@@ -2,9 +2,19 @@
 
 Variational Rust robotics physics simulator designed to beat MuJoCo on contact accuracy, full-mesh material deformation, static friction stability, closed-loop kinematic linkages, and exact differentiability while running faster than MuJoCo on commodity hardware.
 
-## UltiBench v0.2: Aggregate Speed vs Motion Similarity to Reality (379 Unsubsampled Held-Out Tests)
+## UltiBench v0.2: Speed vs Accuracy Pareto Frontier and Paired Advantage (379 Held-Out Real-World Tests)
 
-![UltiBench v0.2: Aggregate Speed vs Motion Similarity to Reality](assets/ultibench_headline_scatter.png)
+### 1. Aggregate Pareto frontier (`fast -> balanced -> accurate -> ultra`)
+
+![UltiBench v0.2: Speed vs Accuracy Pareto Frontier](assets/ultibench_pareto.png)
+
+### 2. Paired per-trial advantage: Ultisim vs MuJoCo 4.0.1
+
+![Ultisim vs MuJoCo 4.0.1: Paired Per-Trial Advantage](assets/ultibench_vs_mujoco_scatter.png)
+
+### 3. Paired per-trial advantage: Ultisim vs Isaac Sim (PhysX 5)
+
+![Ultisim vs Isaac Sim (PhysX 5): Paired Per-Trial Advantage](assets/ultibench_vs_isaac_scatter.png)
 
 See [BENCHMARKS.md](BENCHMARKS.md) for the full curated benchmark list (active, downloaded, and planned external benchmarks) and strict legacy-saturation filtering rules.
 

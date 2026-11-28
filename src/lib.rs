@@ -11,5 +11,5 @@ pub use ipc::{ContactGeometry, FrictionParams, IpcParams};
 pub use math::{Mat3, Vec3};
 pub use scene::{
     AdjointResult, BenchResult, GripperReplayResult, InsertionReplayResult, LeaningBoltResult,
-    PinchResult, PlanarPushResult, SimWorld,
+    PinchResult, PlanarPushResult, PrecisionProfile, SimWorld,
 };
