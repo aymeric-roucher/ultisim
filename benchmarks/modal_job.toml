@@ -1,0 +1,22 @@
+# A10G speed pass for track/throughput2, launched by the dedicated Modal runner (never by this track).
+name = "ultisim-throughput2-a10g-speed"
+command = "python benchmarks/a10g_throughput.py --threads 8 --out benchmarks/results_throughput_a10g.json"
+outputs = ["benchmarks/results_throughput_a10g.json"]
+parallel_units = 1
+expected_minutes = 45
+needs_gpu = true
+skip = false
+exclusive = true
+notes = """
+Same container for every simulator; CPU simulators get --threads 8 explicitly (ultisim ULTISIM_THREADS,
+MuJoCo rollout nthread), matching an 8-vCPU reservation. GPU is needed for mujoco-warp and Isaac Sim (PhysX
+GPU), not for ultisim physics (ultisim has no GPU physics). One scene everywhere: the leaning bolt.
+Regimes reported separately: per-trial latency (1 env, 60 s simulated) and batched throughput
+(N = 1, 64, 1024, 4096, 10 s simulated); startup and initialisation timed apart for every simulator.
+Isaac runs in a child process per N (benchmarks/isaac_leaning_worker.py) because SimulationApp.close()
+ends the container's process. The Isaac leaning-bolt worker and the mujoco-warp path were written for this
+job and could not be run on the laptop (no CUDA): if either fails, its section holds the error text instead
+of a number. The camera loop (ultisim_render) is not in this job: it needs the baked rc_engine scene
+(tmp/render_scene, built from the organisers' engine and the real dataset, not in the repo).
+Needs from the image: Rust stable, Python 3.12 with numpy, mujoco 4.0.1, mujoco-warp + warp, isaacsim 6.2.
+"""
