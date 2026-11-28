@@ -2,11 +2,27 @@
 
 Variational Rust robotics physics simulator designed to beat MuJoCo on contact accuracy, full-mesh material deformation, static friction stability, closed-loop kinematic linkages, and exact differentiability while running faster than MuJoCo on commodity hardware.
 
-## Head-to-head measured benchmarks (Ultisim vs MuJoCo 4.0.1 vs real hardware)
+## UltiBench v0.2: Speed vs Accuracy Pareto Frontier and Paired Advantage (347 Real Recordings + 22 `[analytic]` Physics Checks)
+
+### 1. Aggregate Pareto frontier (`fast -> balanced -> accurate -> ultra`)
+
+![UltiBench v0.2: Speed vs Accuracy Pareto Frontier](assets/ultibench_pareto.png)
+
+### 2. Paired per-trial advantage: Ultisim vs MuJoCo 4.0.1
+
+![Ultisim vs MuJoCo 4.0.1: Paired Per-Trial Advantage](assets/ultibench_vs_mujoco_scatter.png)
+
+### 3. Paired per-trial advantage: Ultisim vs Isaac Sim (PhysX 5)
+
+![Ultisim vs Isaac Sim (PhysX 5): Paired Per-Trial Advantage](assets/ultibench_vs_isaac_scatter.png)
+
+See [BENCHMARKS.md](BENCHMARKS.md) for the full curated benchmark list (active, downloaded, and planned external benchmarks) and strict legacy-saturation filtering rules.
+
+### Detailed category breakdown (Ultisim vs MuJoCo 4.0.1)
 
 ![Ultisim vs MuJoCo 4.0.1: Wall Duration vs Physical Error by Category](assets/scatter_duration_vs_perf.svg)
 
-Measured on Apple M4 (`benchmarks/compare_vs_mujoco.py`, `benchmarks/make_scatter.py`, raw data in `benchmarks/results_ultisim_vs_mujoco.json` and `benchmarks/scatter_points.json`):
+Measured on Apple M4 (`benchmarks/ultibench.py`, `benchmarks/compare_vs_mujoco.py`, raw data in `benchmarks/ultibench_results.json` and `benchmarks/results_ultisim_vs_mujoco.json`):
 
 | Benchmark (real ground truth) | MuJoCo 4.0.1 | Ultisim (Rust) | Key delta |
 |---|---:|---:|---|

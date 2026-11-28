@@ -292,8 +292,9 @@ impl AffineBody {
         }
 
         // Elastoplastic return-mapping update for friction anchors:
-        // Only advance anchor if tangential displacement exceeded static elastic yield radius eps_u.
-        let eps_u = (friction.eps_v * dt).max(1e-12);
+        // Use a physical asperity micro-stick floor (5e-8 m) independent of substep dt so
+        // finer temporal substeps never degrade static Coulomb equilibrium.
+        let eps_u = (friction.eps_v * dt).max(5.0e-8);
         for &(pi, gi, _lambda_n, n, anchor) in &lagged {
             let slot = pi * geoms.len() + gi;
             let wp = Self::world_point(&q, self.sample_points[pi]);

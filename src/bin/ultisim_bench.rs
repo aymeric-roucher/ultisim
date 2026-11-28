@@ -6,20 +6,27 @@ use ultisim::gripper::DriveParams;
 use ultisim::replay::{replay_episode, replay_episode_world, Frame, GapTable, PartPhysics, PartWindow, WorldReplayParams};
 use ultisim::scene;
 use ultisim::world::SolverOptions;
-use ultisim::{Mat3, SimWorld, Vec3};
+use ultisim::{Mat3, PrecisionProfile, SimWorld, Vec3};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mode = args.get(1).map(String::as_str).unwrap_or("summary");
+    let mut prof_name = "balanced";
+    for w in args.windows(2) {
+        if w[0] == "--profile" {
+            prof_name = w[1].as_str();
+        }
+    }
+    let prof = PrecisionProfile::from_name(prof_name);
 
     match mode {
         "summary" => {
             let t0 = Instant::now();
-            let lean8 = SimWorld::run_leaning_bolt_test(8.0, 60.0, 0.05);
-            let lean20 = SimWorld::run_leaning_bolt_test(20.0, 60.0, 0.05);
+            let lean8 = SimWorld::run_leaning_bolt_with_profile(8.0, 60.0, 0.05, prof);
+            let lean20 = SimWorld::run_leaning_bolt_with_profile(20.0, 60.0, 0.05, prof);
             let lean_s = t0.elapsed().as_secs_f64();
 
-            let pinch50 = SimWorld::run_parallel_pad_pinch_test(50.0);
+            let pinch50 = SimWorld::run_parallel_pad_pinch_with_profile(50.0, prof);
             let hole = SimWorld::run_hole_insertion_test(false);
             let hex = SimWorld::run_hole_insertion_test(true);
             let bench = SimWorld::benchmark_throughput(4000, 8);
@@ -58,9 +65,6 @@ fn main() {
             );
         }
         "mit_push" => {
-            // Reads one trajectory per stdin line:
-            // obj_x obj_y obj_th dt mu_table mu_pusher N tip_x0 tip_y0 tip_x1 tip_y1 ...
-            // Prints: final_x final_y final_th min_gap_m steps_per_sec
             let stdin = io::stdin();
             for line in stdin.lock().lines() {
                 let line = line.unwrap();
@@ -82,7 +86,7 @@ fn main() {
                     tips.push([nums[7 + 2 * k], nums[7 + 2 * k + 1]]);
                 }
                 let t0 = Instant::now();
-                let res = SimWorld::run_planar_push(
+                let res = SimWorld::run_planar_push_with_profile(
                     obj_xy,
                     obj_th,
                     &tips,
@@ -92,6 +96,7 @@ fn main() {
                     0.00475,
                     mu_table,
                     mu_pusher,
+                    prof,
                 );
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 println!(
@@ -111,7 +116,7 @@ fn main() {
                 2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0,
             ] {
                 let t0 = Instant::now();
-                let res = SimWorld::run_leaning_bolt_test(lean, 60.0, 0.05);
+                let res = SimWorld::run_leaning_bolt_with_profile(lean, 60.0, 0.05, prof);
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 println!(
                     "{:.1} {:.4} {:.6} {:.4}",
@@ -126,7 +131,7 @@ fn main() {
             // Sweeps 10 asymmetric fingertip edge pinch loads (5..50 N)
             for &force in &[5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0] {
                 let t0 = Instant::now();
-                let res = SimWorld::run_parallel_pad_pinch_test(force);
+                let res = SimWorld::run_parallel_pad_pinch_with_profile(force, prof);
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 println!(
                     "{:.1} {:.4} {:.6} {:.4} {:.4}",
@@ -344,6 +349,43 @@ fn main() {
 
         "throughput_batch" => throughput_batch(),
         "ultibench_leaning_batch" => ultibench_leaning_batch(),
+        "insertion_replay" => {
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.unwrap();
+                let nums: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap())
+                    .collect();
+                if nums.len() < 15 {
+                    continue;
+                }
+                let x0 = [nums[0], nums[1], nums[2]];
+                let dt = nums[3];
+                let kp_xy = nums[4];
+                let kp_z = nums[5];
+                let kd = nums[6];
+                let hole_r = nums[7];
+                let chamfer_r = nums[8];
+                let top_z = nums[9];
+                let mu = nums[10];
+                let n = nums[11] as usize;
+                let mut xref = Vec::with_capacity(n);
+                for k in 0..n {
+                    xref.push([nums[12 + 3 * k], nums[13 + 3 * k], nums[14 + 3 * k]]);
+                }
+                let res = SimWorld::run_insertion_replay_with_profile(
+                    x0, &xref, dt, kp_xy, kp_z, kd, hole_r, chamfer_r, top_z, mu, prof,
+                );
+                let mut out = Vec::with_capacity(2 + 4 * n);
+                out.push(format!("{:.4}", res.wall_ms));
+                out.push(format!("{:.6e}", res.min_gap_m));
+                for (p, fz) in res.positions.iter().zip(&res.contact_fz) {
+                    out.push(format!("{:.6} {:.6} {:.6} {:.4}", p[0], p[1], p[2], fz));
+                }
+                println!("{}", out.join(" "));
+            }
+        }
         other => panic!("unknown mode: {other}"),
     }
 }
