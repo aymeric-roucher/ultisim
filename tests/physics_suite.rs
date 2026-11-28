@@ -1,4 +1,4 @@
-use ultisim::{Material, SimWorld};
+use ultisim::{Material, PrecisionProfile, SimWorld};
 
 #[test]
 fn test_stable_neo_hookean_deformation_and_inversion_safety() {
@@ -55,7 +55,7 @@ fn test_legacy_leaning_bolt_60s_drift_is_bounded_and_reported() {
     // steps ended above the force residual tolerance. The converged zero-creep test is the World edge-down
     // bolt (test_world_leaning_bolt_rest_does_not_depend_on_newton_start).
     for &lean_over_deg in &[3.0, 8.0, 20.0] {
-        let res = SimWorld::run_leaning_bolt_test(lean_over_deg, 60.0, 0.05);
+        let res = SimWorld::run_leaning_bolt_with_profile(lean_over_deg, 60.0, 0.05, PrecisionProfile::BALANCED);
         println!(
             "LEAN +{lean_over_deg} deg: init={:.3} deg, final={:.3} deg, drift={:.5} deg, min_gap={:.2e} m, stalled_steps={}",
             res.initial_tilt_deg, res.final_tilt_deg, res.drift_deg, res.min_clearance_m, res.stalled_steps
@@ -70,7 +70,7 @@ fn test_legacy_leaning_bolt_60s_drift_is_bounded_and_reported() {
 fn test_hard_closed_loop_parallel_pads_with_deformable_fingertips() {
     // Mirrors 2f140.xml:187 where MuJoCo's soft connect deflected 8-11 deg and dropped an M16 bolt
     for &pinch_force_n in &[20.0, 50.0] {
-        let res = SimWorld::run_parallel_pad_pinch_test(pinch_force_n);
+        let res = SimWorld::run_parallel_pad_pinch_with_profile(pinch_force_n, PrecisionProfile::BALANCED);
         assert!(
             res.pad_tilt_deg < 0.1,
             "hard Augmented Lagrangian linkage must keep pads parallel (<0.1 deg), got {:.4} deg",
@@ -1095,7 +1095,7 @@ fn test_planar_push_reports_resting_contact_standoff() {
         let tips: Vec<[f64; 2]> = (0..=n)
             .map(|k| [-0.045 - 0.00475 - 0.001 + 0.02 * dt * k as f64, 0.0])
             .collect();
-        let res = SimWorld::run_planar_push(
+        let res = SimWorld::run_planar_push_with_profile(
             [0.0, 0.0],
             0.0,
             &tips,
@@ -1105,6 +1105,7 @@ fn test_planar_push_reports_resting_contact_standoff() {
             0.00475,
             0.3,
             0.2,
+            PrecisionProfile::BALANCED,
         );
         assert!(
             res.final_xy[0] > 0.01,

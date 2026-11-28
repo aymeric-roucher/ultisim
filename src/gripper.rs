@@ -10,8 +10,9 @@
 //! pad stroke, Robotiq 2F-140 datasheet stroke 140 mm), a transport delay, trapezoidal motion at a
 //! set speed and acceleration, and a stall when the pad contact force reaches the force limit.
 
-use crate::arm::{axis_angle, Pose};
+use crate::arm::{axis_angle, pos_quat};
 use crate::math::Vec3;
+use crate::world::Pose;
 
 const X: Vec3 = Vec3([1.0, 0.0, 0.0]);
 /// rc_engine parallel-pad equality: q_follower = PARALLEL_OFFSET - q_spring.
@@ -42,21 +43,21 @@ struct Side {
 
 fn hinge(q: f64, pivot: Vec3) -> Pose {
     let rot = axis_angle(X, q);
-    Pose { rot, pos: pivot - rot.mul_vec(pivot) }
+    Pose::new(rot, pivot - rot.mul_vec(pivot))
 }
 
 impl Side {
     fn new(driver: ([f64; 3], [f64; 4]), spring: ([f64; 3], [f64; 4])) -> Side {
         let mut s = Side {
-            driver: Pose::from_pos_quat(driver.0, driver.1),
-            coupler: Pose::from_pos_quat([0.0, 0.01822, 0.026001], [1.0, 0.0, 0.0, 0.0]),
-            spring: Pose::from_pos_quat(spring.0, spring.1),
-            follower: Pose::from_pos_quat([0.0, 0.107454, 0.01451853], [0.935013, -0.354613, 0.0, 0.0]),
+            driver: pos_quat(driver.0, driver.1),
+            coupler: pos_quat([0.0, 0.01822, 0.026001], [1.0, 0.0, 0.0, 0.0]),
+            spring: pos_quat(spring.0, spring.1),
+            follower: pos_quat([0.0, 0.107454, 0.01451853], [0.935013, -0.354613, 0.0, 0.0]),
             follower_pivot: Vec3([0.0, 0.005, -0.0175]),
             anchor: Vec3::ZERO,
         };
         let (c0, f0) = (s.coupler_pose(0.0, 0.0), s.follower_pose(0.0, 0.0));
-        s.anchor = c0.inverse().apply(f0.pos);
+        s.anchor = c0.inverse().apply(f0.t);
         s
     }
 
@@ -70,7 +71,7 @@ impl Side {
 
     /// Loop-closure residual (y, z of follower origin minus coupler anchor; x is identically zero).
     fn residual(&self, qd: f64, qc: f64, qs: f64) -> [f64; 2] {
-        let f = self.follower_pose(qs, PARALLEL_OFFSET - qs).pos;
+        let f = self.follower_pose(qs, PARALLEL_OFFSET - qs).t;
         let c = self.coupler_pose(qd, qc).apply(self.anchor);
         [f.0[1] - c.0[1], f.0[2] - c.0[2]]
     }
@@ -108,10 +109,6 @@ impl Side {
 #[derive(Clone, Copy, Debug)]
 pub struct LinkageState {
     pub driver: f64,
-    /// [right, left]
-    pub coupler: [f64; 2],
-    pub spring: [f64; 2],
-    pub follower: [f64; 2],
     /// Pad collision box centre and frame (z = pad normal) in the gripper base frame, [right, left].
     pub pads: [Pose; 2],
     /// Largest loop-closure residual, metres.
@@ -122,23 +119,17 @@ impl LinkageState {
     /// Signed distance between the two pad faces along the right pad normal (which points away from
     /// the left pad); negative once the linkage would push the pads through each other.
     pub fn gap(&self) -> f64 {
-        let n = self.pads[0].rot.col(2);
-        (self.pads[0].pos - self.pads[1].pos).dot(n) - 2.0 * PAD_HALF_THICKNESS
+        let n = self.pads[0].r.col(2);
+        (self.pads[0].t - self.pads[1].t).dot(n) - 2.0 * PAD_HALF_THICKNESS
     }
 
     pub fn pad_midpoint(&self) -> Vec3 {
-        (self.pads[0].pos + self.pads[1].pos) * 0.5
+        (self.pads[0].t + self.pads[1].t) * 0.5
     }
 }
 
 pub struct Robotiq2F140 {
     sides: [Side; 2],
-}
-
-impl Default for Robotiq2F140 {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl Robotiq2F140 {
@@ -163,13 +154,10 @@ impl Robotiq2F140 {
         );
         let mut st = LinkageState {
             driver,
-            coupler: [0.0; 2],
-            spring: [0.0; 2],
-            follower: [0.0; 2],
             pads: [Pose::IDENTITY; 2],
             residual: 0.0,
         };
-        let pad = Pose::from_pos_quat(PAD_POS, [1.0, 0.0, 0.0, 0.0]);
+        let pad = pos_quat(PAD_POS, [1.0, 0.0, 0.0, 0.0]);
         for (i, side) in self.sides.iter().enumerate() {
             let mut x = [0.0, 0.0];
             let n = 8;
@@ -177,10 +165,7 @@ impl Robotiq2F140 {
             for k in 1..=n {
                 (x, res) = side.solve(driver * k as f64 / n as f64, x);
             }
-            st.coupler[i] = x[0];
-            st.spring[i] = x[1];
-            st.follower[i] = PARALLEL_OFFSET - x[1];
-            st.pads[i] = side.follower_pose(x[1], st.follower[i]).mul(&pad);
+            st.pads[i] = side.follower_pose(x[1], PARALLEL_OFFSET - x[1]).mul(&pad);
             st.residual = st.residual.max(res);
         }
         st
@@ -290,9 +275,9 @@ mod tests {
             for (i, base) in [1usize, 13].iter().enumerate() {
                 let normal = Vec3([r[base + 5], r[base + 8], r[base + 11]]);
                 let mj_pos = Vec3([r[*base], r[base + 1], r[base + 2]]) + normal * PAD_OUTSET;
-                pos_err = pos_err.max((st.pads[i].pos - mj_pos).norm());
+                pos_err = pos_err.max((st.pads[i].t - mj_pos).norm());
                 for k in 0..9 {
-                    rot_err = rot_err.max((st.pads[i].rot.0[k / 3][k % 3] - r[base + 3 + k]).abs());
+                    rot_err = rot_err.max((st.pads[i].r.0[k / 3][k % 3] - r[base + 3 + k]).abs());
                 }
             }
             n += 1;
