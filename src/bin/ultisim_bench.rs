@@ -747,9 +747,9 @@ fn main() {
                 let st = table.state(gap);
                 let mut cols = vec![st.driver];
                 cols.extend(st.pad_midpoint().0);
-                cols.extend(st.pads[0].pos.0);
-                cols.extend(st.pads[1].pos.0);
-                cols.extend(st.pads[0].rot.col(2).0);
+                cols.extend(st.pads[0].t.0);
+                cols.extend(st.pads[1].t.0);
+                cols.extend(st.pads[0].r.col(2).0);
                 cols.push(st.residual);
                 let txt: Vec<String> = cols.iter().map(|c| format!("{c:.9e}")).collect();
                 println!("{}", txt.join(" "));
