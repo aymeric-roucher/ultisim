@@ -150,14 +150,26 @@ def test_ablation_leaning_bolt(variant: str, want: float, tolerance: float, pack
     assert ablation.lean(ablation.VARIANTS[variant])["test"]["drift_deg"] == pytest.approx(want, abs=tolerance)
 
 
+def test_solver_ablation_reads_world_push(pack: dict) -> None:
+    """solver_ablation.py parses the World push line itself: one train push must come back scored."""
+    import solver_ablation
+
+    (row,) = solver_ablation.run_push(pack["mit_push"]["items"]["train"][:1], (0.3, 0.15), ["base=fast"])
+    assert 0.0 <= row["sim"] <= 100.0 and row["steps"] > 0 and row["wall_ms"] > 0
+
+
 def test_ultisim_options_interface() -> None:
     ub.self_test()
 
 
 def test_hardware_block() -> None:
-    hw = ub.hardware()
-    assert {"os", "arch", "cpu", "logical_cpus", "usable_cpus", "gpu", "compute", "python", "mujoco", "load_avg_start"} <= set(hw)
-    assert hw["cpu"] and 1 <= hw["usable_cpus"] <= hw["logical_cpus"] and len(hw["load_avg_start"]) == 3
+    from hardware import hardware
+
+    hw = hardware(cores_used=3)
+    assert {"machine", "os", "arch", "cpu", "logical_cpus", "usable_cpus", "cpu_quota", "gpu", "compute", "python",
+            "load_avg_start", "cores_used"} <= set(hw)
+    assert hw["cpu"] in hw["machine"] and hardware("Modal A10G")["machine"] == "Modal A10G"
+    assert 1 <= hw["usable_cpus"] <= hw["logical_cpus"] and len(hw["load_avg_start"]) == 3 and hw["cores_used"] == 3
     json.dumps(hw)
 
 

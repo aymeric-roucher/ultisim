@@ -142,35 +142,17 @@ sim_app.close()
 
 
 def _collect_hardware_info() -> dict:
-    import platform
+    """The shared hardware block (benchmarks/hardware.py) with the v0.3 field names next to it."""
+    import sys
+
     import mujoco
 
-    cpu_model = "unknown"
-    try:
-        for ln in Path("/proc/cpuinfo").read_text().splitlines():
-            if ln.lower().startswith("model name"):
-                cpu_model = ln.split(":", 1)[1].strip()
-                break
-    except OSError:
-        pass
-    gpu_info = "NVIDIA A10G (Modal)"
-    try:
-        gpu_info = subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
-            text=True,
-        ).strip()
-    except Exception:
-        pass
-    return {
-        "os": f"{platform.system()} {platform.release()}",
-        "arch": platform.machine(),
-        "cpu_model": cpu_model,
-        "cpu_quota_vcpus": 8,
-        "host_logical_cpus": os.cpu_count(),
-        "gpu": gpu_info,
-        "mujoco_version": mujoco.__version__,
-        "isaacsim_version": "6.2.0.0",
-    }
+    sys.path.insert(0, "/work/ultisim/benchmarks")
+    from hardware import hardware
+
+    hw = hardware()
+    return {**hw, "cpu_model": hw["cpu"], "cpu_quota_vcpus": 8, "host_logical_cpus": hw["logical_cpus"],
+            "mujoco_version": mujoco.__version__, "isaacsim_version": "6.2.0.0"}
 
 
 def _mj_worker(args: tuple[int, int]) -> int:

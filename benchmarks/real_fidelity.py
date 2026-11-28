@@ -38,6 +38,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 from eval_frames import held_out  # noqa: E402
+from hardware import hardware  # noqa: E402
 
 RENDER = str(ROOT / "render/target/release/ultisim_render")
 PHOTOREAL = Path("/Users/aymeric/Documents/Code/DAVE/photoreal")
@@ -346,12 +347,6 @@ def main() -> None:
     print(json.dumps({"hardware": hardware(), "split": "capture/eval_frames rule (held out: episode < 59 and % 4 == 1)",
                       "n_train_frames": len(train), "n_held_out_frames": len(test), "cameras": CAMS,
                       "mujoco_rc_engine": mujoco, "configs": rows}, indent=1))
-
-
-def hardware() -> dict:
-    q = lambda k: subprocess.run(["sysctl", "-n", k], capture_output=True, text=True, check=True).stdout.strip()
-    return {"label": "laptop (Apple M4), shared", "cpu": q("machdep.cpu.brand_string"), "logical_cpus": int(q("hw.ncpu")),
-            "loadavg_at_end": list(os.getloadavg())}
 
 
 if __name__ == "__main__":

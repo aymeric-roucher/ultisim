@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import platform
 import subprocess
 import sys
 import time
@@ -26,6 +25,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
+from hardware import hardware  # noqa: E402
 SIZES = (1, 64, 1024, 4096)
 BATCH_STEPS, LATENCY_STEPS, SUBSTEPS = 200, 1200, 10
 BENCH = str(ROOT / "target/release/ultisim_bench")
@@ -33,18 +33,6 @@ BENCH = str(ROOT / "target/release/ultisim_bench")
 
 def loadavg() -> list[float]:
     return list(os.getloadavg())
-
-
-def hardware(threads: int) -> dict:
-    cpu = next((ln.split(":", 1)[1].strip() for ln in Path("/proc/cpuinfo").read_text().splitlines()
-                if ln.lower().startswith("model name")), platform.processor())
-    gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader"],
-                         capture_output=True, text=True, check=True).stdout.strip()
-    quota = Path("/sys/fs/cgroup/cpu.max")
-    return {"label": "Modal A10G container", "os": f"{platform.system()} {platform.release()}", "arch": platform.machine(),
-            "cpu_model": cpu, "host_logical_cpus": os.cpu_count(), "cpus_in_affinity": len(os.sched_getaffinity(0)),
-            "cgroup_cpu_max": quota.read_text().strip() if quota.exists() else None, "gpu": gpu,
-            "threads_given_to_every_cpu_simulator": threads}
 
 
 def section(out: dict, key: str, fn) -> None:
@@ -154,7 +142,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     a = ap.parse_args()
     T = a.threads
-    out: dict = {"hardware": hardware(T), "scene": "leaning bolt, 8 +- 3 deg past tip-over, 50 ms control steps",
+    out: dict = {"hardware": hardware(threads_given_to_every_cpu_simulator=T), "scene": "leaning bolt, 8 +- 3 deg past tip-over, 50 ms control steps",
                  "regimes": {"latency": f"one environment, {LATENCY_STEPS} control steps (60 s simulated)",
                              "batched": f"N in {SIZES}, {BATCH_STEPS} control steps (10 s simulated)"},
                  "note": "ultisim has no GPU physics; mujoco-warp and Isaac run on the A10G. Never mix these numbers "
