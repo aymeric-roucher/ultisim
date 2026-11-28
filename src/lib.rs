@@ -4,6 +4,7 @@ pub mod ipc;
 pub mod math;
 pub mod scene;
 pub mod solver;
+pub mod world;
 
 pub use abd::AffineBody;
 pub use fem::{FemMesh, Material};
