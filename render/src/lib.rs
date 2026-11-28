@@ -338,11 +338,11 @@ fn linkage_bodies(parent: &[usize], root: usize) -> Vec<usize> {
         .collect()
 }
 
-fn arm_m4(p: &ultisim::arm::Pose) -> M4 {
+fn arm_m4(p: &ultisim::world::Pose) -> M4 {
     let mut m = [[0.0; 4]; 4];
     for i in 0..3 {
-        m[i][..3].copy_from_slice(&p.rot.0[i]);
-        m[i][3] = p.pos.0[i];
+        m[i][..3].copy_from_slice(&p.r.0[i]);
+        m[i][3] = p.t.0[i];
     }
     m[3][3] = 1.0;
     m

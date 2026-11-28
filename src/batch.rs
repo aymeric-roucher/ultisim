@@ -44,7 +44,7 @@ pub enum SceneKind {
     /// Bolt contact ring dropped into a 45-deg chamfered hole (as `SimWorld::run_hole_insertion_test`),
     /// with the start offset jittered by up to `jitter_m` per axis.
     ChamferHole { jitter_m: f64 },
-    /// M24x70 bolt leaning on a fixture wall (as `SimWorld::run_leaning_bolt_test`), lean angle
+    /// M24x70 bolt leaning on a fixture wall (as `SimWorld::run_leaning_bolt_with_profile`), lean angle
     /// `lean_deg` past tip-over, jittered by up to `jitter_deg`.
     LeaningBolt { lean_deg: f64, jitter_deg: f64 },
 }
@@ -169,7 +169,7 @@ impl AbdScene {
                         Vec3::ZERO,
                         Mat3::IDENTITY,
                         mass,
-                        [i_side, i_side, mass * BOLT_R_HEAD * BOLT_R_HEAD / 2.0],
+                        crate::abd::second_moments_from_inertia([i_side, i_side, mass * BOLT_R_HEAD * BOLT_R_HEAD / 2.0]),
                         3.0e-5,
                         2.0e9,
                         samples,
@@ -606,6 +606,16 @@ impl Drop for Pool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The leaning bolt is a cylinder: its spin inertia (second moments x + y) must be m r^2 / 2.
+    #[test]
+    fn leaning_bolt_body_has_cylinder_spin_inertia() {
+        let body = AbdScene::new(SceneKind::LeaningBolt { lean_deg: 8.0, jitter_deg: 0.0 }).body(0);
+        let w = body.mass_weights();
+        let expected = 0.5 * body.mass * BOLT_R_HEAD * BOLT_R_HEAD;
+        assert!((w[1] + w[2] - expected).abs() < 1e-12, "spin inertia {} vs {}", w[1] + w[2], expected);
+    }
+
     use crate::scene::SimWorld;
 
     fn reference(scene: &AbdScene, seeds: &[u64], steps: usize, max_newton: usize) -> Vec<[f64; 12]> {

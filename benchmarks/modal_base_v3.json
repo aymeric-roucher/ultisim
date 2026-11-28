@@ -1,0 +1,4658 @@
+{
+  "hardware": {
+    "os": "Linux 4.19.0-gvisor",
+    "arch": "x86_64",
+    "cpu_model": "unknown",
+    "cpu_quota_vcpus": 8,
+    "host_logical_cpus": 24,
+    "gpu": "NVIDIA A10, 23028 MiB, 620.70.06",
+    "mujoco_version": "4.0.1",
+    "isaacsim_version": "6.2.0.0"
+  },
+  "pareto_ultisim": {
+    "fast": {
+      "macro_sim_pct": 73.58309926557908,
+      "median_ms": 452670.28,
+      "mean_ms": 340933.47643839783,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 63.22050300536639,
+          "median_ms": 501399.92
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 64.78420029487854,
+          "median_ms": 0.06715
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 83.1319850221128,
+          "median_ms": 14.0549
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 83.19570873995859,
+          "median_ms": 21.133
+        }
+      }
+    },
+    "balanced": {
+      "macro_sim_pct": 75.65330065412036,
+      "median_ms": 22355.67,
+      "mean_ms": 33581.02399116022,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 71.43927094066828,
+          "median_ms": 39755.23
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 64.84623791374176,
+          "median_ms": 0.32965
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 83.1319850221128,
+          "median_ms": 14.33635
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 83.19570873995859,
+          "median_ms": 49.3402
+        }
+      }
+    },
+    "accurate": {
+      "macro_sim_pct": 75.75510734730484,
+      "median_ms": 4202.24,
+      "mean_ms": 11323.722659944751,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 71.9946312486223,
+          "median_ms": 5887.7
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 64.73395398744897,
+          "median_ms": 0.8280000000000001
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 83.09613541318951,
+          "median_ms": 14.38325
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 83.19570873995859,
+          "median_ms": 91.5635
+        }
+      }
+    },
+    "ultra": {
+      "macro_sim_pct": 75.75276858084912,
+      "median_ms": 931.87,
+      "mean_ms": 5012.798474585636,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 72.06452328967838,
+          "median_ms": 1895.4
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 64.68440137332753,
+          "median_ms": 1.45305
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 83.06644092043196,
+          "median_ms": 14.358450000000001
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 83.19570873995859,
+          "median_ms": 156.1658
+        }
+      }
+    }
+  },
+  "pareto_mujoco_4_0_1": {
+    "fast": {
+      "macro_sim_pct": 36.40154472313393,
+      "median_ms": 4.627451000004612,
+      "mean_ms": 10.702637638121265,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 68.38378181247246,
+          "median_ms": 4.820348000009744
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 63.71140451756624,
+          "median_ms": 3.2820804999857955
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 0.09988508902717963,
+          "median_ms": 68.46832550002091
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 13.411107473469867,
+          "median_ms": 5.42448100003412
+        }
+      }
+    },
+    "balanced": {
+      "macro_sim_pct": 56.33026230115243,
+      "median_ms": 11.056651000018292,
+      "mean_ms": 17.895471756904612,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 67.59985974491785,
+          "median_ms": 11.51753499999586
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 64.18510071774236,
+          "median_ms": 7.94289500001355
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 80.12468477211053,
+          "median_ms": 73.02594250000993
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 13.411403969838995,
+          "median_ms": 36.485991999995804
+        }
+      }
+    },
+    "accurate": {
+      "macro_sim_pct": 56.021100974071096,
+      "median_ms": 20.200910499994507,
+      "mean_ms": 39.11687402762411,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 66.51546041164373,
+          "median_ms": 21.342658000037318
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 64.00422327961017,
+          "median_ms": 15.316797999957998
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 80.15312519009657,
+          "median_ms": 146.7475160000049
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 13.411595014933907,
+          "median_ms": 175.568783000017
+        }
+      }
+    },
+    "ultra": {
+      "macro_sim_pct": 56.10729568875559,
+      "median_ms": 42.639619999988554,
+      "mean_ms": 91.96601014364393,
+      "per_cat": {
+        "mit_push": {
+          "n": 191,
+          "sim_pct": 67.14779606930311,
+          "median_ms": 45.252976000028866
+        },
+        "copper_rings": {
+          "n": 120,
+          "sim_pct": 63.701693410911,
+          "median_ms": 29.937152999991667
+        },
+        "ur12e_gripper": {
+          "n": 36,
+          "sim_pct": 80.1681118392761,
+          "median_ms": 293.32148650001955
+        },
+        "silicone_biaxial": {
+          "n": 15,
+          "sim_pct": 13.411581435532144,
+          "median_ms": 660.9013379999737
+        }
+      }
+    }
+  },
+  "balanced_ultisim": [
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.100_rep=0001.json",
+      "wall_ms": 41305.95,
+      "similarity_pct": 73.12113837959757
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.200_rep=0001.json",
+      "wall_ms": 39456.89,
+      "similarity_pct": 55.71250019683226
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.300_rep=0001.json",
+      "wall_ms": 40399.24,
+      "similarity_pct": 86.42215625729108
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.400_rep=0001.json",
+      "wall_ms": 48670.89,
+      "similarity_pct": 65.85702400841924
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.500_rep=0001.json",
+      "wall_ms": 41239.48,
+      "similarity_pct": 58.92242607523577
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.600_rep=0001.json",
+      "wall_ms": 48292.37,
+      "similarity_pct": 59.77965646546978
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.700_rep=0001.json",
+      "wall_ms": 39955.49,
+      "similarity_pct": 76.46990645678238
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.800_rep=0001.json",
+      "wall_ms": 39969.41,
+      "similarity_pct": 48.99589063101306
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.900_rep=0001.json",
+      "wall_ms": 39979.51,
+      "similarity_pct": 52.93085661221608
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.000_rep=0001.json",
+      "wall_ms": 39755.23,
+      "similarity_pct": 74.14387103544932
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.100_rep=0001.json",
+      "wall_ms": 44390.5,
+      "similarity_pct": 80.44700229131678
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.200_rep=0001.json",
+      "wall_ms": 36087.08,
+      "similarity_pct": 60.657992456691254
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.300_rep=0001.json",
+      "wall_ms": 36242.0,
+      "similarity_pct": 79.71512865735524
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.400_rep=0001.json",
+      "wall_ms": 33257.4,
+      "similarity_pct": 87.9748502913322
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.500_rep=0001.json",
+      "wall_ms": 236141.97,
+      "similarity_pct": 97.3975936066326
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.000_rep=0001.json",
+      "wall_ms": 38809.87,
+      "similarity_pct": 61.8209343560183
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.100_rep=0001.json",
+      "wall_ms": 40650.61,
+      "similarity_pct": 67.96025369178732
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.200_rep=0001.json",
+      "wall_ms": 40044.25,
+      "similarity_pct": 46.92690642243039
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.300_rep=0001.json",
+      "wall_ms": 47233.41,
+      "similarity_pct": 62.39881916256738
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.400_rep=0001.json",
+      "wall_ms": 31829.72,
+      "similarity_pct": 52.75306057551763
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.500_rep=0001.json",
+      "wall_ms": 31138.15,
+      "similarity_pct": 78.11824286771096
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.600_rep=0001.json",
+      "wall_ms": 21678.97,
+      "similarity_pct": 75.99782940031746
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.700_rep=0001.json",
+      "wall_ms": 44919.95,
+      "similarity_pct": 58.088464223659194
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.800_rep=0001.json",
+      "wall_ms": 41119.32,
+      "similarity_pct": 62.08131773917282
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.900_rep=0001.json",
+      "wall_ms": 41504.47,
+      "similarity_pct": 52.45305140093406
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.000_rep=0001.json",
+      "wall_ms": 40927.37,
+      "similarity_pct": 59.873338275054834
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.100_rep=0001.json",
+      "wall_ms": 42037.05,
+      "similarity_pct": 65.54962436534892
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.200_rep=0001.json",
+      "wall_ms": 48886.47,
+      "similarity_pct": 77.66030704070641
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.300_rep=0001.json",
+      "wall_ms": 40799.73,
+      "similarity_pct": 70.0228564338119
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.400_rep=0001.json",
+      "wall_ms": 27985.37,
+      "similarity_pct": 92.25888470817625
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.500_rep=0001.json",
+      "wall_ms": 24051.25,
+      "similarity_pct": 95.5850083894354
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.100_rep=0001.json",
+      "wall_ms": 40864.56,
+      "similarity_pct": 81.68199936188275
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.200_rep=0001.json",
+      "wall_ms": 40074.02,
+      "similarity_pct": 86.05915101557126
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.300_rep=0001.json",
+      "wall_ms": 41807.4,
+      "similarity_pct": 64.79102536297384
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.400_rep=0001.json",
+      "wall_ms": 41426.67,
+      "similarity_pct": 82.70505562008864
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.500_rep=0001.json",
+      "wall_ms": 50343.93,
+      "similarity_pct": 88.20985099316584
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.600_rep=0001.json",
+      "wall_ms": 42117.03,
+      "similarity_pct": 85.76005390603406
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.700_rep=0001.json",
+      "wall_ms": 39320.48,
+      "similarity_pct": 86.61351725789359
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.800_rep=0001.json",
+      "wall_ms": 47756.07,
+      "similarity_pct": 84.45966287972745
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.900_rep=0001.json",
+      "wall_ms": 41352.8,
+      "similarity_pct": 88.27539526992496
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.000_rep=0001.json",
+      "wall_ms": 40271.53,
+      "similarity_pct": 55.859376436085086
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.100_rep=0001.json",
+      "wall_ms": 44157.36,
+      "similarity_pct": 86.14283527288748
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.200_rep=0001.json",
+      "wall_ms": 39776.85,
+      "similarity_pct": 57.302567425308084
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.300_rep=0001.json",
+      "wall_ms": 39033.0,
+      "similarity_pct": 68.37316795747135
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.400_rep=0001.json",
+      "wall_ms": 34904.52,
+      "similarity_pct": 81.77071613190542
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.500_rep=0001.json",
+      "wall_ms": 35674.24,
+      "similarity_pct": 83.62202931641004
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.000_rep=0001.json",
+      "wall_ms": 51723.59,
+      "similarity_pct": 71.50021961064962
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.100_rep=0001.json",
+      "wall_ms": 34282.53,
+      "similarity_pct": 78.28859238934102
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.200_rep=0001.json",
+      "wall_ms": 33999.74,
+      "similarity_pct": 69.61973556750752
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.300_rep=0001.json",
+      "wall_ms": 34466.6,
+      "similarity_pct": 79.76969749720433
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.400_rep=0001.json",
+      "wall_ms": 36440.79,
+      "similarity_pct": 70.15234424242922
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.500_rep=0001.json",
+      "wall_ms": 29109.24,
+      "similarity_pct": 55.325146223601415
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.600_rep=0001.json",
+      "wall_ms": 21829.17,
+      "similarity_pct": 78.87598207167062
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.700_rep=0001.json",
+      "wall_ms": 22106.91,
+      "similarity_pct": 78.25267046372728
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.800_rep=0001.json",
+      "wall_ms": 31141.55,
+      "similarity_pct": 71.77755153503591
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.900_rep=0001.json",
+      "wall_ms": 34789.87,
+      "similarity_pct": 71.62345759129873
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.000_rep=0001.json",
+      "wall_ms": 45110.35,
+      "similarity_pct": 72.85630419777576
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.100_rep=0001.json",
+      "wall_ms": 35669.77,
+      "similarity_pct": 81.37799315366169
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.200_rep=0001.json",
+      "wall_ms": 35825.6,
+      "similarity_pct": 57.88259858180699
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.300_rep=0001.json",
+      "wall_ms": 40902.86,
+      "similarity_pct": 83.85183503165847
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.400_rep=0001.json",
+      "wall_ms": 28131.27,
+      "similarity_pct": 66.0527856737001
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.500_rep=0001.json",
+      "wall_ms": 20470.68,
+      "similarity_pct": 79.31230963616247
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.100_rep=0001.json",
+      "wall_ms": 40270.74,
+      "similarity_pct": 81.2698935898789
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.200_rep=0001.json",
+      "wall_ms": 37418.17,
+      "similarity_pct": 73.23835141776271
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.300_rep=0001.json",
+      "wall_ms": 38145.49,
+      "similarity_pct": 88.06656646509092
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.400_rep=0001.json",
+      "wall_ms": 34788.22,
+      "similarity_pct": 81.98271033226884
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.500_rep=0001.json",
+      "wall_ms": 28312.74,
+      "similarity_pct": 77.66174663859002
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.600_rep=0001.json",
+      "wall_ms": 25344.86,
+      "similarity_pct": 69.35184128723004
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.700_rep=0001.json",
+      "wall_ms": 23850.62,
+      "similarity_pct": 69.57567138529687
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.800_rep=0001.json",
+      "wall_ms": 38347.62,
+      "similarity_pct": 54.611968043088744
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.900_rep=0001.json",
+      "wall_ms": 41041.22,
+      "similarity_pct": 59.747936174369066
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.000_rep=0001.json",
+      "wall_ms": 39674.8,
+      "similarity_pct": 58.07832397558761
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.100_rep=0001.json",
+      "wall_ms": 42078.25,
+      "similarity_pct": 51.58307710795995
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.200_rep=0001.json",
+      "wall_ms": 39394.88,
+      "similarity_pct": 53.39775541793617
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.300_rep=0001.json",
+      "wall_ms": 45093.56,
+      "similarity_pct": 51.01637025918417
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.400_rep=0001.json",
+      "wall_ms": 20925.2,
+      "similarity_pct": 63.12675991903891
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.500_rep=0001.json",
+      "wall_ms": 20634.67,
+      "similarity_pct": 85.22647851309732
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.000_rep=0001.json",
+      "wall_ms": 40430.35,
+      "similarity_pct": 94.52230209632052
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.100_rep=0001.json",
+      "wall_ms": 47940.03,
+      "similarity_pct": 88.33134313242911
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.200_rep=0001.json",
+      "wall_ms": 36203.79,
+      "similarity_pct": 96.47171363056961
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.300_rep=0001.json",
+      "wall_ms": 34401.85,
+      "similarity_pct": 96.50174415650551
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.400_rep=0001.json",
+      "wall_ms": 37785.58,
+      "similarity_pct": 87.24094992902786
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.500_rep=0001.json",
+      "wall_ms": 32799.9,
+      "similarity_pct": 86.40313765859058
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.600_rep=0001.json",
+      "wall_ms": 25202.42,
+      "similarity_pct": 82.9414644616808
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.700_rep=0001.json",
+      "wall_ms": 30042.32,
+      "similarity_pct": 80.98239720013972
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.800_rep=0001.json",
+      "wall_ms": 39650.76,
+      "similarity_pct": 79.67633418585575
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.900_rep=0001.json",
+      "wall_ms": 39006.81,
+      "similarity_pct": 75.37301901019484
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.000_rep=0001.json",
+      "wall_ms": 46459.34,
+      "similarity_pct": 66.1389819711519
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.100_rep=0001.json",
+      "wall_ms": 43731.11,
+      "similarity_pct": 87.07073808127814
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.200_rep=0001.json",
+      "wall_ms": 40539.45,
+      "similarity_pct": 63.06089900030967
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.300_rep=0001.json",
+      "wall_ms": 46224.5,
+      "similarity_pct": 75.10880188056545
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.400_rep=0001.json",
+      "wall_ms": 20481.88,
+      "similarity_pct": 62.87210119714823
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.500_rep=0001.json",
+      "wall_ms": 17123.99,
+      "similarity_pct": 84.82259818534966
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.100_rep=0001.json",
+      "wall_ms": 36002.29,
+      "similarity_pct": 91.53573794351644
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.200_rep=0001.json",
+      "wall_ms": 38695.04,
+      "similarity_pct": 96.05640775218156
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.300_rep=0001.json",
+      "wall_ms": 39517.68,
+      "similarity_pct": 90.66122741588045
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.400_rep=0001.json",
+      "wall_ms": 35392.64,
+      "similarity_pct": 62.16174335222959
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.500_rep=0001.json",
+      "wall_ms": 34480.68,
+      "similarity_pct": 74.2866161446725
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.600_rep=0001.json",
+      "wall_ms": 23363.27,
+      "similarity_pct": 69.95886122783068
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.700_rep=0001.json",
+      "wall_ms": 19860.36,
+      "similarity_pct": 61.11718183344671
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.800_rep=0001.json",
+      "wall_ms": 38324.06,
+      "similarity_pct": 74.23786635783316
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.900_rep=0001.json",
+      "wall_ms": 40444.63,
+      "similarity_pct": 43.695962416177615
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.000_rep=0001.json",
+      "wall_ms": 47696.21,
+      "similarity_pct": 68.60249287750678
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.100_rep=0001.json",
+      "wall_ms": 38257.4,
+      "similarity_pct": 51.86968915377497
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.200_rep=0001.json",
+      "wall_ms": 36217.72,
+      "similarity_pct": 77.4156906572562
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.300_rep=0001.json",
+      "wall_ms": 41663.99,
+      "similarity_pct": 79.04601036412258
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.400_rep=0001.json",
+      "wall_ms": 34310.42,
+      "similarity_pct": 85.349090292812
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.500_rep=0001.json",
+      "wall_ms": 23596.74,
+      "similarity_pct": 89.08925988189053
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.000_rep=0001.json",
+      "wall_ms": 39057.61,
+      "similarity_pct": 77.21657865921011
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.100_rep=0001.json",
+      "wall_ms": 48316.09,
+      "similarity_pct": 82.64395239206225
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.200_rep=0001.json",
+      "wall_ms": 45940.15,
+      "similarity_pct": 75.65635262902174
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.300_rep=0001.json",
+      "wall_ms": 47942.87,
+      "similarity_pct": 81.89431586865524
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.400_rep=0001.json",
+      "wall_ms": 48162.29,
+      "similarity_pct": 80.45176889144803
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.500_rep=0001.json",
+      "wall_ms": 45510.8,
+      "similarity_pct": 74.93491746767212
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.600_rep=0001.json",
+      "wall_ms": 41128.98,
+      "similarity_pct": 57.38704648647326
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.700_rep=0001.json",
+      "wall_ms": 39174.95,
+      "similarity_pct": 75.97136987535411
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.800_rep=0001.json",
+      "wall_ms": 46595.22,
+      "similarity_pct": 51.051375864651796
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.900_rep=0001.json",
+      "wall_ms": 39669.48,
+      "similarity_pct": 49.78416628386279
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.000_rep=0001.json",
+      "wall_ms": 50051.43,
+      "similarity_pct": 35.20323582155746
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.100_rep=0001.json",
+      "wall_ms": 39009.9,
+      "similarity_pct": 58.339185292413255
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.200_rep=0001.json",
+      "wall_ms": 51380.97,
+      "similarity_pct": 21.933657535653218
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.300_rep=0001.json",
+      "wall_ms": 39138.67,
+      "similarity_pct": 54.09359100741384
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.400_rep=0001.json",
+      "wall_ms": 35005.85,
+      "similarity_pct": 62.98567133471278
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.500_rep=0001.json",
+      "wall_ms": 36241.39,
+      "similarity_pct": 83.18866688294801
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.100_rep=0001.json",
+      "wall_ms": 38890.42,
+      "similarity_pct": 73.96770358587284
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.200_rep=0001.json",
+      "wall_ms": 40222.09,
+      "similarity_pct": 75.34483472284897
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.300_rep=0001.json",
+      "wall_ms": 48598.8,
+      "similarity_pct": 88.85720224753548
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.400_rep=0001.json",
+      "wall_ms": 35179.98,
+      "similarity_pct": 62.88492556816392
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.500_rep=0001.json",
+      "wall_ms": 25407.02,
+      "similarity_pct": 67.71993441133372
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.600_rep=0001.json",
+      "wall_ms": 22604.43,
+      "similarity_pct": 62.8455931054395
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.700_rep=0001.json",
+      "wall_ms": 50739.02,
+      "similarity_pct": 68.35769963808393
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.800_rep=0001.json",
+      "wall_ms": 43968.57,
+      "similarity_pct": 61.8903145594673
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.900_rep=0001.json",
+      "wall_ms": 81113.22,
+      "similarity_pct": 69.39088844888524
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.000_rep=0001.json",
+      "wall_ms": 46043.61,
+      "similarity_pct": 68.20618594491272
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.100_rep=0001.json",
+      "wall_ms": 45883.83,
+      "similarity_pct": 74.30531015738819
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.200_rep=0001.json",
+      "wall_ms": 43596.88,
+      "similarity_pct": 76.04049483639427
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.300_rep=0001.json",
+      "wall_ms": 43992.88,
+      "similarity_pct": 82.4358981793361
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.400_rep=0001.json",
+      "wall_ms": 41173.37,
+      "similarity_pct": 84.21473454736136
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.500_rep=0001.json",
+      "wall_ms": 916318.77,
+      "similarity_pct": 93.82474986336203
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.000_rep=0001.json",
+      "wall_ms": 46644.86,
+      "similarity_pct": 49.05977332425713
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.100_rep=0001.json",
+      "wall_ms": 38620.46,
+      "similarity_pct": 71.9076559932395
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.200_rep=0001.json",
+      "wall_ms": 47547.86,
+      "similarity_pct": 60.8201302131148
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.300_rep=0001.json",
+      "wall_ms": 48170.79,
+      "similarity_pct": 73.60838748684462
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.400_rep=0001.json",
+      "wall_ms": 40099.04,
+      "similarity_pct": 71.64478778500525
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.500_rep=0001.json",
+      "wall_ms": 37439.06,
+      "similarity_pct": 55.39519814820155
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.600_rep=0001.json",
+      "wall_ms": 51488.44,
+      "similarity_pct": 72.51307520710904
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.700_rep=0001.json",
+      "wall_ms": 48778.45,
+      "similarity_pct": 63.994862043986544
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.800_rep=0001.json",
+      "wall_ms": 45562.39,
+      "similarity_pct": 56.69269383092871
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.900_rep=0001.json",
+      "wall_ms": 46001.75,
+      "similarity_pct": 77.01906062966422
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.000_rep=0001.json",
+      "wall_ms": 47790.3,
+      "similarity_pct": 64.18284317712956
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.100_rep=0001.json",
+      "wall_ms": 46682.13,
+      "similarity_pct": 66.60021126503237
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.200_rep=0001.json",
+      "wall_ms": 48957.11,
+      "similarity_pct": 73.4126411031165
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.300_rep=0001.json",
+      "wall_ms": 55618.51,
+      "similarity_pct": 84.43802804038694
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.400_rep=0001.json",
+      "wall_ms": 63502.38,
+      "similarity_pct": 86.28530763048671
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.500_rep=0001.json",
+      "wall_ms": 144863.54,
+      "similarity_pct": 88.07247186784377
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.100_rep=0001.json",
+      "wall_ms": 37476.51,
+      "similarity_pct": 71.68605360975428
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.200_rep=0001.json",
+      "wall_ms": 38708.67,
+      "similarity_pct": 75.05510477133133
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.300_rep=0001.json",
+      "wall_ms": 32943.68,
+      "similarity_pct": 55.03496426508481
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.400_rep=0001.json",
+      "wall_ms": 25114.69,
+      "similarity_pct": 51.06374770708537
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.500_rep=0001.json",
+      "wall_ms": 20095.79,
+      "similarity_pct": 25.695151905450487
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.600_rep=0001.json",
+      "wall_ms": 43067.77,
+      "similarity_pct": 14.617133247958625
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.700_rep=0001.json",
+      "wall_ms": 38490.51,
+      "similarity_pct": 48.62733698384238
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.800_rep=0001.json",
+      "wall_ms": 58491.37,
+      "similarity_pct": 73.43646009913903
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.900_rep=0001.json",
+      "wall_ms": 64450.52,
+      "similarity_pct": 84.38751573836889
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.000_rep=0001.json",
+      "wall_ms": 73209.25,
+      "similarity_pct": 89.08121656079884
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.100_rep=0001.json",
+      "wall_ms": 92787.14,
+      "similarity_pct": 91.98962852056543
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.200_rep=0001.json",
+      "wall_ms": 907217.42,
+      "similarity_pct": 94.22465356436794
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.300_rep=0001.json",
+      "wall_ms": 896021.45,
+      "similarity_pct": 99.14145936243311
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.400_rep=0001.json",
+      "wall_ms": 859756.52,
+      "similarity_pct": 98.72516322922108
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.500_rep=0001.json",
+      "wall_ms": 939159.93,
+      "similarity_pct": 99.8527048336922
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.000_rep=0001.json",
+      "wall_ms": 49351.1,
+      "similarity_pct": 51.03138301536465
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.100_rep=0001.json",
+      "wall_ms": 33119.86,
+      "similarity_pct": 52.687869841760374
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.200_rep=0001.json",
+      "wall_ms": 32152.45,
+      "similarity_pct": 60.94154805904522
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.300_rep=0001.json",
+      "wall_ms": 33639.64,
+      "similarity_pct": 54.29400228151016
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.400_rep=0001.json",
+      "wall_ms": 32788.84,
+      "similarity_pct": 69.26986498066944
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.500_rep=0001.json",
+      "wall_ms": 30305.87,
+      "similarity_pct": 59.18723252096041
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.600_rep=0001.json",
+      "wall_ms": 35182.82,
+      "similarity_pct": 59.22225644994465
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.700_rep=0001.json",
+      "wall_ms": 35444.42,
+      "similarity_pct": 44.98897013261711
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.800_rep=0001.json",
+      "wall_ms": 29774.35,
+      "similarity_pct": 34.48154582051346
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.900_rep=0001.json",
+      "wall_ms": 29960.55,
+      "similarity_pct": 64.1334885946028
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.000_rep=0001.json",
+      "wall_ms": 31950.31,
+      "similarity_pct": 36.547490586806596
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.100_rep=0001.json",
+      "wall_ms": 30065.74,
+      "similarity_pct": 80.57836495862189
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.200_rep=0001.json",
+      "wall_ms": 33309.1,
+      "similarity_pct": 80.55434006470941
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.300_rep=0001.json",
+      "wall_ms": 35198.68,
+      "similarity_pct": 72.9984969605593
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.400_rep=0001.json",
+      "wall_ms": 33769.09,
+      "similarity_pct": 83.88849120688516
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.500_rep=0001.json",
+      "wall_ms": 33904.52,
+      "similarity_pct": 85.4298021700667
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=1.000_s=0.100_t=0.000_rep=0001.json",
+      "wall_ms": 39518.79,
+      "similarity_pct": 60.69207126262277
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=1.000_s=0.300_t=0.000_rep=0001.json",
+      "wall_ms": 47857.92,
+      "similarity_pct": 67.53261632286188
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=1.000_s=0.500_t=0.000_rep=0001.json",
+      "wall_ms": 43073.43,
+      "similarity_pct": 94.59027888341761
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=2.000_s=0.500_t=0.000_rep=0001.json",
+      "wall_ms": 46583.62,
+      "similarity_pct": 97.45164035388584
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=3.000_s=0.500_t=0.000_rep=0001.json",
+      "wall_ms": 52451.52,
+      "similarity_pct": 86.33091682180472
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_1_JointImpedance_2022-02-04_15.57.43.csv",
+      "wall_ms": 0.438,
+      "similarity_pct": 66.45496301955927
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_2_JointImpedance_2022-02-04_16.07.25.csv",
+      "wall_ms": 0.4587,
+      "similarity_pct": 66.17442773220506
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_3_JointImpedance_2022-02-04_16.17.34.csv",
+      "wall_ms": 0.404,
+      "similarity_pct": 65.2980746410142
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_4_JointImpedance_2022-02-04_16.27.19.csv",
+      "wall_ms": 0.408,
+      "similarity_pct": 66.23389376156459
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_5_JointImpedance_2022-02-04_16.37.16.csv",
+      "wall_ms": 0.3949,
+      "similarity_pct": 65.7697530299197
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_6_JointImpedance_2022-02-04_16.52.36.csv",
+      "wall_ms": 0.4028,
+      "similarity_pct": 63.91718447077251
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+3/x_2_x+3_12_JointImpedance_2022-02-04_17.26.30.csv",
+      "wall_ms": 0.2838,
+      "similarity_pct": 66.19560835228671
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+3/x_2_x+3_13_JointImpedance_2022-02-04_17.30.54.csv",
+      "wall_ms": 0.2751,
+      "similarity_pct": 65.90509025068727
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+3/x_2_x+3_14_JointImpedance_2022-02-04_17.35.23.csv",
+      "wall_ms": 0.2949,
+      "similarity_pct": 66.6276892730084
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+3/x_2_x+3_15_JointImpedance_2022-02-04_17.39.46.csv",
+      "wall_ms": 0.2865,
+      "similarity_pct": 66.92230795105668
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_1_JointImpedance_2022-02-04_15.57.12.csv",
+      "wall_ms": 0.2196,
+      "similarity_pct": 77.25833206015152
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_2_JointImpedance_2022-02-04_16.06.54.csv",
+      "wall_ms": 0.1946,
+      "similarity_pct": 76.65397796785417
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_3_JointImpedance_2022-02-04_16.16.57.csv",
+      "wall_ms": 0.1887,
+      "similarity_pct": 75.82433678170847
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_4_JointImpedance_2022-02-04_16.26.46.csv",
+      "wall_ms": 0.2395,
+      "similarity_pct": 74.39062136144511
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_5_JointImpedance_2022-02-04_16.36.44.csv",
+      "wall_ms": 0.2033,
+      "similarity_pct": 75.90902739151609
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_6_JointImpedance_2022-02-04_16.51.59.csv",
+      "wall_ms": 0.1652,
+      "similarity_pct": 61.206592496885996
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-3/x_2_x-3_12_JointImpedance_2022-02-04_17.25.57.csv",
+      "wall_ms": 0.3844,
+      "similarity_pct": 66.02128541721027
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-3/x_2_x-3_13_JointImpedance_2022-02-04_17.30.22.csv",
+      "wall_ms": 0.3804,
+      "similarity_pct": 65.96111122514164
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-3/x_2_x-3_14_JointImpedance_2022-02-04_17.34.50.csv",
+      "wall_ms": 0.3903,
+      "similarity_pct": 66.07117036550875
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-3/x_2_x-3_15_JointImpedance_2022-02-04_17.39.14.csv",
+      "wall_ms": 0.3689,
+      "similarity_pct": 66.03768869545388
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_1_JointImpedance_2022-02-04_15.57.59.csv",
+      "wall_ms": 0.2889,
+      "similarity_pct": 69.89622696511468
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_2_JointImpedance_2022-02-04_16.07.41.csv",
+      "wall_ms": 0.2968,
+      "similarity_pct": 69.55168571154519
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_3_JointImpedance_2022-02-04_16.17.50.csv",
+      "wall_ms": 0.2946,
+      "similarity_pct": 69.38697361403393
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_4_JointImpedance_2022-02-04_16.27.34.csv",
+      "wall_ms": 0.2965,
+      "similarity_pct": 69.1793610455775
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_5_JointImpedance_2022-02-04_16.37.32.csv",
+      "wall_ms": 0.2916,
+      "similarity_pct": 69.41611580493603
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_6_JointImpedance_2022-02-04_16.52.52.csv",
+      "wall_ms": 0.2872,
+      "similarity_pct": 68.44555750385959
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+3/x_2_y+3_12_JointImpedance_2022-02-04_17.26.46.csv",
+      "wall_ms": 0.2936,
+      "similarity_pct": 68.47393552907556
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+3/x_2_y+3_13_JointImpedance_2022-02-04_17.31.11.csv",
+      "wall_ms": 0.2942,
+      "similarity_pct": 68.86360662557314
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+3/x_2_y+3_14_JointImpedance_2022-02-04_17.35.39.csv",
+      "wall_ms": 0.2961,
+      "similarity_pct": 68.5100999490512
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+3/x_2_y+3_15_JointImpedance_2022-02-04_17.40.07.csv",
+      "wall_ms": 0.2909,
+      "similarity_pct": 68.77421619395497
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_1_JointImpedance_2022-02-04_15.57.27.csv",
+      "wall_ms": 0.3695,
+      "similarity_pct": 58.4579430327537
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_2_JointImpedance_2022-02-04_16.07.09.csv",
+      "wall_ms": 0.382,
+      "similarity_pct": 58.35567937849163
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_3_JointImpedance_2022-02-04_16.17.18.csv",
+      "wall_ms": 0.3836,
+      "similarity_pct": 58.30865400059531
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_4_JointImpedance_2022-02-04_16.27.02.csv",
+      "wall_ms": 0.3267,
+      "similarity_pct": 58.61409696577836
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_5_JointImpedance_2022-02-04_16.37.00.csv",
+      "wall_ms": 0.3064,
+      "similarity_pct": 58.57787942810175
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_6_JointImpedance_2022-02-04_16.52.20.csv",
+      "wall_ms": 0.4535,
+      "similarity_pct": 58.08519880485877
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-3/x_2_y-3_12_JointImpedance_2022-02-04_17.26.14.csv",
+      "wall_ms": 0.1055,
+      "similarity_pct": 59.68150830420963
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-3/x_2_y-3_13_JointImpedance_2022-02-04_17.30.38.csv",
+      "wall_ms": 0.1032,
+      "similarity_pct": 59.56600858303178
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-3/x_2_y-3_14_JointImpedance_2022-02-04_17.35.06.csv",
+      "wall_ms": 0.1023,
+      "similarity_pct": 59.91787845329342
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-3/x_2_y-3_15_JointImpedance_2022-02-04_17.39.30.csv",
+      "wall_ms": 0.1041,
+      "similarity_pct": 59.70003834233693
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_1_JointImpedance_2022-02-04_16.00.16.csv",
+      "wall_ms": 0.6452,
+      "similarity_pct": 57.11130850837934
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_2_JointImpedance_2022-02-04_16.09.59.csv",
+      "wall_ms": 0.5957,
+      "similarity_pct": 58.21961154255338
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_3_JointImpedance_2022-02-04_16.19.59.csv",
+      "wall_ms": 0.634,
+      "similarity_pct": 57.3796944410064
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_4_JointImpedance_2022-02-04_16.29.41.csv",
+      "wall_ms": 0.5622,
+      "similarity_pct": 58.159861951261796
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_5_JointImpedance_2022-02-04_16.39.44.csv",
+      "wall_ms": 0.5786,
+      "similarity_pct": 58.07610984044078
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_6_JointImpedance_2022-02-04_16.54.58.csv",
+      "wall_ms": 0.5721,
+      "similarity_pct": 61.16098621544921
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+3/x_3_x+3_12_JointImpedance_2022-02-04_17.27.34.csv",
+      "wall_ms": 0.3636,
+      "similarity_pct": 73.88883002174936
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+3/x_3_x+3_13_JointImpedance_2022-02-04_17.32.01.csv",
+      "wall_ms": 0.3363,
+      "similarity_pct": 73.76359296240636
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+3/x_3_x+3_14_JointImpedance_2022-02-04_17.36.27.csv",
+      "wall_ms": 0.348,
+      "similarity_pct": 74.19027692288043
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+3/x_3_x+3_15_JointImpedance_2022-02-04_17.40.56.csv",
+      "wall_ms": 0.3312,
+      "similarity_pct": 74.5761681553473
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_1_JointImpedance_2022-02-04_15.59.40.csv",
+      "wall_ms": 0.505,
+      "similarity_pct": 65.87160072974076
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_2_JointImpedance_2022-02-04_16.09.22.csv",
+      "wall_ms": 0.5014,
+      "similarity_pct": 65.79719896003293
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_3_JointImpedance_2022-02-04_16.19.26.csv",
+      "wall_ms": 0.5083,
+      "similarity_pct": 66.08172838458067
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_4_JointImpedance_2022-02-04_16.29.09.csv",
+      "wall_ms": 0.4965,
+      "similarity_pct": 65.87436780796924
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_5_JointImpedance_2022-02-04_16.39.12.csv",
+      "wall_ms": 0.4952,
+      "similarity_pct": 66.04056759629259
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_6_JointImpedance_2022-02-04_16.54.27.csv",
+      "wall_ms": 0.5234,
+      "similarity_pct": 64.94549193395085
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-3/x_3_x-3_12_JointImpedance_2022-02-04_17.27.02.csv",
+      "wall_ms": 0.3593,
+      "similarity_pct": 74.1823190050381
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-3/x_3_x-3_13_JointImpedance_2022-02-04_17.31.27.csv",
+      "wall_ms": 0.352,
+      "similarity_pct": 75.03640534955098
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-3/x_3_x-3_14_JointImpedance_2022-02-04_17.35.55.csv",
+      "wall_ms": 0.3582,
+      "similarity_pct": 75.60605344273816
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-3/x_3_x-3_15_JointImpedance_2022-02-04_17.40.23.csv",
+      "wall_ms": 0.3554,
+      "similarity_pct": 75.09903926192234
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_1_JointImpedance_2022-02-04_16.00.32.csv",
+      "wall_ms": 0.3512,
+      "similarity_pct": 73.9561002691916
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_2_JointImpedance_2022-02-04_16.10.19.csv",
+      "wall_ms": 0.3506,
+      "similarity_pct": 73.36039956728938
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_3_JointImpedance_2022-02-04_16.20.15.csv",
+      "wall_ms": 0.353,
+      "similarity_pct": 74.58280677211663
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_4_JointImpedance_2022-02-04_16.30.02.csv",
+      "wall_ms": 0.3567,
+      "similarity_pct": 74.15597892670903
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_5_JointImpedance_2022-02-04_16.40.00.csv",
+      "wall_ms": 0.3615,
+      "similarity_pct": 73.57080571566422
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_6_JointImpedance_2022-02-04_16.55.14.csv",
+      "wall_ms": 0.3428,
+      "similarity_pct": 73.43320455191673
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+3/x_3_y+3_12_JointImpedance_2022-02-04_17.27.50.csv",
+      "wall_ms": 0.3666,
+      "similarity_pct": 73.88874763741279
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+3/x_3_y+3_13_JointImpedance_2022-02-04_17.32.19.csv",
+      "wall_ms": 0.3547,
+      "similarity_pct": 74.22870055933376
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+3/x_3_y+3_14_JointImpedance_2022-02-04_17.36.43.csv",
+      "wall_ms": 0.3483,
+      "similarity_pct": 74.28010678896256
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+3/x_3_y+3_15_JointImpedance_2022-02-04_17.41.12.csv",
+      "wall_ms": 0.353,
+      "similarity_pct": 74.35073654616309
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_1_JointImpedance_2022-02-04_15.59.55.csv",
+      "wall_ms": 0.4023,
+      "similarity_pct": 58.465201266819925
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_2_JointImpedance_2022-02-04_16.09.38.csv",
+      "wall_ms": 0.3999,
+      "similarity_pct": 58.54914681797317
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_3_JointImpedance_2022-02-04_16.19.42.csv",
+      "wall_ms": 0.3994,
+      "similarity_pct": 58.455503890588915
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_4_JointImpedance_2022-02-04_16.29.25.csv",
+      "wall_ms": 0.3809,
+      "similarity_pct": 58.58757460200642
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_5_JointImpedance_2022-02-04_16.39.28.csv",
+      "wall_ms": 0.373,
+      "similarity_pct": 58.48189493596946
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_6_JointImpedance_2022-02-04_16.54.42.csv",
+      "wall_ms": 0.4687,
+      "similarity_pct": 58.42402190592972
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-3/x_3_y-3_12_JointImpedance_2022-02-04_17.27.18.csv",
+      "wall_ms": 0.3523,
+      "similarity_pct": 63.391331571339734
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-3/x_3_y-3_13_JointImpedance_2022-02-04_17.31.45.csv",
+      "wall_ms": 0.3379,
+      "similarity_pct": 63.703844923971126
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-3/x_3_y-3_14_JointImpedance_2022-02-04_17.36.11.csv",
+      "wall_ms": 0.3386,
+      "similarity_pct": 63.810461807881694
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-3/x_3_y-3_15_JointImpedance_2022-02-04_17.40.40.csv",
+      "wall_ms": 0.3408,
+      "similarity_pct": 63.69539834836492
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_1_JointImpedance_2022-02-04_16.02.40.csv",
+      "wall_ms": 0.4096,
+      "similarity_pct": 63.048780866539545
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_2_JointImpedance_2022-02-04_16.12.28.csv",
+      "wall_ms": 0.4237,
+      "similarity_pct": 62.917847472105706
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_3_JointImpedance_2022-02-04_16.22.22.csv",
+      "wall_ms": 0.3777,
+      "similarity_pct": 62.8035641443463
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_4_JointImpedance_2022-02-04_16.32.16.csv",
+      "wall_ms": 0.3771,
+      "similarity_pct": 62.92466114934868
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_5_JointImpedance_2022-02-04_16.42.09.csv",
+      "wall_ms": 0.3648,
+      "similarity_pct": 62.8029929405492
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_6_JointImpedance_2022-02-04_16.57.22.csv",
+      "wall_ms": 0.3281,
+      "similarity_pct": 58.261166726895446
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+3/x_4_x+3_12_JointImpedance_2022-02-04_17.28.39.csv",
+      "wall_ms": 0.1849,
+      "similarity_pct": 61.4439879354678
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+3/x_4_x+3_13_JointImpedance_2022-02-04_17.33.10.csv",
+      "wall_ms": 0.1888,
+      "similarity_pct": 61.685398423046735
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+3/x_4_x+3_14_JointImpedance_2022-02-04_17.37.37.csv",
+      "wall_ms": 0.1841,
+      "similarity_pct": 61.463484230883346
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+3/x_4_x+3_15_JointImpedance_2022-02-04_17.42.05.csv",
+      "wall_ms": 0.2745,
+      "similarity_pct": 64.24356455511167
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_1_JointImpedance_2022-02-04_16.02.08.csv",
+      "wall_ms": 0.2265,
+      "similarity_pct": 58.61597678568093
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_2_JointImpedance_2022-02-04_16.11.56.csv",
+      "wall_ms": 0.2202,
+      "similarity_pct": 58.808287729376005
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_3_JointImpedance_2022-02-04_16.21.50.csv",
+      "wall_ms": 0.2264,
+      "similarity_pct": 58.713153758293124
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_4_JointImpedance_2022-02-04_16.31.43.csv",
+      "wall_ms": 0.2263,
+      "similarity_pct": 58.6745360489541
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_5_JointImpedance_2022-02-04_16.41.36.csv",
+      "wall_ms": 0.222,
+      "similarity_pct": 58.79547522112797
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_6_JointImpedance_2022-02-04_16.56.51.csv",
+      "wall_ms": 0.2571,
+      "similarity_pct": 58.05674041224958
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-3/x_4_x-3_12_JointImpedance_2022-02-04_17.28.06.csv",
+      "wall_ms": 0.2789,
+      "similarity_pct": 61.89471842995367
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-3/x_4_x-3_13_JointImpedance_2022-02-04_17.32.37.csv",
+      "wall_ms": 0.3034,
+      "similarity_pct": 61.98616922622835
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-3/x_4_x-3_14_JointImpedance_2022-02-04_17.37.05.csv",
+      "wall_ms": 0.2679,
+      "similarity_pct": 61.9169779610871
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-3/x_4_x-3_15_JointImpedance_2022-02-04_17.41.28.csv",
+      "wall_ms": 0.2432,
+      "similarity_pct": 61.93618445692801
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_1_JointImpedance_2022-02-04_16.02.55.csv",
+      "wall_ms": 0.268,
+      "similarity_pct": 65.33138331006609
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_2_JointImpedance_2022-02-04_16.12.43.csv",
+      "wall_ms": 0.2655,
+      "similarity_pct": 65.23946431438166
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_3_JointImpedance_2022-02-04_16.22.38.csv",
+      "wall_ms": 0.2661,
+      "similarity_pct": 65.34117357912369
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_4_JointImpedance_2022-02-04_16.32.32.csv",
+      "wall_ms": 0.2684,
+      "similarity_pct": 65.1164384902493
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_5_JointImpedance_2022-02-04_16.42.25.csv",
+      "wall_ms": 0.2639,
+      "similarity_pct": 64.3970255405792
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_6_JointImpedance_2022-02-04_16.57.39.csv",
+      "wall_ms": 0.1719,
+      "similarity_pct": 55.51642939482656
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+3/x_4_y+3_12_JointImpedance_2022-02-04_17.28.55.csv",
+      "wall_ms": 0.2702,
+      "similarity_pct": 64.34955166746666
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+3/x_4_y+3_13_JointImpedance_2022-02-04_17.33.27.csv",
+      "wall_ms": 0.2642,
+      "similarity_pct": 64.12797476343286
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+3/x_4_y+3_14_JointImpedance_2022-02-04_17.37.53.csv",
+      "wall_ms": 0.2692,
+      "similarity_pct": 64.49497407097749
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+3/x_4_y+3_15_JointImpedance_2022-02-04_17.42.21.csv",
+      "wall_ms": 0.2715,
+      "similarity_pct": 64.5361815718112
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_1_JointImpedance_2022-02-04_16.02.24.csv",
+      "wall_ms": 0.2955,
+      "similarity_pct": 58.59959254224462
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_2_JointImpedance_2022-02-04_16.12.12.csv",
+      "wall_ms": 0.2886,
+      "similarity_pct": 58.626083099621844
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_3_JointImpedance_2022-02-04_16.22.06.csv",
+      "wall_ms": 0.3171,
+      "similarity_pct": 58.520219982113304
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_4_JointImpedance_2022-02-04_16.32.00.csv",
+      "wall_ms": 0.3238,
+      "similarity_pct": 58.48899042281063
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_5_JointImpedance_2022-02-04_16.41.53.csv",
+      "wall_ms": 0.3547,
+      "similarity_pct": 58.43460553601852
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_6_JointImpedance_2022-02-04_16.57.07.csv",
+      "wall_ms": 0.2699,
+      "similarity_pct": 58.68424779183452
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-3/x_4_y-3_12_JointImpedance_2022-02-04_17.28.23.csv",
+      "wall_ms": 0.0974,
+      "similarity_pct": 59.94233864558911
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-3/x_4_y-3_13_JointImpedance_2022-02-04_17.32.54.csv",
+      "wall_ms": 0.0955,
+      "similarity_pct": 59.97083060480112
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-3/x_4_y-3_14_JointImpedance_2022-02-04_17.37.21.csv",
+      "wall_ms": 0.0955,
+      "similarity_pct": 59.9093930367465
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-3/x_4_y-3_15_JointImpedance_2022-02-04_17.41.45.csv",
+      "wall_ms": 0.0983,
+      "similarity_pct": 59.89900189012463
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083309.json",
+      "wall_ms": 14.513,
+      "similarity_pct": 92.14096194756102
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083421.json",
+      "wall_ms": 13.6956,
+      "similarity_pct": 97.38485523846299
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083502.json",
+      "wall_ms": 15.7794,
+      "similarity_pct": 96.52438097446331
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083546.json",
+      "wall_ms": 16.6701,
+      "similarity_pct": 98.04668975547783
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083636.json",
+      "wall_ms": 13.9058,
+      "similarity_pct": 96.67292953370068
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083814.json",
+      "wall_ms": 13.9203,
+      "similarity_pct": 97.37303721075553
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083938.json",
+      "wall_ms": 14.1597,
+      "similarity_pct": 82.2807836349815
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084028.json",
+      "wall_ms": 15.3783,
+      "similarity_pct": 80.62284656049357
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084115.json",
+      "wall_ms": 13.3214,
+      "similarity_pct": 80.98257853187121
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084214.json",
+      "wall_ms": 11.1699,
+      "similarity_pct": 81.47270865912799
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084307.json",
+      "wall_ms": 8.5004,
+      "similarity_pct": 88.4068961380024
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084334.json",
+      "wall_ms": 12.9412,
+      "similarity_pct": 81.06804949373121
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084420.json",
+      "wall_ms": 12.6538,
+      "similarity_pct": 80.11500580803585
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084503.json",
+      "wall_ms": 12.2286,
+      "similarity_pct": 79.94371448302674
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084540.json",
+      "wall_ms": 15.6107,
+      "similarity_pct": 79.61067440619736
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084633.json",
+      "wall_ms": 12.5519,
+      "similarity_pct": 80.15868598029503
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084708.json",
+      "wall_ms": 12.0282,
+      "similarity_pct": 80.15437683119949
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084756.json",
+      "wall_ms": 12.7243,
+      "similarity_pct": 79.2841321536343
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084858.json",
+      "wall_ms": 12.8155,
+      "similarity_pct": 80.61302491072483
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084931.json",
+      "wall_ms": 9.3242,
+      "similarity_pct": 92.09964607734105
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084949.json",
+      "wall_ms": 13.6666,
+      "similarity_pct": 80.41575841092168
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085031.json",
+      "wall_ms": 20.7207,
+      "similarity_pct": 85.35755280862008
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085139.json",
+      "wall_ms": 15.2737,
+      "similarity_pct": 84.75434348214499
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085311.json",
+      "wall_ms": 18.2792,
+      "similarity_pct": 85.29035666794942
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085334.json",
+      "wall_ms": 16.5928,
+      "similarity_pct": 84.8111404356092
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085420.json",
+      "wall_ms": 20.1319,
+      "similarity_pct": 85.4391444247993
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085508.json",
+      "wall_ms": 14.8678,
+      "similarity_pct": 86.1885862087347
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085545.json",
+      "wall_ms": 16.6501,
+      "similarity_pct": 85.06733158012581
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085829.json",
+      "wall_ms": 16.5835,
+      "similarity_pct": 85.0085253676053
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090046.json",
+      "wall_ms": 17.5929,
+      "similarity_pct": 85.66290256315182
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090303.json",
+      "wall_ms": 15.8485,
+      "similarity_pct": 66.11147595380831
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090453.json",
+      "wall_ms": 11.027,
+      "similarity_pct": 68.96910667868713
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090523.json",
+      "wall_ms": 16.8745,
+      "similarity_pct": 67.08569736392447
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090622.json",
+      "wall_ms": 12.9134,
+      "similarity_pct": 67.21887905748835
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090645.json",
+      "wall_ms": 15.7612,
+      "similarity_pct": 72.99543430788842
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090756.json",
+      "wall_ms": 19.5303,
+      "similarity_pct": 77.41924715551848
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_11_085mms_l085mm_edot001s_c10mm_test2.csv",
+      "wall_ms": 49.6726,
+      "similarity_pct": 94.81679693394489
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_11_085mms_l085mm_edot001s_c10mm_test3.csv",
+      "wall_ms": 50.7505,
+      "similarity_pct": 87.05007087062116
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_11_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 49.5917,
+      "similarity_pct": 72.32631122179774
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_21_085mms_l085mm_edot001s_c10mm_test2.csv",
+      "wall_ms": 48.2932,
+      "similarity_pct": 85.14489987420517
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_21_085mms_l085mm_edot001s_c10mm_test3.csv",
+      "wall_ms": 48.5501,
+      "similarity_pct": 37.54263438643582
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_21_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 48.1267,
+      "similarity_pct": 75.74649018172728
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_85_085mms_l085mm_edot001s_c10mm_test2.csv",
+      "wall_ms": 48.7756,
+      "similarity_pct": 93.41968183379556
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_85_085mms_l085mm_edot001s_c10mm_test3.csv",
+      "wall_ms": 49.9176,
+      "similarity_pct": 95.05447481039695
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_85_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 49.3402,
+      "similarity_pct": 93.67040328910123
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Sylgard_085mms_l085mm_edot001s_c10mm_test2.csv",
+      "wall_ms": 50.6542,
+      "similarity_pct": 72.66769292207067
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Sylgard_085mms_l085mm_edot001s_c10mm_test3.csv",
+      "wall_ms": 50.6607,
+      "similarity_pct": 93.82735078262769
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Sylgard_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 51.7905,
+      "similarity_pct": 75.17608712753561
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "VHB_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 47.0375,
+      "similarity_pct": 85.2467635112093
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "VHB_085mms_l085mm_edot001s_c10mm_test6.csv",
+      "wall_ms": 45.8837,
+      "similarity_pct": 93.19363158683768
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "VHB_085mms_l085mm_edot001s_c10mm_test7.csv",
+      "wall_ms": 47.2806,
+      "similarity_pct": 93.0523417670723
+    }
+  ],
+  "balanced_mujoco_4_0_1": [
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.100_rep=0001.json",
+      "wall_ms": 11.893662999966637,
+      "similarity_pct": 62.75178973899311
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.200_rep=0001.json",
+      "wall_ms": 11.760611999989123,
+      "similarity_pct": 65.15161386370207
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.300_rep=0001.json",
+      "wall_ms": 12.935341000002154,
+      "similarity_pct": 59.47781735171813
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.400_rep=0001.json",
+      "wall_ms": 11.795358999961536,
+      "similarity_pct": 46.62030734083847
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.500_rep=0001.json",
+      "wall_ms": 12.351336999984142,
+      "similarity_pct": 49.252518950725175
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.600_rep=0001.json",
+      "wall_ms": 11.983566999958839,
+      "similarity_pct": 47.744370285505525
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.700_rep=0001.json",
+      "wall_ms": 12.360133000015594,
+      "similarity_pct": 54.08739870927239
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.800_rep=0001.json",
+      "wall_ms": 12.903293000022131,
+      "similarity_pct": 61.09411623722052
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-0.900_rep=0001.json",
+      "wall_ms": 12.206636000030358,
+      "similarity_pct": 61.81353124203714
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.000_rep=0001.json",
+      "wall_ms": 12.413280999965082,
+      "similarity_pct": 58.000062177799116
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.100_rep=0001.json",
+      "wall_ms": 11.158867999995437,
+      "similarity_pct": 59.63507256093068
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.200_rep=0001.json",
+      "wall_ms": 11.983770000028926,
+      "similarity_pct": 61.74003913751365
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.300_rep=0001.json",
+      "wall_ms": 11.428593999994519,
+      "similarity_pct": 79.99841987887345
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.400_rep=0001.json",
+      "wall_ms": 11.422325000012279,
+      "similarity_pct": 90.52152416282756
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=-1.500_rep=0001.json",
+      "wall_ms": 5.51389399998925,
+      "similarity_pct": 97.29689669035693
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.000_rep=0001.json",
+      "wall_ms": 11.56933800001525,
+      "similarity_pct": 63.49042424376465
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.100_rep=0001.json",
+      "wall_ms": 11.404045000006136,
+      "similarity_pct": 27.544622474702763
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.200_rep=0001.json",
+      "wall_ms": 11.825262999991537,
+      "similarity_pct": 34.491426856541096
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.300_rep=0001.json",
+      "wall_ms": 11.724211999990075,
+      "similarity_pct": 42.16678185585826
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.400_rep=0001.json",
+      "wall_ms": 11.776343000008183,
+      "similarity_pct": 44.40571552221174
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.500_rep=0001.json",
+      "wall_ms": 11.65322100001731,
+      "similarity_pct": 56.64356226947665
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.600_rep=0001.json",
+      "wall_ms": 12.634821000006013,
+      "similarity_pct": 46.46737908997053
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.700_rep=0001.json",
+      "wall_ms": 11.698847999980444,
+      "similarity_pct": 18.590075317726583
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.800_rep=0001.json",
+      "wall_ms": 12.801059000025816,
+      "similarity_pct": 31.93729729461904
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=0.900_rep=0001.json",
+      "wall_ms": 11.611187999960748,
+      "similarity_pct": 60.76285909900068
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.000_rep=0001.json",
+      "wall_ms": 12.54114899995784,
+      "similarity_pct": 58.50649525440584
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.100_rep=0001.json",
+      "wall_ms": 11.840640000002622,
+      "similarity_pct": 54.451353415124814
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.200_rep=0001.json",
+      "wall_ms": 10.244134000004124,
+      "similarity_pct": 52.23641413478555
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.300_rep=0001.json",
+      "wall_ms": 12.119659000006777,
+      "similarity_pct": 68.69465649892862
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.400_rep=0001.json",
+      "wall_ms": 11.923545999991347,
+      "similarity_pct": 86.01628062328217
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.100_t=1.500_rep=0001.json",
+      "wall_ms": 8.991177000041262,
+      "similarity_pct": 95.82484553242202
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.100_rep=0001.json",
+      "wall_ms": 12.617782999996052,
+      "similarity_pct": 68.99722494718911
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.200_rep=0001.json",
+      "wall_ms": 13.31566499999326,
+      "similarity_pct": 78.24069575560335
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.300_rep=0001.json",
+      "wall_ms": 12.390503999995417,
+      "similarity_pct": 75.64177664784198
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.400_rep=0001.json",
+      "wall_ms": 12.491946000011467,
+      "similarity_pct": 88.20981961935071
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.500_rep=0001.json",
+      "wall_ms": 11.141989999998714,
+      "similarity_pct": 86.00714409122324
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.600_rep=0001.json",
+      "wall_ms": 11.066254000013487,
+      "similarity_pct": 89.60292310039874
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.700_rep=0001.json",
+      "wall_ms": 11.326312999983656,
+      "similarity_pct": 89.20417569061854
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.800_rep=0001.json",
+      "wall_ms": 11.27885799996875,
+      "similarity_pct": 83.8706636930466
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-0.900_rep=0001.json",
+      "wall_ms": 11.597731999984262,
+      "similarity_pct": 93.82501333615413
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.000_rep=0001.json",
+      "wall_ms": 12.894297999991977,
+      "similarity_pct": 61.28177229799784
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.100_rep=0001.json",
+      "wall_ms": 11.047048000023096,
+      "similarity_pct": 91.52703036836247
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.200_rep=0001.json",
+      "wall_ms": 12.522145999980694,
+      "similarity_pct": 61.52315546525033
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.300_rep=0001.json",
+      "wall_ms": 12.163401000009344,
+      "similarity_pct": 71.75967560854846
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.400_rep=0001.json",
+      "wall_ms": 13.227278000044862,
+      "similarity_pct": 84.31750227579079
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=-1.500_rep=0001.json",
+      "wall_ms": 11.67017099999157,
+      "similarity_pct": 86.01712919623068
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.000_rep=0001.json",
+      "wall_ms": 10.217134000015449,
+      "similarity_pct": 82.5161933370576
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.100_rep=0001.json",
+      "wall_ms": 11.57834999997931,
+      "similarity_pct": 53.81705440836673
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.200_rep=0001.json",
+      "wall_ms": 12.071154000011575,
+      "similarity_pct": 84.20746363151267
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.300_rep=0001.json",
+      "wall_ms": 11.567780999996558,
+      "similarity_pct": 65.3350580197732
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.400_rep=0001.json",
+      "wall_ms": 12.434922000011284,
+      "similarity_pct": 70.09615529255042
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.500_rep=0001.json",
+      "wall_ms": 12.470242000006238,
+      "similarity_pct": 51.5684165175997
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.600_rep=0001.json",
+      "wall_ms": 13.21807199997238,
+      "similarity_pct": 54.90361964877185
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.700_rep=0001.json",
+      "wall_ms": 11.922738999999183,
+      "similarity_pct": 44.803957120938776
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.800_rep=0001.json",
+      "wall_ms": 12.35166300000401,
+      "similarity_pct": 35.180465340807906
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=0.900_rep=0001.json",
+      "wall_ms": 11.718285999961608,
+      "similarity_pct": 32.35363886668382
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.000_rep=0001.json",
+      "wall_ms": 11.885914999993474,
+      "similarity_pct": 34.653809522002
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.100_rep=0001.json",
+      "wall_ms": 12.88200900000902,
+      "similarity_pct": 48.32465359072254
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.200_rep=0001.json",
+      "wall_ms": 12.87634599998455,
+      "similarity_pct": 54.19783902890373
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.300_rep=0001.json",
+      "wall_ms": 10.93961300000501,
+      "similarity_pct": 62.624941905270994
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.400_rep=0001.json",
+      "wall_ms": 13.502850000008948,
+      "similarity_pct": 68.19998226672067
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.300_t=1.500_rep=0001.json",
+      "wall_ms": 10.85086699998783,
+      "similarity_pct": 81.81469078174676
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.100_rep=0001.json",
+      "wall_ms": 10.198938000030466,
+      "similarity_pct": 81.86205505689101
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.200_rep=0001.json",
+      "wall_ms": 10.096529999998438,
+      "similarity_pct": 77.29608340977069
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.300_rep=0001.json",
+      "wall_ms": 9.958454000013717,
+      "similarity_pct": 79.34576623892136
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.400_rep=0001.json",
+      "wall_ms": 11.56468300001734,
+      "similarity_pct": 70.67068168057959
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.500_rep=0001.json",
+      "wall_ms": 11.429144999965501,
+      "similarity_pct": 71.315659441796
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.600_rep=0001.json",
+      "wall_ms": 11.332454000012149,
+      "similarity_pct": 70.39539945802112
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.700_rep=0001.json",
+      "wall_ms": 11.51753499999586,
+      "similarity_pct": 69.76269582255736
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.800_rep=0001.json",
+      "wall_ms": 10.477572000013424,
+      "similarity_pct": 73.31779409293333
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-0.900_rep=0001.json",
+      "wall_ms": 12.035104000005958,
+      "similarity_pct": 73.0065612481732
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.000_rep=0001.json",
+      "wall_ms": 11.541180999984135,
+      "similarity_pct": 71.67880538457536
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.100_rep=0001.json",
+      "wall_ms": 11.382770000011533,
+      "similarity_pct": 81.07862280175677
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.200_rep=0001.json",
+      "wall_ms": 11.244411000006949,
+      "similarity_pct": 50.75588416594803
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.300_rep=0001.json",
+      "wall_ms": 11.96063000003278,
+      "similarity_pct": 54.89921374717896
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.400_rep=0001.json",
+      "wall_ms": 11.226766999982374,
+      "similarity_pct": 70.33116091010491
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=-1.500_rep=0001.json",
+      "wall_ms": 10.014265999984673,
+      "similarity_pct": 89.51089199718982
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.000_rep=0001.json",
+      "wall_ms": 9.059538999963479,
+      "similarity_pct": 95.50338547710963
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.100_rep=0001.json",
+      "wall_ms": 9.200046999978895,
+      "similarity_pct": 86.12120223989518
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.200_rep=0001.json",
+      "wall_ms": 9.712153999998918,
+      "similarity_pct": 82.50170095695147
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.300_rep=0001.json",
+      "wall_ms": 10.046811999984584,
+      "similarity_pct": 75.11151165792327
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.400_rep=0001.json",
+      "wall_ms": 11.216799000010269,
+      "similarity_pct": 62.56225773447972
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.500_rep=0001.json",
+      "wall_ms": 10.305864000031306,
+      "similarity_pct": 61.09572639076153
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.600_rep=0001.json",
+      "wall_ms": 12.221947000000455,
+      "similarity_pct": 57.92704778385074
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.700_rep=0001.json",
+      "wall_ms": 12.322964999953001,
+      "similarity_pct": 50.53390960174674
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.800_rep=0001.json",
+      "wall_ms": 11.811753000017688,
+      "similarity_pct": 41.421463654203514
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=0.900_rep=0001.json",
+      "wall_ms": 10.729681999976037,
+      "similarity_pct": 32.25871076977559
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.000_rep=0001.json",
+      "wall_ms": 10.892897000019275,
+      "similarity_pct": 27.376846096675568
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.100_rep=0001.json",
+      "wall_ms": 10.932376999960525,
+      "similarity_pct": 36.78711369995984
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.200_rep=0001.json",
+      "wall_ms": 11.564313999997466,
+      "similarity_pct": 49.66936786166727
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.300_rep=0001.json",
+      "wall_ms": 11.237816999994266,
+      "similarity_pct": 49.06444912532593
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.400_rep=0001.json",
+      "wall_ms": 11.371609999969223,
+      "similarity_pct": 72.64612215920764
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.500_t=1.500_rep=0001.json",
+      "wall_ms": 9.898189000011826,
+      "similarity_pct": 87.2720919963701
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.100_rep=0001.json",
+      "wall_ms": 10.223555999971268,
+      "similarity_pct": 80.40967959637777
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.200_rep=0001.json",
+      "wall_ms": 11.80298600002061,
+      "similarity_pct": 69.2198203611262
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.300_rep=0001.json",
+      "wall_ms": 11.53482500001246,
+      "similarity_pct": 72.06095530535977
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.400_rep=0001.json",
+      "wall_ms": 12.077964999946289,
+      "similarity_pct": 66.17535919451932
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.500_rep=0001.json",
+      "wall_ms": 11.529015999997227,
+      "similarity_pct": 52.10099237171637
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.600_rep=0001.json",
+      "wall_ms": 12.824153999986265,
+      "similarity_pct": 52.58722892620425
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.700_rep=0001.json",
+      "wall_ms": 12.269407000019328,
+      "similarity_pct": 38.797945812453094
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.800_rep=0001.json",
+      "wall_ms": 10.956963000012365,
+      "similarity_pct": 50.437324381211155
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-0.900_rep=0001.json",
+      "wall_ms": 11.776215999987016,
+      "similarity_pct": 57.914334637612605
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.000_rep=0001.json",
+      "wall_ms": 12.01249299998608,
+      "similarity_pct": 60.04224702989802
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.100_rep=0001.json",
+      "wall_ms": 12.639702000001307,
+      "similarity_pct": 61.392523221208286
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.200_rep=0001.json",
+      "wall_ms": 12.041490000001431,
+      "similarity_pct": 54.069229624663286
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.300_rep=0001.json",
+      "wall_ms": 9.93451799996592,
+      "similarity_pct": 78.78692381658212
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.400_rep=0001.json",
+      "wall_ms": 11.923994000028415,
+      "similarity_pct": 92.06272763330101
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=-1.500_rep=0001.json",
+      "wall_ms": 11.59028799997941,
+      "similarity_pct": 92.18745457221328
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.000_rep=0001.json",
+      "wall_ms": 11.931919999994989,
+      "similarity_pct": 97.65285523098619
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.100_rep=0001.json",
+      "wall_ms": 11.281789999998182,
+      "similarity_pct": 77.46394943631267
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.200_rep=0001.json",
+      "wall_ms": 10.776047999968341,
+      "similarity_pct": 72.14030350413844
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.300_rep=0001.json",
+      "wall_ms": 11.299300000018775,
+      "similarity_pct": 70.29127909508684
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.400_rep=0001.json",
+      "wall_ms": 11.272902000030172,
+      "similarity_pct": 70.16174335317014
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.500_rep=0001.json",
+      "wall_ms": 10.940151999989212,
+      "similarity_pct": 66.1461715739595
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.600_rep=0001.json",
+      "wall_ms": 11.96719900002563,
+      "similarity_pct": 57.086568326501485
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.700_rep=0001.json",
+      "wall_ms": 12.662804000001415,
+      "similarity_pct": 75.21152302321454
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.800_rep=0001.json",
+      "wall_ms": 11.526585999945382,
+      "similarity_pct": 47.857867887258585
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=0.900_rep=0001.json",
+      "wall_ms": 12.155329999984588,
+      "similarity_pct": 45.086799720544526
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.000_rep=0001.json",
+      "wall_ms": 12.068616000021848,
+      "similarity_pct": 31.0186590416894
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.100_rep=0001.json",
+      "wall_ms": 12.848725999958788,
+      "similarity_pct": 55.79471985600636
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.200_rep=0001.json",
+      "wall_ms": 11.159755999983645,
+      "similarity_pct": 18.976424729478257
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.300_rep=0001.json",
+      "wall_ms": 11.598053000000164,
+      "similarity_pct": 55.840848191511625
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.400_rep=0001.json",
+      "wall_ms": 11.180336999984775,
+      "similarity_pct": 66.02069230375773
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.700_t=1.500_rep=0001.json",
+      "wall_ms": 10.6230619999792,
+      "similarity_pct": 85.86007633069856
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.100_rep=0001.json",
+      "wall_ms": 11.261658000023544,
+      "similarity_pct": 62.62011801510569
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.200_rep=0001.json",
+      "wall_ms": 12.204586999985167,
+      "similarity_pct": 79.23032892993184
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.300_rep=0001.json",
+      "wall_ms": 10.233658000004198,
+      "similarity_pct": 64.12222786754003
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.400_rep=0001.json",
+      "wall_ms": 10.978829999999107,
+      "similarity_pct": 62.44878480657179
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.500_rep=0001.json",
+      "wall_ms": 12.73472100001527,
+      "similarity_pct": 59.117777279976444
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.600_rep=0001.json",
+      "wall_ms": 11.989563999975417,
+      "similarity_pct": 42.61224683685414
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.700_rep=0001.json",
+      "wall_ms": 11.464275999969686,
+      "similarity_pct": 63.248866631887836
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.800_rep=0001.json",
+      "wall_ms": 11.528854999994564,
+      "similarity_pct": 31.880246450241057
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-0.900_rep=0001.json",
+      "wall_ms": 8.57211400000324,
+      "similarity_pct": 62.53802073393197
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.000_rep=0001.json",
+      "wall_ms": 11.746297999991384,
+      "similarity_pct": 40.60702365631141
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.100_rep=0001.json",
+      "wall_ms": 11.11043299999892,
+      "similarity_pct": 78.28143466394002
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.200_rep=0001.json",
+      "wall_ms": 11.264764999964427,
+      "similarity_pct": 76.973480506032
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.300_rep=0001.json",
+      "wall_ms": 11.088671999971211,
+      "similarity_pct": 69.7608465417807
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.400_rep=0001.json",
+      "wall_ms": 8.848695000040152,
+      "similarity_pct": 84.88474049662264
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=-1.500_rep=0001.json",
+      "wall_ms": 5.330613000012363,
+      "similarity_pct": 93.82468502792375
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.000_rep=0001.json",
+      "wall_ms": 10.119162999956188,
+      "similarity_pct": 63.638491573944535
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.100_rep=0001.json",
+      "wall_ms": 11.42252400001098,
+      "similarity_pct": 68.80494915817087
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.200_rep=0001.json",
+      "wall_ms": 11.420607999980348,
+      "similarity_pct": 84.01917972954858
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.300_rep=0001.json",
+      "wall_ms": 11.092913000027238,
+      "similarity_pct": 61.64936038149102
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.400_rep=0001.json",
+      "wall_ms": 12.611695999964923,
+      "similarity_pct": 68.90114439100002
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.500_rep=0001.json",
+      "wall_ms": 11.946958999999424,
+      "similarity_pct": 94.63170210867221
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.600_rep=0001.json",
+      "wall_ms": 12.031395999997585,
+      "similarity_pct": 61.44363848484276
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.700_rep=0001.json",
+      "wall_ms": 11.402326000052199,
+      "similarity_pct": 82.96630401612934
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.800_rep=0001.json",
+      "wall_ms": 12.018407999960345,
+      "similarity_pct": 79.88970836074336
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=0.900_rep=0001.json",
+      "wall_ms": 10.147877999997945,
+      "similarity_pct": 63.740630954663516
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.000_rep=0001.json",
+      "wall_ms": 10.508646999994653,
+      "similarity_pct": 77.73391376477998
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.100_rep=0001.json",
+      "wall_ms": 11.089333999962037,
+      "similarity_pct": 81.35846769341701
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.200_rep=0001.json",
+      "wall_ms": 11.367054999993798,
+      "similarity_pct": 82.10527350732933
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.300_rep=0001.json",
+      "wall_ms": 10.217410999985077,
+      "similarity_pct": 76.80942264394618
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.400_rep=0001.json",
+      "wall_ms": 9.02650799997673,
+      "similarity_pct": 83.1146793749374
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=0.900_t=1.500_rep=0001.json",
+      "wall_ms": 5.760361000000103,
+      "similarity_pct": 86.6345400347358
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.100_rep=0001.json",
+      "wall_ms": 11.644187999991118,
+      "similarity_pct": 67.2448428460926
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.200_rep=0001.json",
+      "wall_ms": 11.618002999966848,
+      "similarity_pct": 70.25204344948826
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.300_rep=0001.json",
+      "wall_ms": 11.018018000015672,
+      "similarity_pct": 60.31407613934069
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.400_rep=0001.json",
+      "wall_ms": 9.774356000036732,
+      "similarity_pct": 68.11406831038431
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.500_rep=0001.json",
+      "wall_ms": 9.495422000043163,
+      "similarity_pct": 64.77386018769116
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.600_rep=0001.json",
+      "wall_ms": 8.104908000007072,
+      "similarity_pct": 65.7318704749941
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.700_rep=0001.json",
+      "wall_ms": 7.695921999982147,
+      "similarity_pct": 73.54520673750233
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.800_rep=0001.json",
+      "wall_ms": 7.5413959999650615,
+      "similarity_pct": 78.57536050916744
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-0.900_rep=0001.json",
+      "wall_ms": 7.241681999971661,
+      "similarity_pct": 83.7154414724966
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.000_rep=0001.json",
+      "wall_ms": 6.713381999986723,
+      "similarity_pct": 86.51587903013244
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.100_rep=0001.json",
+      "wall_ms": 6.636471000035726,
+      "similarity_pct": 90.92008213511595
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.200_rep=0001.json",
+      "wall_ms": 5.968080000002374,
+      "similarity_pct": 94.94232375476409
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.300_rep=0001.json",
+      "wall_ms": 5.4892969999968955,
+      "similarity_pct": 99.1415103747359
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.400_rep=0001.json",
+      "wall_ms": 4.985946000033437,
+      "similarity_pct": 98.72520276115107
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=-1.500_rep=0001.json",
+      "wall_ms": 5.401524999967933,
+      "similarity_pct": 99.85274222744039
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.000_rep=0001.json",
+      "wall_ms": 10.10390300001518,
+      "similarity_pct": 48.65566515904588
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.100_rep=0001.json",
+      "wall_ms": 11.630522999951154,
+      "similarity_pct": 54.40148502680271
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.200_rep=0001.json",
+      "wall_ms": 11.600756000007095,
+      "similarity_pct": 75.08989045351025
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.300_rep=0001.json",
+      "wall_ms": 10.732520000033219,
+      "similarity_pct": 87.9192551010831
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.400_rep=0001.json",
+      "wall_ms": 11.672265000015614,
+      "similarity_pct": 64.5531648976579
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.500_rep=0001.json",
+      "wall_ms": 12.521716999970067,
+      "similarity_pct": 56.46495656276321
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.600_rep=0001.json",
+      "wall_ms": 11.457479999990028,
+      "similarity_pct": 89.98688649087227
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.700_rep=0001.json",
+      "wall_ms": 11.918783999988136,
+      "similarity_pct": 87.48175484849945
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.800_rep=0001.json",
+      "wall_ms": 12.907077999955163,
+      "similarity_pct": 58.28851119834877
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=0.900_rep=0001.json",
+      "wall_ms": 12.533342999972774,
+      "similarity_pct": 55.350194205950686
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.000_rep=0001.json",
+      "wall_ms": 11.904848000028778,
+      "similarity_pct": 61.332745279668565
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.100_rep=0001.json",
+      "wall_ms": 10.265881999998783,
+      "similarity_pct": 73.46129725273376
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.200_rep=0001.json",
+      "wall_ms": 9.929583999962688,
+      "similarity_pct": 72.99178046324049
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.300_rep=0001.json",
+      "wall_ms": 11.004416999981004,
+      "similarity_pct": 83.22904505896376
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.400_rep=0001.json",
+      "wall_ms": 11.75069999999323,
+      "similarity_pct": 93.7122288187204
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=0.000_s=1.000_t=1.500_rep=0001.json",
+      "wall_ms": 11.313296999958311,
+      "similarity_pct": 87.5740470854462
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=1.000_s=0.100_t=0.000_rep=0001.json",
+      "wall_ms": 10.494461999996929,
+      "similarity_pct": 48.189843480507264
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=1.000_s=0.300_t=0.000_rep=0001.json",
+      "wall_ms": 11.004073000037806,
+      "similarity_pct": 87.89237665229443
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=1.000_s=0.500_t=0.000_rep=0001.json",
+      "wall_ms": 9.192493000000468,
+      "similarity_pct": 95.42417899523068
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=2.000_s=0.500_t=0.000_rep=0001.json",
+      "wall_ms": 8.603765999964708,
+      "similarity_pct": 96.49837481845547
+    },
+    {
+      "category": "mit_push",
+      "id": "motion_surface=plywood_shape=rect1_a=0_v=20_i=3.000_s=0.500_t=0.000_rep=0001.json",
+      "wall_ms": 8.493620999956875,
+      "similarity_pct": 85.14406446078216
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_1_JointImpedance_2022-02-04_15.57.43.csv",
+      "wall_ms": 8.782053999993877,
+      "similarity_pct": 64.09663601260837
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_2_JointImpedance_2022-02-04_16.07.25.csv",
+      "wall_ms": 7.9692439999803355,
+      "similarity_pct": 63.429354457727214
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_3_JointImpedance_2022-02-04_16.17.34.csv",
+      "wall_ms": 8.667920999982925,
+      "similarity_pct": 63.77912782077121
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_4_JointImpedance_2022-02-04_16.27.19.csv",
+      "wall_ms": 8.058509000022696,
+      "similarity_pct": 64.19367580500968
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_5_JointImpedance_2022-02-04_16.37.16.csv",
+      "wall_ms": 8.084721999978228,
+      "similarity_pct": 63.998666602636646
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+2/x_2_x+2_6_JointImpedance_2022-02-04_16.52.36.csv",
+      "wall_ms": 7.835248999981559,
+      "similarity_pct": 62.127784470503215
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+3/x_2_x+3_12_JointImpedance_2022-02-04_17.26.30.csv",
+      "wall_ms": 7.9476640000279986,
+      "similarity_pct": 69.04467630337251
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+3/x_2_x+3_13_JointImpedance_2022-02-04_17.30.54.csv",
+      "wall_ms": 7.902970000031928,
+      "similarity_pct": 68.16864756665629
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+3/x_2_x+3_14_JointImpedance_2022-02-04_17.35.23.csv",
+      "wall_ms": 7.926699999984521,
+      "similarity_pct": 69.05399284153643
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x+3/x_2_x+3_15_JointImpedance_2022-02-04_17.39.46.csv",
+      "wall_ms": 7.90386099998841,
+      "similarity_pct": 69.78031801996258
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_1_JointImpedance_2022-02-04_15.57.12.csv",
+      "wall_ms": 6.215187000009337,
+      "similarity_pct": 75.19831462331678
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_2_JointImpedance_2022-02-04_16.06.54.csv",
+      "wall_ms": 6.1999119999995855,
+      "similarity_pct": 72.94998322950033
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_3_JointImpedance_2022-02-04_16.16.57.csv",
+      "wall_ms": 6.192468999984158,
+      "similarity_pct": 73.71783404576225
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_4_JointImpedance_2022-02-04_16.26.46.csv",
+      "wall_ms": 6.201266999994459,
+      "similarity_pct": 77.03349729262457
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_5_JointImpedance_2022-02-04_16.36.44.csv",
+      "wall_ms": 6.183899999996356,
+      "similarity_pct": 74.59394198597786
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-2/x_2_x-2_6_JointImpedance_2022-02-04_16.51.59.csv",
+      "wall_ms": 6.2642449999543715,
+      "similarity_pct": 59.927813309042335
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-3/x_2_x-3_12_JointImpedance_2022-02-04_17.25.57.csv",
+      "wall_ms": 7.839831000012509,
+      "similarity_pct": 67.91315923941588
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-3/x_2_x-3_13_JointImpedance_2022-02-04_17.30.22.csv",
+      "wall_ms": 7.884998999998061,
+      "similarity_pct": 67.38817453330724
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-3/x_2_x-3_14_JointImpedance_2022-02-04_17.34.50.csv",
+      "wall_ms": 7.9362500000002,
+      "similarity_pct": 67.83556637868324
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/x-3/x_2_x-3_15_JointImpedance_2022-02-04_17.39.14.csv",
+      "wall_ms": 7.938125999999102,
+      "similarity_pct": 66.91327137823961
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_1_JointImpedance_2022-02-04_15.57.59.csv",
+      "wall_ms": 8.81352699997251,
+      "similarity_pct": 72.36333140387597
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_2_JointImpedance_2022-02-04_16.07.41.csv",
+      "wall_ms": 8.214823999992404,
+      "similarity_pct": 72.35168093027437
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_3_JointImpedance_2022-02-04_16.17.50.csv",
+      "wall_ms": 8.361121000007188,
+      "similarity_pct": 72.47536516692696
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_4_JointImpedance_2022-02-04_16.27.34.csv",
+      "wall_ms": 8.370682999952805,
+      "similarity_pct": 72.27864019580242
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_5_JointImpedance_2022-02-04_16.37.32.csv",
+      "wall_ms": 8.258774000012181,
+      "similarity_pct": 72.82002966536152
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+2/x_2_y+2_6_JointImpedance_2022-02-04_16.52.52.csv",
+      "wall_ms": 8.845812000004116,
+      "similarity_pct": 70.74867153412757
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+3/x_2_y+3_12_JointImpedance_2022-02-04_17.26.46.csv",
+      "wall_ms": 8.239893999984815,
+      "similarity_pct": 71.57380387316816
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+3/x_2_y+3_13_JointImpedance_2022-02-04_17.31.11.csv",
+      "wall_ms": 8.668232999980319,
+      "similarity_pct": 71.91412867019612
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+3/x_2_y+3_14_JointImpedance_2022-02-04_17.35.39.csv",
+      "wall_ms": 8.049258000028203,
+      "similarity_pct": 71.4645602314398
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y+3/x_2_y+3_15_JointImpedance_2022-02-04_17.40.07.csv",
+      "wall_ms": 8.20207900000014,
+      "similarity_pct": 71.81085397237014
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_1_JointImpedance_2022-02-04_15.57.27.csv",
+      "wall_ms": 6.194967999988421,
+      "similarity_pct": 58.127199621847204
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_2_JointImpedance_2022-02-04_16.07.09.csv",
+      "wall_ms": 6.188339999994241,
+      "similarity_pct": 58.289492445383935
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_3_JointImpedance_2022-02-04_16.17.18.csv",
+      "wall_ms": 6.161675000043942,
+      "similarity_pct": 58.12957959852723
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_4_JointImpedance_2022-02-04_16.27.02.csv",
+      "wall_ms": 6.085288999997829,
+      "similarity_pct": 58.215687145315165
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_5_JointImpedance_2022-02-04_16.37.00.csv",
+      "wall_ms": 6.070737000015924,
+      "similarity_pct": 58.36265126389885
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-2/x_2_y-2_6_JointImpedance_2022-02-04_16.52.20.csv",
+      "wall_ms": 6.389252000019496,
+      "similarity_pct": 58.29361492411531
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-3/x_2_y-3_12_JointImpedance_2022-02-04_17.26.14.csv",
+      "wall_ms": 6.382830000006834,
+      "similarity_pct": 59.42142764982759
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-3/x_2_y-3_13_JointImpedance_2022-02-04_17.30.38.csv",
+      "wall_ms": 6.296252000026925,
+      "similarity_pct": 59.561069365248756
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-3/x_2_y-3_14_JointImpedance_2022-02-04_17.35.06.csv",
+      "wall_ms": 6.367189000002327,
+      "similarity_pct": 59.29650180026064
+    },
+    {
+      "category": "copper_rings",
+      "id": "2/y-3/x_2_y-3_15_JointImpedance_2022-02-04_17.39.30.csv",
+      "wall_ms": 6.341239000050791,
+      "similarity_pct": 59.45282526950295
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_1_JointImpedance_2022-02-04_16.00.16.csv",
+      "wall_ms": 7.826404000013554,
+      "similarity_pct": 59.67261031676947
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_2_JointImpedance_2022-02-04_16.09.59.csv",
+      "wall_ms": 7.812308000040957,
+      "similarity_pct": 57.80717677847237
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_3_JointImpedance_2022-02-04_16.19.59.csv",
+      "wall_ms": 7.920931000001019,
+      "similarity_pct": 59.846213584145744
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_4_JointImpedance_2022-02-04_16.29.41.csv",
+      "wall_ms": 7.79939699998522,
+      "similarity_pct": 57.667853436863915
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_5_JointImpedance_2022-02-04_16.39.44.csv",
+      "wall_ms": 7.826281000006929,
+      "similarity_pct": 57.50263062875633
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+2/x_3_x+2_6_JointImpedance_2022-02-04_16.54.58.csv",
+      "wall_ms": 8.509275999983856,
+      "similarity_pct": 60.19374323889585
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+3/x_3_x+3_12_JointImpedance_2022-02-04_17.27.34.csv",
+      "wall_ms": 8.86548099998663,
+      "similarity_pct": 59.83943555687724
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+3/x_3_x+3_13_JointImpedance_2022-02-04_17.32.01.csv",
+      "wall_ms": 8.05485400002226,
+      "similarity_pct": 59.85968561312685
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+3/x_3_x+3_14_JointImpedance_2022-02-04_17.36.27.csv",
+      "wall_ms": 8.080769000002874,
+      "similarity_pct": 59.805738707241936
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x+3/x_3_x+3_15_JointImpedance_2022-02-04_17.40.56.csv",
+      "wall_ms": 8.027255999991212,
+      "similarity_pct": 60.371438081155475
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_1_JointImpedance_2022-02-04_15.59.40.csv",
+      "wall_ms": 7.932168000024831,
+      "similarity_pct": 60.31503143870886
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_2_JointImpedance_2022-02-04_16.09.22.csv",
+      "wall_ms": 8.62192499999992,
+      "similarity_pct": 60.19794908938795
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_3_JointImpedance_2022-02-04_16.19.26.csv",
+      "wall_ms": 7.928228000025683,
+      "similarity_pct": 60.20027580196867
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_4_JointImpedance_2022-02-04_16.29.09.csv",
+      "wall_ms": 7.948118999991038,
+      "similarity_pct": 60.00925347857809
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_5_JointImpedance_2022-02-04_16.39.12.csv",
+      "wall_ms": 7.927881000000525,
+      "similarity_pct": 60.26873660341093
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-2/x_3_x-2_6_JointImpedance_2022-02-04_16.54.27.csv",
+      "wall_ms": 8.710558000018409,
+      "similarity_pct": 59.97021553412098
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-3/x_3_x-3_12_JointImpedance_2022-02-04_17.27.02.csv",
+      "wall_ms": 8.13949500002309,
+      "similarity_pct": 63.92796155484994
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-3/x_3_x-3_13_JointImpedance_2022-02-04_17.31.27.csv",
+      "wall_ms": 8.681373999991138,
+      "similarity_pct": 76.1310452651943
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-3/x_3_x-3_14_JointImpedance_2022-02-04_17.35.55.csv",
+      "wall_ms": 8.681523999996443,
+      "similarity_pct": 68.44316668101064
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/x-3/x_3_x-3_15_JointImpedance_2022-02-04_17.40.23.csv",
+      "wall_ms": 8.323161000021173,
+      "similarity_pct": 65.88581607900599
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_1_JointImpedance_2022-02-04_16.00.32.csv",
+      "wall_ms": 8.882152000012411,
+      "similarity_pct": 61.27620848616213
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_2_JointImpedance_2022-02-04_16.10.19.csv",
+      "wall_ms": 8.896649999996953,
+      "similarity_pct": 61.02150041017406
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_3_JointImpedance_2022-02-04_16.20.15.csv",
+      "wall_ms": 8.887930000014421,
+      "similarity_pct": 61.52404137077209
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_4_JointImpedance_2022-02-04_16.30.02.csv",
+      "wall_ms": 8.863216999998258,
+      "similarity_pct": 61.39804295296392
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_5_JointImpedance_2022-02-04_16.40.00.csv",
+      "wall_ms": 8.881486999996469,
+      "similarity_pct": 61.02421972327086
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+2/x_3_y+2_6_JointImpedance_2022-02-04_16.55.14.csv",
+      "wall_ms": 8.748633000038808,
+      "similarity_pct": 58.264020745437435
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+3/x_3_y+3_12_JointImpedance_2022-02-04_17.27.50.csv",
+      "wall_ms": 8.099807000007786,
+      "similarity_pct": 75.17813372018921
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+3/x_3_y+3_13_JointImpedance_2022-02-04_17.32.19.csv",
+      "wall_ms": 8.025180000004184,
+      "similarity_pct": 75.44150906616166
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+3/x_3_y+3_14_JointImpedance_2022-02-04_17.36.43.csv",
+      "wall_ms": 8.80390399998987,
+      "similarity_pct": 75.65347619036251
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y+3/x_3_y+3_15_JointImpedance_2022-02-04_17.41.12.csv",
+      "wall_ms": 8.22225500002105,
+      "similarity_pct": 75.64492160664561
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_1_JointImpedance_2022-02-04_15.59.55.csv",
+      "wall_ms": 6.542545999991489,
+      "similarity_pct": 59.76358508202688
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_2_JointImpedance_2022-02-04_16.09.38.csv",
+      "wall_ms": 6.525994000014634,
+      "similarity_pct": 59.874834742337825
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_3_JointImpedance_2022-02-04_16.19.42.csv",
+      "wall_ms": 6.520287000000735,
+      "similarity_pct": 59.91095177144674
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_4_JointImpedance_2022-02-04_16.29.25.csv",
+      "wall_ms": 6.5006450000169025,
+      "similarity_pct": 59.65528005398872
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_5_JointImpedance_2022-02-04_16.39.28.csv",
+      "wall_ms": 6.5075349999688115,
+      "similarity_pct": 59.61377650988782
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-2/x_3_y-2_6_JointImpedance_2022-02-04_16.54.42.csv",
+      "wall_ms": 6.500007999989066,
+      "similarity_pct": 59.37797586337293
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-3/x_3_y-3_12_JointImpedance_2022-02-04_17.27.18.csv",
+      "wall_ms": 7.925149000016063,
+      "similarity_pct": 60.418910024826275
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-3/x_3_y-3_13_JointImpedance_2022-02-04_17.31.45.csv",
+      "wall_ms": 7.8952530000151455,
+      "similarity_pct": 60.686517487077516
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-3/x_3_y-3_14_JointImpedance_2022-02-04_17.36.11.csv",
+      "wall_ms": 7.891635000021324,
+      "similarity_pct": 60.77311015162312
+    },
+    {
+      "category": "copper_rings",
+      "id": "3/y-3/x_3_y-3_15_JointImpedance_2022-02-04_17.40.40.csv",
+      "wall_ms": 7.909340000026077,
+      "similarity_pct": 60.542973888258764
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_1_JointImpedance_2022-02-04_16.02.40.csv",
+      "wall_ms": 7.992367000042577,
+      "similarity_pct": 61.824787000737274
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_2_JointImpedance_2022-02-04_16.12.28.csv",
+      "wall_ms": 8.016479999980675,
+      "similarity_pct": 61.623453339827
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_3_JointImpedance_2022-02-04_16.22.22.csv",
+      "wall_ms": 8.115211999950134,
+      "similarity_pct": 62.694350484675326
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_4_JointImpedance_2022-02-04_16.32.16.csv",
+      "wall_ms": 8.108722000031321,
+      "similarity_pct": 62.055745194712955
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_5_JointImpedance_2022-02-04_16.42.09.csv",
+      "wall_ms": 8.032748000005085,
+      "similarity_pct": 62.662381734862805
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+2/x_4_x+2_6_JointImpedance_2022-02-04_16.57.22.csv",
+      "wall_ms": 8.642352000038045,
+      "similarity_pct": 69.09024955925007
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+3/x_4_x+3_12_JointImpedance_2022-02-04_17.28.39.csv",
+      "wall_ms": 7.981862999997702,
+      "similarity_pct": 64.00573902686213
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+3/x_4_x+3_13_JointImpedance_2022-02-04_17.33.10.csv",
+      "wall_ms": 7.7387480000084,
+      "similarity_pct": 64.25547336440023
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+3/x_4_x+3_14_JointImpedance_2022-02-04_17.37.37.csv",
+      "wall_ms": 7.722878999970817,
+      "similarity_pct": 64.34956773754718
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x+3/x_4_x+3_15_JointImpedance_2022-02-04_17.42.05.csv",
+      "wall_ms": 7.923766999965665,
+      "similarity_pct": 66.71563970148623
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_1_JointImpedance_2022-02-04_16.02.08.csv",
+      "wall_ms": 6.503296000005321,
+      "similarity_pct": 59.837854467088086
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_2_JointImpedance_2022-02-04_16.11.56.csv",
+      "wall_ms": 6.493436000027941,
+      "similarity_pct": 59.895751700385205
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_3_JointImpedance_2022-02-04_16.21.50.csv",
+      "wall_ms": 6.492003999994722,
+      "similarity_pct": 60.3331178016862
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_4_JointImpedance_2022-02-04_16.31.43.csv",
+      "wall_ms": 6.53164900001002,
+      "similarity_pct": 60.57114861586435
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_5_JointImpedance_2022-02-04_16.41.36.csv",
+      "wall_ms": 6.506034000040017,
+      "similarity_pct": 60.19973668524034
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-2/x_4_x-2_6_JointImpedance_2022-02-04_16.56.51.csv",
+      "wall_ms": 7.9964770000060525,
+      "similarity_pct": 69.32451125714921
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-3/x_4_x-3_12_JointImpedance_2022-02-04_17.28.06.csv",
+      "wall_ms": 7.970573000022796,
+      "similarity_pct": 62.405744900998975
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-3/x_4_x-3_13_JointImpedance_2022-02-04_17.32.37.csv",
+      "wall_ms": 8.114900999999008,
+      "similarity_pct": 62.94844065708115
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-3/x_4_x-3_14_JointImpedance_2022-02-04_17.37.05.csv",
+      "wall_ms": 7.9922570000121596,
+      "similarity_pct": 62.76205935329873
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/x-3/x_4_x-3_15_JointImpedance_2022-02-04_17.41.28.csv",
+      "wall_ms": 7.86929000003056,
+      "similarity_pct": 62.759383478032184
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_1_JointImpedance_2022-02-04_16.02.55.csv",
+      "wall_ms": 8.130069999992884,
+      "similarity_pct": 67.47576740410642
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_2_JointImpedance_2022-02-04_16.12.43.csv",
+      "wall_ms": 8.37561899999173,
+      "similarity_pct": 67.27606522087538
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_3_JointImpedance_2022-02-04_16.22.38.csv",
+      "wall_ms": 8.249220000038804,
+      "similarity_pct": 67.45124943164465
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_4_JointImpedance_2022-02-04_16.32.32.csv",
+      "wall_ms": 8.217608999984805,
+      "similarity_pct": 67.49703221834972
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_5_JointImpedance_2022-02-04_16.42.25.csv",
+      "wall_ms": 8.247654999991028,
+      "similarity_pct": 66.62876048231611
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+2/x_4_y+2_6_JointImpedance_2022-02-04_16.57.39.csv",
+      "wall_ms": 9.125815999993847,
+      "similarity_pct": 72.09356455301895
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+3/x_4_y+3_12_JointImpedance_2022-02-04_17.28.55.csv",
+      "wall_ms": 8.170944000028157,
+      "similarity_pct": 66.65846170619074
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+3/x_4_y+3_13_JointImpedance_2022-02-04_17.33.27.csv",
+      "wall_ms": 8.115173000021514,
+      "similarity_pct": 66.45243500228737
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+3/x_4_y+3_14_JointImpedance_2022-02-04_17.37.53.csv",
+      "wall_ms": 8.231342999977187,
+      "similarity_pct": 67.00629112408954
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y+3/x_4_y+3_15_JointImpedance_2022-02-04_17.42.21.csv",
+      "wall_ms": 8.167571999990741,
+      "similarity_pct": 66.97226543677536
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_1_JointImpedance_2022-02-04_16.02.24.csv",
+      "wall_ms": 6.35739099999455,
+      "similarity_pct": 58.1834127399217
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_2_JointImpedance_2022-02-04_16.12.12.csv",
+      "wall_ms": 6.333331999996972,
+      "similarity_pct": 58.321933547550096
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_3_JointImpedance_2022-02-04_16.22.06.csv",
+      "wall_ms": 6.340050999995128,
+      "similarity_pct": 58.16270903229794
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_4_JointImpedance_2022-02-04_16.32.00.csv",
+      "wall_ms": 6.357009999987895,
+      "similarity_pct": 58.31894790148772
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_5_JointImpedance_2022-02-04_16.41.53.csv",
+      "wall_ms": 6.430282999986048,
+      "similarity_pct": 58.08531540126536
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-2/x_4_y-2_6_JointImpedance_2022-02-04_16.57.07.csv",
+      "wall_ms": 8.413382000014735,
+      "similarity_pct": 74.71260477883924
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-3/x_4_y-3_12_JointImpedance_2022-02-04_17.28.23.csv",
+      "wall_ms": 5.912636999994447,
+      "similarity_pct": 59.579087227676034
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-3/x_4_y-3_13_JointImpedance_2022-02-04_17.32.54.csv",
+      "wall_ms": 5.895726999995077,
+      "similarity_pct": 59.10617462740325
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-3/x_4_y-3_14_JointImpedance_2022-02-04_17.37.21.csv",
+      "wall_ms": 5.824098000005051,
+      "similarity_pct": 59.42830947311363
+    },
+    {
+      "category": "copper_rings",
+      "id": "4/y-3/x_4_y-3_15_JointImpedance_2022-02-04_17.41.45.csv",
+      "wall_ms": 5.879773999993176,
+      "similarity_pct": 59.43104479903619
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083309.json",
+      "wall_ms": 65.65817699998888,
+      "similarity_pct": 85.55633988083292
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083421.json",
+      "wall_ms": 62.0310450000261,
+      "similarity_pct": 91.72621009073963
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083502.json",
+      "wall_ms": 71.82465399995408,
+      "similarity_pct": 93.61708223131353
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083546.json",
+      "wall_ms": 71.9310099999575,
+      "similarity_pct": 94.2919340824646
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083636.json",
+      "wall_ms": 59.77983100001438,
+      "similarity_pct": 90.36111906489904
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083814.json",
+      "wall_ms": 59.60159700003942,
+      "similarity_pct": 90.17911375115526
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_083938.json",
+      "wall_ms": 73.52488300000459,
+      "similarity_pct": 81.54723199982692
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084028.json",
+      "wall_ms": 88.41039799995087,
+      "similarity_pct": 80.49024183821257
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084115.json",
+      "wall_ms": 72.86592399998426,
+      "similarity_pct": 79.13238085701823
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084214.json",
+      "wall_ms": 57.773885000017344,
+      "similarity_pct": 78.9216066732396
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084307.json",
+      "wall_ms": 33.22554599998284,
+      "similarity_pct": 84.85168578634239
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084334.json",
+      "wall_ms": 71.12901400000737,
+      "similarity_pct": 79.1675581943929
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084420.json",
+      "wall_ms": 69.30660499995156,
+      "similarity_pct": 77.4639056178675
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084503.json",
+      "wall_ms": 63.49114200003214,
+      "similarity_pct": 78.87039470323904
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084540.json",
+      "wall_ms": 88.7110909999933,
+      "similarity_pct": 79.17161572280358
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084633.json",
+      "wall_ms": 65.23453800002699,
+      "similarity_pct": 76.83142880698306
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084708.json",
+      "wall_ms": 56.17577900000015,
+      "similarity_pct": 77.75752298249492
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084756.json",
+      "wall_ms": 69.7700050000094,
+      "similarity_pct": 70.41922858888444
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084858.json",
+      "wall_ms": 67.98435700000027,
+      "similarity_pct": 78.21388733168646
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084931.json",
+      "wall_ms": 35.50869700001158,
+      "similarity_pct": 87.5975841075719
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_084949.json",
+      "wall_ms": 73.1859610000356,
+      "similarity_pct": 79.17805682877184
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085031.json",
+      "wall_ms": 128.64694400002463,
+      "similarity_pct": 84.90840728669255
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085139.json",
+      "wall_ms": 87.78486899996096,
+      "similarity_pct": 76.92016656750451
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085311.json",
+      "wall_ms": 111.59448600000133,
+      "similarity_pct": 84.21711851899009
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085334.json",
+      "wall_ms": 102.15047000002642,
+      "similarity_pct": 78.7261637026586
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085420.json",
+      "wall_ms": 124.06957199999624,
+      "similarity_pct": 85.58719166142824
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085508.json",
+      "wall_ms": 85.66843600004859,
+      "similarity_pct": 84.93372235180875
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085545.json",
+      "wall_ms": 100.0673949999964,
+      "similarity_pct": 85.01031472081264
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_085829.json",
+      "wall_ms": 103.147741999976,
+      "similarity_pct": 80.44763867307387
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090046.json",
+      "wall_ms": 114.22799800004668,
+      "similarity_pct": 80.0306652319177
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090303.json",
+      "wall_ms": 98.85316300000113,
+      "similarity_pct": 64.14286425332614
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090453.json",
+      "wall_ms": 61.36970399995789,
+      "similarity_pct": 67.98432747955691
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090523.json",
+      "wall_ms": 103.92292899996391,
+      "similarity_pct": 63.339387772107884
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090622.json",
+      "wall_ms": 75.87686099998336,
+      "similarity_pct": 65.73957680837019
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090645.json",
+      "wall_ms": 96.45267199999807,
+      "similarity_pct": 72.11679737337126
+    },
+    {
+      "category": "ur12e_gripper",
+      "id": "ep_20261128_090756.json",
+      "wall_ms": 127.4158979999811,
+      "similarity_pct": 75.03818025361942
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_11_085mms_l085mm_edot001s_c10mm_test2.csv",
+      "wall_ms": 36.58722300002637,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_11_085mms_l085mm_edot001s_c10mm_test3.csv",
+      "wall_ms": 36.768196000025455,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_11_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 36.330951999957506,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_21_085mms_l085mm_edot001s_c10mm_test2.csv",
+      "wall_ms": 36.6180500000155,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_21_085mms_l085mm_edot001s_c10mm_test3.csv",
+      "wall_ms": 36.46655299996837,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_21_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 36.409957999978815,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_85_085mms_l085mm_edot001s_c10mm_test2.csv",
+      "wall_ms": 36.32855399996515,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_85_085mms_l085mm_edot001s_c10mm_test3.csv",
+      "wall_ms": 36.22484800001757,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Elastosil_85_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 35.996596999950725,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Sylgard_085mms_l085mm_edot001s_c10mm_test2.csv",
+      "wall_ms": 36.61355600002025,
+      "similarity_pct": 57.92044581248281
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Sylgard_085mms_l085mm_edot001s_c10mm_test3.csv",
+      "wall_ms": 36.485991999995804,
+      "similarity_pct": 72.85466348069627
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "Sylgard_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 36.89708000001701,
+      "similarity_pct": 70.39595025440585
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "VHB_085mms_l085mm_edot001s_c10mm_test4.csv",
+      "wall_ms": 36.846979000017654,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "VHB_085mms_l085mm_edot001s_c10mm_test6.csv",
+      "wall_ms": 36.4303770000447,
+      "similarity_pct": 0.0
+    },
+    {
+      "category": "silicone_biaxial",
+      "id": "VHB_085mms_l085mm_edot001s_c10mm_test7.csv",
+      "wall_ms": 36.6297289999693,
+      "similarity_pct": 0.0
+    }
+  ],
+  "batched": {
+    "ultisim_cpu_8t": {
+      "backend": "CPU (8 Rust threads)",
+      "single_thread_steps_per_sec": 300259.4,
+      "batched_8thread_steps_per_sec": 2138951.6
+    },
+    "mujoco_cpu_8p": {
+      "backend": "CPU (8 worker processes, OMP=1)",
+      "n_envs": 1024,
+      "n_steps": 200,
+      "wall_s": 0.3006,
+      "env_steps_per_sec": 681224.5
+    },
+    "mujoco_warp_gpu": {
+      "backend": "NVIDIA A10G GPU (mujoco_warp)",
+      "n_envs": 1024,
+      "n_steps": 200,
+      "wall_s": 0.8369,
+      "env_steps_per_sec": 244716.0
+    }
+  },
+  "fits": {
+    "ultisim": {
+      "mit_push": [
+        0.2,
+        0.25
+      ],
+      "copper_rings": [
+        900.0,
+        900.0,
+        30.0,
+        0.0012,
+        0.0055,
+        0.25
+      ],
+      "ur12e_gripper": [
+        0.7,
+        0.7,
+        0.2,
+        0.0,
+        2
+      ],
+      "silicone_biaxial": {
+        "Elastosil_11": 199605.1,
+        "Elastosil_21": 31685.3,
+        "Elastosil_85": 79527.1,
+        "Sylgard": 1582702.1,
+        "VHB": 158583.3
+      }
+    },
+    "mujoco_4_0_1": {
+      "mit_push": [
+        0.45,
+        0.005,
+        0.08
+      ],
+      "copper_rings": [
+        900.0,
+        900.0,
+        60.0,
+        0.0012,
+        0.0045,
+        0.25
+      ],
+      "ur12e_gripper": [
+        8.0,
+        0.21,
+        2
+      ],
+      "silicone_biaxial": {
+        "Elastosil_11": 20000.0,
+        "Elastosil_21": 20000.0,
+        "Elastosil_85": 20000.0,
+        "Sylgard": 500989.2,
+        "VHB": 20000.0
+      }
+    }
+  }
+}
