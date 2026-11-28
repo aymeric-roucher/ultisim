@@ -2,8 +2,10 @@ pub mod abd;
 pub mod fem;
 pub mod ipc;
 pub mod math;
+pub mod mesh;
 pub mod scene;
 pub mod solver;
+pub mod thread;
 
 pub use abd::AffineBody;
 pub use fem::{FemMesh, Material};
