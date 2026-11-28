@@ -169,9 +169,77 @@ fn test_pocket_sdf_just_below_top_face_outside_mouth_is_shallow() {
     let hole = ContactGeometry::ChamferedHole {
         center_xy: [0.0, 0.0], top_z: 0.05, depth: 0.05, hole_radius: 0.014, chamfer_depth: 0.008, chamfer_radius: 0.022,
     };
-    for (g, r) in [(hex, 0.043), (hole, 0.035), (hex, 0.080), (hole, 0.060)] {
+    for (g, r) in [(hex.clone(), 0.043), (hole.clone(), 0.035), (hex, 0.080), (hole, 0.060)] {
         let (d, n) = g.signed_distance_and_normal(Vec3::new(r, 0.0, 0.0498));
         assert!((d + 2.0e-4).abs() < 1e-9, "depth {d} at r = {r}, want -0.0002");
         assert!((n.0[2] - 1.0).abs() < 1e-12, "normal {:?}, want +z", n.0);
+    }
+}
+
+/// The real M16x50 bolt mesh dropped head-up into the real fixture mesh's M16 bore (fixture_v3.json:
+/// centre (7.2, 3.5) mm, 20 mm bore, 8 mm 45 deg chamfer from z = 115 mm), 1.5 mm off-centre. Contact:
+/// adaptive samples of the bolt against the fixture's exact mesh signed distance field. Reports resting
+/// gap (minimum sample distance to the fixture) and lateral error vs the analytic bore centre, with the
+/// current hole-test barrier (d_hat 1.5 mm) and a smaller one.
+#[test]
+fn test_m16_bolt_mesh_seats_in_real_fixture_bore() {
+    use std::path::Path;
+    use std::sync::Arc;
+    use ultisim::mesh::{sample_surface, MeshSdf, TriMesh};
+    use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, Vec3};
+
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rc");
+    let fixture = TriMesh::load_stl(&dir.join("fixture_body.stl")).unwrap().transformed(1e-3, Mat3::IDENTITY, Vec3::ZERO);
+
+    let mut bolt = TriMesh::load_obj(&dir.join("bolt_m16x50.obj")).unwrap();
+    assert_eq!(bolt.remove_cancelling_pairs(), 4, "bolt_m16x50.obj carries two zero-volume fins");
+    let mp = bolt.mass_properties(680.0); // printed PLA, rc_engine tabletop.PART_DENSITY
+    let bolt = bolt.transformed(1.0, Mat3::IDENTITY, -mp.com);
+    let samples = sample_surface(&bolt, 2e-3, 1e-3, 30.0);
+    let s = mp.second_moment_com;
+    let inertia_diag = [s.0[0][0], s.0[1][1], s.0[2][2]];
+    let rot = Mat3::rot_y(-std::f64::consts::FRAC_PI_2); // body +x (head) to world +z
+    let bore = [7.2e-3, 3.5e-3];
+    let offset = 1.5e-3;
+    // Lowest point of the bolt (shank end, body x = -30 mm before the COM shift) 3 mm above the top face.
+    let z0 = 0.115 + 0.003 + (0.030 + mp.com.0[0]);
+
+    // (d_hat, kappa, friction coefficient): current hole-test barrier and a 15x smaller one. PLA on PLA.
+    // With the small barrier the bolt rests on 2-3 head corners on the chamfer cone and leans its thread
+    // crests on the bore wall (about 1.7 deg): a frictional rest, as a real bolt in a 2 mm clearance bore.
+    for &(d_hat, kappa, mu) in &[(1.5e-3, 2.0e4, 0.45), (1.0e-4, 50.0, 0.45)] {
+        let t0 = std::time::Instant::now();
+        let geoms = [ContactGeometry::Mesh(Arc::new(MeshSdf::new(fixture.clone(), 1e-3, d_hat).unwrap()))];
+        let build_s = t0.elapsed().as_secs_f64();
+        let mut body = AffineBody::new(Vec3::new(bore[0] + offset, bore[1], z0), rot, mp.mass, inertia_diag, mp.volume, 1.0e9, samples.clone());
+        let ipc = IpcParams { d_hat, kappa };
+        let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v: 1e-4 };
+        let gravity = Vec3::new(0.0, 0.0, -9.81);
+        let dt = 0.005;
+        let t1 = std::time::Instant::now();
+        let mut min_gap = f64::INFINITY;
+        let steps = 200;
+        for _ in 0..steps {
+            min_gap = min_gap.min(body.step_ipc(&geoms, ipc, friction, gravity, dt, 16));
+        }
+        let wall = t1.elapsed().as_secs_f64();
+        let rest_gap = body.min_clearance(&body.q, &geoms);
+        let p = AffineBody::pos(&body.q);
+        let axis = AffineBody::mat_a(&body.q).col(0).normalized();
+        // Lateral error of the bolt axis at the bore mouth height vs the analytic bore centre.
+        let t = (0.115 - p.0[2]) / axis.0[2];
+        let at_mouth = p + axis * t;
+        let lateral_mm = ((at_mouth.0[0] - bore[0]).powi(2) + (at_mouth.0[1] - bore[1]).powi(2)).sqrt() * 1e3;
+        let tilt_deg = axis.0[2].clamp(-1.0, 1.0).acos().to_degrees();
+        let speed = (body.q_dot[0].powi(2) + body.q_dot[1].powi(2) + body.q_dot[2].powi(2)).sqrt();
+        let shank_end_z = (p + axis * (-(0.030 + mp.com.0[0]))).0[2];
+        println!(
+            "BOLT IN FIXTURE d_hat {:.2} mm kappa {kappa} mu {mu}: {} samples, field build {build_s:.2} s, {steps} steps in {wall:.2} s; rest gap {:.4} mm, min gap {:.4} mm, lateral {lateral_mm:.3} mm, tilt {tilt_deg:.3} deg, shank end z {:.3} mm, speed {speed:.2e} m/s",
+            d_hat * 1e3, samples.len(), rest_gap * 1e3, min_gap * 1e3, shank_end_z * 1e3
+        );
+        assert!(min_gap > 0.0, "bolt must never penetrate the fixture mesh");
+        assert!(rest_gap < d_hat, "bolt must rest inside the barrier band, gap {rest_gap}");
+        assert!(speed < 1e-3, "bolt must come to rest, speed {speed}");
+        assert!(lateral_mm < offset * 1e3, "chamfer must pull the bolt toward the bore centre, lateral {lateral_mm} mm");
     }
 }
