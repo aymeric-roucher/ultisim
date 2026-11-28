@@ -1,18 +1,37 @@
 """Reality Check real-episode replay: ultisim vs MuJoCo (organisers' rc_engine cell model) vs the REAL UR12e + 2F-140.
 
-    env -u PYTHONPATH .venv/bin/python benchmarks/real_reality_check.py            # full benchmark
-    env -u PYTHONPATH .venv/bin/python benchmarks/real_reality_check.py --write-fixtures   # MuJoCo ground truth for Rust tests
+    cargo build --release --bin ultisim_bench
+    env -u PYTHONPATH .venv/bin/python benchmarks/real_reality_check.py                  # full benchmark
+    env -u PYTHONPATH .venv/bin/python benchmarks/real_reality_check.py --write-fixtures # MuJoCo truth for Rust tests
 
-Writes benchmarks/results_real_reality_check.json.
+Writes benchmarks/results_real_reality_check.json and benchmarks/real_reality_check_splits.json.
+Also an ultisuite case module: `CASES` (built on first access, needs benchmarks/ultisuite.py).
+
+Each real episode replays the measured arm joints (prescribed, 20 Hz, linear in between) and the real
+gripper command (0 closed .. 1 open, zero-order hold) in
+  (a) ultisim: UR12e kinematics (src/arm.rs), exact 2F-140 linkage and identified drive (src/gripper.rs),
+      quasi-static friction hold (src/replay.rs);
+  (b) MuJoCo default: rc_engine's robot_spec() and its gripper convention (ctrl = 255 (1 - cmd), opening =
+      driver angle / 0.8), with the part as rc_engine builds it (_add_part, grey PLA);
+  (c) MuJoCo tuned: same physics, command and opening mapped through the pad gap (datasheet stroke), plus
+      the transport delay and drive damping fitted on the train split.
+The real data has no object poses or forces. ESTIMATED, not measured: the part identity per task (from the
+rc_engine task files), the part pose (pad midpoint from FK at the real stop frame), the moment the table
+stops supporting the part (fingertip 5 mm above its stop height), friction (ultisim mu 0.5) and grip force.
 """
 from __future__ import annotations
 
 import argparse
+import functools
+import json
+import subprocess
 import sys
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import mujoco
 import numpy as np
+import pyarrow.parquet as pq
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "release" / "ultisim_bench"
@@ -20,7 +39,35 @@ FIXTURES = ROOT / "tests" / "fixtures"
 ENGINE = Path("/Users/aymeric/Documents/Code/DAVE/reality-check-contestant-pack/reality-check-practice/engine")
 sys.path.insert(0, str(ENGINE))
 
+from rc_engine import cell as CELL  # noqa: E402
 from rc_engine import embodiment as E  # noqa: E402
+from rc_engine.tasks.tabletop import KIT, PART_DENSITY, Spawn, TaskPart, _add_part  # noqa: E402
+
+DATA = ROOT / "data" / "reality_check_real"
+RESULTS = ROOT / "benchmarks" / "results_real_reality_check.json"
+SPLITS = ROOT / "benchmarks" / "real_reality_check_splits.json"
+CASE_NAME = "reality_check_gripper_replay"
+FPS = 20.0
+COUNT = 1.0 / 227.0  # the real opening register quantum (observed in the data)
+STROKE = 0.140  # Robotiq 2F-140 datasheet stroke: register 1.0 = 140 mm pad gap
+SEED = 0
+# Part per task group (ASSUMED from rc_engine/assets/tasks: P1 tray bolt M30x100, P2 nut M30), with the
+# grasped dimension and the collider point that sits between the pads. Width in metres.
+# Both lie on the table as rc_engine spawns them: the bolt on a head flat, axis along the gripper's lateral
+# axis; the nut flat, a flat normal along the closing axis. `rest_z`: body origin above the table.
+PARTS = {
+    "tray_bolt": dict(part="bolt_m30x100", width=0.030, ref=(-0.00935, 0.0, 0.0), rest_z=0.023, yaw_axis=0,
+                      half_height=0.015),
+    "nut": dict(part="nut_m30", width=0.046, ref=(0.0, 0.0, 0.0), rest_z=0.0128, yaw_axis=1, half_height=0.0128),
+}
+TABLE_Z = float(CELL.CELL["table_z_in_base"])  # table top in the UR base frame (scanned cell)
+EXCLUDED_GROUPS = {
+    "tray_small_part": "annotated washer_or_small_nut: part identity and size undocumented",
+    "fixture_bolt": "bolt size undocumented (real stops at 39-50 mm fit no single kit bolt)",
+}
+STOCK_SPLIT_DAMPING = 4.0  # 2f140.xml tendon "split" damping (checked in mj_model)
+ULTISIM_MU = 0.5  # PLA on silicone, assumed
+GRIP_FORCE_N = 46.0  # per pad at stall, rc_engine's value (real setting unknown)
 
 ARM_BODY = "tool0"
 GRIPPER_BASE = "gripper/base"
@@ -89,6 +136,455 @@ def write_fixtures(n_fk: int = 40, seed: int = 0) -> None:
     print(f"wrote {FIXTURES}")
 
 
+# ----------------------------------------------------------------------------- real data
+
+@dataclass
+class Event:
+    """The real gripper stalled on a part at `stop` and held its register until `end` (open onset)."""
+    stop: int
+    end: int
+    plateau: float
+    held: bool  # never collapsed toward closed-on-nothing before reopening
+    release_cmd: int  # first frame the command asks to open past the stall (held is judged here)
+
+
+@dataclass
+class Episode:
+    idx: int
+    group: str
+    q: np.ndarray  # (N, 6) measured joints
+    opening: np.ndarray  # (N,) measured register
+    cmd: np.ndarray  # (N,) gripper command
+    events: list[Event] = field(default_factory=list)
+
+
+def detect_events(g: np.ndarray, c: np.ndarray) -> list[Event]:
+    out, k, n = [], 1, len(g)
+    while k < n - 3:
+        stalled = (c[k] < g[k] - 0.02 and g[k] > 0.05 and g[k - 1] - g[k] > 0.5 * COUNT
+                   and all(abs(g[k + j] - g[k]) <= 1.5 * COUNT for j in (1, 2, 3)))
+        if not stalled:
+            k += 1
+            continue
+        j = k
+        while j < n - 1 and g[j + 1] <= g[k] + 1.5 * COUNT:
+            j += 1
+        seg = g[k:j + 1]
+        plateau = float(np.median(seg))
+        release = next((r for r in range(k, j + 1) if c[r] > plateau + 0.01), j)
+        out.append(Event(k, j + 1, plateau, bool(seg.min() > 0.05), release))
+        k = j + 1
+    return out
+
+
+def group_of(prov: dict, ann: dict) -> str:
+    obj, task = ann["observed_object"], prov["task_id"]
+    if task == "bolt_to_tray":
+        return "tray_bolt" if obj == "bolt" else "tray_small_part"
+    return "nut" if task == "nut_to_fixture" else "fixture_bolt"
+
+
+@functools.cache
+def load_episodes() -> dict[int, Episode]:
+    tables = [pq.read_table(f) for f in sorted((DATA / "data" / "chunk-000").glob("*.parquet"))]
+    ep = np.concatenate([np.asarray(t["episode_index"]) for t in tables])
+    st = np.concatenate([np.stack(np.asarray(t["observation.state"])) for t in tables]).astype(float)
+    ac = np.concatenate([np.stack(np.asarray(t["action"])) for t in tables]).astype(float)
+    frame = np.concatenate([np.asarray(t["frame_index"]) for t in tables])
+    prov = {p["episode_index"]: p for p in json.loads((DATA / "conversion_provenance.json").read_text())}
+    ann = {}
+    for task in ("bolt_to_tray", "bolt_to_fixture", "nut_to_fixture"):
+        for r in json.loads((DATA / "annotations" / "tasks" / f"{task}.json").read_text())["recordings"]:
+            ann[r["path"]] = r
+    out = {}
+    for e in np.unique(ep):
+        m = ep == e
+        order = np.argsort(frame[m])
+        assert np.all(np.diff(frame[m][order]) == 1), f"episode {e}: frames not contiguous"
+        g, c = st[m][order, 6], ac[m][order, 6]
+        p = prov[int(e)]
+        out[int(e)] = Episode(int(e), group_of(p, ann[p["source_path"]]), st[m][order, :6], g, c, detect_events(g, c))
+    return out
+
+
+def make_split() -> dict[str, list[int]]:
+    """Disjoint episodes, stratified by task group: 40 % train, 30 % test, 30 % holdout (seed 0)."""
+    rng = np.random.default_rng(SEED)
+    split = {"train": [], "test": [], "holdout": []}
+    eps = load_episodes()
+    for grp in PARTS:
+        ids = sorted(i for i, e in eps.items() if e.group == grp)
+        rng.shuffle(ids)
+        a, b = round(0.4 * len(ids)), round(0.7 * len(ids))
+        split["train"] += sorted(ids[:a])
+        split["test"] += sorted(ids[a:b])
+        split["holdout"] += sorted(ids[b:])
+    assert not (set(split["train"]) & set(split["test"]) | set(split["train"]) & set(split["holdout"])
+                | set(split["test"]) & set(split["holdout"]))
+    return {k: sorted(v) for k, v in split.items()}
+
+
+# ----------------------------------------------------------------------------- shared estimates
+
+@functools.cache
+def linkage_at_gap(gap_mm_x100: int) -> np.ndarray:
+    """ultisim 2F-140 pad midpoint (gripper base frame) at a gap given in 0.01 mm units."""
+    out = subprocess.run([str(BIN), "linkage"], input=f"{gap_mm_x100 * 1e-5}\n", text=True,
+                         capture_output=True, check=True).stdout.split()
+    return np.array([float(v) for v in out[1:4]])
+
+
+@functools.cache
+def fk_model() -> tuple[mujoco.MjModel, mujoco.MjData]:
+    m = robot_model()
+    return m, mujoco.MjData(m)
+
+
+def gripper_base_world(q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """UR base frame pose of the gripper `base` body (MuJoCo FK; equals src/arm.rs to 1e-15 m)."""
+    m, d = fk_model()
+    d.qpos[:] = 0.0
+    d.qpos[:6] = q
+    mujoco.mj_kinematics(m, d)
+    return body_pose(d, m.body(GRIPPER_BASE).id)
+
+
+@dataclass
+class Placement:
+    """ESTIMATED from the real trace: where the part was and when the table stopped carrying it."""
+    width: np.ndarray  # (N,) part width between the pads, 0 = no part
+    part_pos: np.ndarray  # (N, 3) part reference point (on the table under the real pad midpoint at the stall)
+    supported: np.ndarray  # (N,) bool
+    pose: list[tuple[np.ndarray, np.ndarray, int, int]]  # per event: (body pos, rot, window start, window end)
+    centre_above_table_mm: list[float]  # the real pad midpoint at the stall, above the table top
+
+
+def placement(e: Episode) -> Placement:
+    n = len(e.opening)
+    width, supported, part_pos = np.zeros(n), np.zeros(n, bool), np.zeros((n, 3))
+    poses, heights = [], []
+    if e.group not in PARTS:
+        return Placement(width, part_pos, supported, poses, heights)
+    spec = PARTS[e.group]
+    start = 0
+    for ev in e.events:
+        # The part stays until the real gripper has opened 5 mm past the stall (released into the goal).
+        end = next((k for k in range(ev.end, n) if e.opening[k] > ev.plateau + 0.005 / STROKE), n)
+        pos_g, rot_g = gripper_base_world(e.q[ev.stop])
+        mid = pos_g + rot_g @ linkage_at_gap(round(ev.plateau * STROKE * 1e5))
+        axis = rot_g[:, spec["yaw_axis"]]
+        yaw = float(np.arctan2(axis[1], axis[0]))
+        rot = np.array([[np.cos(yaw), -np.sin(yaw), 0.0], [np.sin(yaw), np.cos(yaw), 0.0], [0.0, 0.0, 1.0]])
+        pos = np.array([*mid[:2], TABLE_Z + spec["rest_z"]]) - rot @ np.asarray(spec["ref"])
+        ref_world = pos + rot @ np.asarray(spec["ref"])
+        z_stop = mid[2]
+        lift = next((k for k in range(ev.stop, ev.end)
+                     if (gripper_base_world(e.q[k])[0] + gripper_base_world(e.q[k])[1]
+                         @ linkage_at_gap(round(ev.plateau * STROKE * 1e5)))[2] > z_stop + 0.005), ev.end)
+        width[start:end] = spec["width"]
+        part_pos[start:end] = ref_world
+        supported[start:lift] = True
+        poses.append((pos, rot, start, end))
+        heights.append(float((mid[2] - TABLE_Z) * 1e3))
+        start = end
+    return Placement(width, part_pos, supported, poses, heights)
+
+
+@functools.cache
+def placements() -> dict[int, Placement]:
+    return {i: placement(e) for i, e in load_episodes().items() if e.group in PARTS}
+
+
+def part_mass(group: str) -> float:
+    return float(KIT[PARTS[group]["part"]].volume * PART_DENSITY)
+
+
+# ----------------------------------------------------------------------------- metrics
+
+def crossing(x: np.ndarray, start: int, level: float, below: bool) -> float:
+    """First time (s, linear interpolation) at or after frame `start` where x crosses `level`."""
+    for k in range(max(start, 1), len(x)):
+        a, b = x[k - 1], x[k]
+        hit = b <= level if below else b >= level
+        if hit:
+            prev_ok = a > level if below else a < level
+            t = (k - 1) + ((a - level) / (a - b) if prev_ok and a != b else 1.0)
+            return t / FPS
+    return float("nan")
+
+
+def episode_metrics(e: Episode, sim: np.ndarray, held: list[bool]) -> dict:
+    """Against the real trace. `held[i]`: the sim still holds event i's part at the real open onset."""
+    out = {"sq_err": float(np.sum((sim - e.opening) ** 2)), "n": len(sim),
+           "stop_err": [], "close_err": [], "open_err": [], "held_agree": []}
+    for i, ev in enumerate(e.events):
+        p_sim = float(np.median(sim[ev.stop + 2:ev.end])) if ev.end - ev.stop > 3 else float(sim[ev.stop])
+        out["stop_err"].append(p_sim - ev.plateau)
+        s0 = max((k for k in range(ev.stop) if e.opening[k] >= ev.plateau + 0.1), default=0)
+        t_real = crossing(e.opening, s0, ev.plateau + 0.01, True)
+        t_sim = crossing(sim, s0, p_sim + 0.01, True)
+        out["close_err"].append(t_sim - t_real)
+        t_real = crossing(e.opening, ev.stop + 1, ev.plateau + 0.02, False)
+        t_sim = crossing(sim, ev.stop + 1, p_sim + 0.02, False)
+        out["open_err"].append(t_sim - t_real)
+        out["held_agree"].append(bool(held[i] == ev.held))
+    return out
+
+
+def aggregate(per: dict[int, dict]) -> dict:
+    sq = sum(v["sq_err"] for v in per.values())
+    n = sum(v["n"] for v in per.values())
+    flat = {k: [x for v in per.values() for x in v[k]] for k in ("stop_err", "close_err", "open_err", "held_agree")}
+    stop = np.abs(np.array(flat["stop_err"])) * STROKE * 1e3
+    close, opn = (np.array(flat[k]) * 1e3 for k in ("close_err", "open_err"))
+    return {
+        "opening_rmse": float(np.sqrt(sq / n)),
+        "opening_rmse_mm": float(np.sqrt(sq / n) * STROKE * 1e3),
+        "stop_width_mae_mm": float(stop.mean()),
+        "stop_width_bias_mm": float(np.mean(flat["stop_err"]) * STROKE * 1e3),
+        "close_timing_mae_ms": float(np.nanmean(np.abs(close))),
+        "open_timing_mae_ms": float(np.nanmean(np.abs(opn))),
+        "timing_missing": int(np.isnan(close).sum() + np.isnan(opn).sum()),
+        "grasp_held_agreement": float(np.mean(flat["held_agree"])),
+        "n_episodes": len(per), "n_frames": n, "n_grasps": len(flat["held_agree"]),
+    }
+
+
+# ----------------------------------------------------------------------------- ultisim
+
+ULTI_KEYS = ("delay_s", "v_close", "v_open", "accel", "squeeze_m")
+ULTI_DEFAULT = dict(delay_s=0.05, v_close=0.10, v_open=0.10, accel=2.0, squeeze_m=0.002)
+
+
+def run_ultisim(ids: list[int], prm: dict, substeps: int = 50) -> dict[int, tuple[np.ndarray, list[bool]]]:
+    eps, pls = load_episodes(), placements()
+    lines = []
+    for i in ids:
+        e, pl = eps[i], pls[i]
+        n = len(e.opening)
+        head = [prm["delay_s"], prm["v_close"], prm["v_open"], prm["accel"], STROKE, prm["squeeze_m"],
+                GRIP_FORCE_N, part_mass(e.group), ULTISIM_MU, PARTS[e.group]["half_height"], substeps,
+                e.opening[0], 0, n]
+        body = np.column_stack([e.q, e.cmd, pl.width, pl.part_pos, pl.supported.astype(float)]).ravel()
+        lines.append(" ".join(f"{v:.9g}" for v in [*head, *body]))
+    out = subprocess.run([str(BIN), "real_replay"], input="\n".join(lines) + "\n", text=True,
+                         capture_output=True, check=True).stdout.strip().split("\n")
+    res = {}
+    for i, line in zip(ids, out):
+        v = np.array(line.split(), float)
+        n = len(eps[i].opening)
+        opening, held = v[:n], v[n:2 * n] > 0.5
+        res[i] = (opening, [bool(held[ev.release_cmd]) for ev in eps[i].events])
+    return res
+
+
+def score(ids: list[int], runs: dict[int, tuple[np.ndarray, list[bool]]]) -> dict:
+    eps = load_episodes()
+    return aggregate({i: episode_metrics(eps[i], *runs[i]) for i in ids})
+
+
+def fit_ultisim(train: list[int]) -> dict:
+    """Coordinate search on train opening RMSE (register), then the squeeze on train stop error."""
+    grids = dict(delay_s=np.arange(0.0, 0.201, 0.025), v_close=np.arange(0.06, 0.201, 0.01),
+                 v_open=np.arange(0.06, 0.201, 0.01), accel=np.array([0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0]),
+                 squeeze_m=np.arange(0.0, 0.0061, 0.0005))
+    prm = dict(ULTI_DEFAULT)
+    best = score(train, run_ultisim(train, prm, 20))["opening_rmse"]
+    for _ in range(3):
+        for k in ULTI_KEYS:
+            for v in grids[k]:
+                trial = {**prm, k: float(v)}
+                r = score(train, run_ultisim(train, trial, 20))["opening_rmse"]
+                if r < best - 1e-9:
+                    best, prm = r, trial
+    return prm
+
+
+# ----------------------------------------------------------------------------- MuJoCo
+
+@functools.cache
+def mj_model(group: str) -> mujoco.MjModel:
+    spec = E.robot_spec()
+    _add_part(spec, TaskPart("obj", KIT[PARTS[group]["part"]], Spawn(xy=(0.0, 0.0))), z=0.5)
+    # The real table top (rc_engine's table friction); the part rests on it until the pads lift it.
+    spec.worldbody.add_geom(name="table", type=mujoco.mjtGeom.mjGEOM_PLANE, pos=[0.0, 0.0, TABLE_Z],
+                            size=[2.0, 2.0, 0.01], friction=[1.1, 0.005, 0.0001])
+    m = spec.compile()
+    assert m.tendon_damping[m.tendon("gripper/split").id] == STOCK_SPLIT_DAMPING
+    return m
+
+
+@functools.cache
+def ctrl_for_gap_table() -> tuple[np.ndarray, np.ndarray]:
+    """Tuned mapping: register -> target pad gap (datasheet stroke) -> driver angle (exact linkage) -> ctrl."""
+    regs = np.linspace(0.0, 1.0, 101)
+    txt = "\n".join(f"{r * STROKE}" for r in regs) + "\n"
+    out = subprocess.run([str(BIN), "linkage"], input=txt, text=True, capture_output=True, check=True).stdout
+    drivers = np.array([float(line.split()[0]) for line in out.strip().split("\n")])
+    return regs, 255.0 * (-drivers) / 0.8
+
+
+def run_mujoco(i: int, tuned: dict | None) -> tuple[np.ndarray, list[bool]]:
+    """Replay one episode in rc_engine's MuJoCo cell. tuned=None: stock convention; else {delay_s, damping}."""
+    e, pl = load_episodes()[i], placements()[i]
+    m = mj_model(e.group)
+    m.tendon_damping[m.tendon("gripper/split").id] = STOCK_SPLIT_DAMPING if tuned is None else tuned["damping"]
+    d = mujoco.MjData(m)
+    sub = int(round(1.0 / FPS / m.opt.timestep))
+    act = m.actuator(E.GRIPPER_ACTUATOR).id
+    qadr = int(m.jnt_qposadr[m.joint(E.GRIPPER_JOINT).id])
+    padr = int(m.jnt_qposadr[m.joint("part_obj_free").id])
+    vadr = int(m.jnt_dofadr[m.joint("part_obj_free").id])
+    pads = [m.geom(p).id for p in PADS]
+    pbody = m.body("part_obj").id
+    regs, ctrls = ctrl_for_gap_table()
+    delay = 0.0 if tuned is None else tuned["delay_s"]
+
+    def ctrl_of(cmd: float) -> float:
+        return 255.0 * (1.0 - cmd) if tuned is None else float(np.interp(cmd, regs, ctrls))
+
+    def gap() -> float:
+        r, l = d.geom_xpos[pads[0]], d.geom_xpos[pads[1]]
+        nrm = d.geom_xmat[pads[0]].reshape(3, 3)[:, 2]
+        return float((r - l) @ nrm - 0.0075)
+
+    def reading() -> float:
+        if tuned is None:
+            return float(np.clip((d.qpos[qadr] + 0.8) / 0.8, 0.0, 1.0))
+        return gap() / STROKE
+
+    def put(pos: np.ndarray, rot: np.ndarray) -> None:
+        quat = np.zeros(4)
+        mujoco.mju_mat2Quat(quat, rot.ravel())
+        d.qpos[padr:padr + 3] = pos
+        d.qpos[padr + 3:padr + 7] = quat
+        d.qvel[vadr:vadr + 6] = 0.0
+
+    def window_start(k: int) -> tuple[np.ndarray, np.ndarray] | None:
+        return next(((pos, rot) for pos, rot, s, _ in pl.pose if s == k), None)
+
+    def pinched() -> bool:
+        touching = set()
+        for c in d.contact[:d.ncon]:
+            for a, b in ((c.geom1, c.geom2), (c.geom2, c.geom1)):
+                if m.geom_bodyid[a] == pbody and b in pads:
+                    touching.add(b)
+        return len(touching) == 2
+
+    n = len(e.opening)
+    parked = (np.array([5.0, 5.0, TABLE_Z + 0.1]), np.eye(3))  # off the table's reach of the arm
+    put(*(window_start(0) or parked))
+    d.qpos[:6] = e.q[0]
+    # Start at the real initial opening: settle the drive at that command with the arm still.
+    d.ctrl[act] = ctrl_of(float(e.opening[0]))
+    for _ in range(400):
+        d.qpos[:6], d.qvel[:6] = e.q[0], 0.0
+        mujoco.mj_step(m, d)
+    readings, held_at = np.zeros(n), {}
+    for k in range(n):
+        if k > 0 and (start := window_start(k)) is not None:
+            put(*start)  # the next grasp: the part is back where the real stall says it was
+        q0, q1 = e.q[k], e.q[min(k + 1, n - 1)]
+        for s in range(sub):
+            a = s / sub
+            t = (k + a) / FPS - delay
+            ki = 0 if t <= 0 else min(int(t * FPS), n - 1)
+            d.ctrl[act] = ctrl_of(float(e.cmd[ki]))
+            d.qpos[:6] = q0 + a * (q1 - q0)
+            d.qvel[:6] = (q1 - q0) * FPS
+            mujoco.mj_step(m, d)
+        readings[k] = reading()
+        held_at[k] = pinched()
+    return readings, [held_at[ev.release_cmd] for ev in e.events]
+
+
+def run_mujoco_set(ids: list[int], tuned: dict | None) -> dict[int, tuple[np.ndarray, list[bool]]]:
+    return {i: run_mujoco(i, tuned) for i in ids}
+
+
+def fit_mujoco(train: list[int]) -> dict:
+    best, prm = float("inf"), {}
+    for damping in (4.0, 6.0, 8.0, 11.0, 15.0):
+        for delay in (0.0, 0.05, 0.1, 0.15):
+            trial = dict(delay_s=delay, damping=damping)
+            r = score(train, run_mujoco_set(train, trial))["opening_rmse"]
+            print(f"  mujoco tuned trial {trial}: train rmse {r:.4f}", flush=True)
+            if r < best:
+                best, prm = r, trial
+    return prm
+
+
+def mujoco_stock_loop_violation_mm() -> float:
+    """Largest connect-constraint violation in the stock rc_engine gripper, settled open to closed (no load)."""
+    m = robot_model()
+    m.opt.gravity[:] = 0.0
+    d = mujoco.MjData(m)
+    act = m.actuator(E.GRIPPER_ACTUATOR).id
+    worst = 0.0
+    for ctrl in np.linspace(0.0, 200.0, 11):
+        mujoco.mj_resetData(m, d)
+        d.ctrl[act] = ctrl
+        for _ in range(4000):
+            mujoco.mj_step(m, d)
+        for j in range(m.neq):
+            if m.eq_type[j] == mujoco.mjtEq.mjEQ_CONNECT:
+                b1, b2 = m.eq_obj1id[j], m.eq_obj2id[j]
+                p1 = d.xpos[b1] + d.xmat[b1].reshape(3, 3) @ m.eq_data[j, 0:3]
+                p2 = d.xpos[b2] + d.xmat[b2].reshape(3, 3) @ m.eq_data[j, 3:6]
+                worst = max(worst, float(np.linalg.norm(p1 - p2)))
+    return worst * 1e3
+
+
+# ----------------------------------------------------------------------------- entry points
+
+@functools.cache
+def fitted_ultisim(train: tuple[int, ...]) -> dict:
+    return fit_ultisim(list(train))
+
+
+@functools.cache
+def fitted_mujoco(train: tuple[int, ...]) -> dict:
+    return fit_mujoco(list(train))
+
+
+def evaluate(split: dict[str, list[int]], runner) -> dict:
+    return {part: score(split[part], runner(split[part])) for part in ("train", "test", "holdout")}
+
+
+def ultisim_case(split: dict[str, list[int]], options: dict) -> dict:
+    assert not options, f"real_reality_check ultisim runner takes no options, got {options}"
+    prm = fitted_ultisim(tuple(split["train"]))
+    out = evaluate(split, lambda ids: run_ultisim(ids, prm))
+    out["fitted"] = prm
+    return out
+
+
+def mujoco_default_case(split: dict[str, list[int]]) -> dict:
+    return evaluate(split, lambda ids: run_mujoco_set(ids, None))
+
+
+def mujoco_tuned_case(split: dict[str, list[int]]) -> dict:
+    prm = fitted_mujoco(tuple(split["train"]))
+    out = evaluate(split, lambda ids: run_mujoco_set(ids, prm))
+    out["fitted"] = prm
+    return out
+
+
+def __getattr__(name: str):
+    if name == "CASES":  # ultisuite registration; imported lazily so this script runs without it
+        from ultisuite import Case
+
+        return [Case(
+            name=CASE_NAME,
+            source="Reality Check real UR12e + Robotiq 2F-140 teleop and policy episodes, "
+                   "https://huggingface.co/datasets/w3joe/reality-check-dataset",
+            metric="opening_rmse_mm", unit="mm",
+            run_ultisim=ultisim_case, run_mujoco_default=mujoco_default_case, run_mujoco_tuned=mujoco_tuned_case,
+            notes="Part identity, pose and table support are estimated from the real trace; no object ground truth.",
+        )]
+    raise AttributeError(name)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write-fixtures", action="store_true")
@@ -96,7 +592,43 @@ def main() -> None:
     if args.write_fixtures:
         write_fixtures()
         return
-    raise NotImplementedError("benchmark not written yet")
+    assert BIN.is_file(), f"build first: cargo build --release --bin ultisim_bench ({BIN})"
+    eps = load_episodes()
+    split = make_split()
+    SPLITS.write_text(json.dumps({CASE_NAME: split}, indent=1) + "\n")
+    print(f"split sizes: { {k: len(v) for k, v in split.items()} }", flush=True)
+    results = {"ultisim": ultisim_case(split, {})}
+    print("ultisim fitted", results["ultisim"]["fitted"], flush=True)
+    results["mujoco_default"] = mujoco_default_case(split)
+    results["mujoco_tuned"] = mujoco_tuned_case(split)
+    pls = placements()
+    heights = {g: [h for i, p in pls.items() if eps[i].group == g for h in p.centre_above_table_mm] for g in PARTS}
+    report = {
+        "case": CASE_NAME,
+        "split": split,
+        "results": results,
+        "estimated_not_measured": [
+            "part identity per task group (rc_engine task files: tray bolt M30x100 shank 30 mm, nut M30 across flats 46 mm)",
+            "part pose: pad midpoint from forward kinematics at the real stop frame",
+            "table support: until the fingertip rises 5 mm above its stop height",
+            "register to pad gap: linear, Robotiq 2F-140 datasheet stroke 140 mm",
+            f"ultisim friction mu {ULTISIM_MU} and grip force {GRIP_FORCE_N} N per pad (not identifiable from this data)",
+        ],
+        "measured": ["arm joints (prescribed)", "gripper command", "gripper opening register (ground truth)"],
+        "excluded_groups": {g: {"reason": r, "episodes": sorted(i for i, e in eps.items() if e.group == g)}
+                            for g, r in EXCLUDED_GROUPS.items()},
+        "estimated_part_centre_above_table_mm": {g: {"median": float(np.median(h)), "min": float(np.min(h)),
+                                                     "max": float(np.max(h))} for g, h in heights.items()},
+        "real_grasps_dropped": [(i, k) for i, e in eps.items() if e.group in PARTS
+                                for k, ev in enumerate(e.events) if not ev.held],
+        "mujoco_stock_loop_closure_violation_mm": mujoco_stock_loop_violation_mm(),
+        "units": {"opening_rmse": "register (0 closed, 1 open)", "*_mm": "pad gap mm (register x 140 mm)",
+                  "*_ms": "milliseconds", "grasp_held_agreement": "fraction of real grasps"},
+    }
+    RESULTS.write_text(json.dumps(report, indent=1) + "\n")
+    for name, r in results.items():
+        print(name, json.dumps(r["test"]))
+    print(f"wrote {RESULTS}")
 
 
 if __name__ == "__main__":
