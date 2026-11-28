@@ -1,0 +1,10 @@
+[package]
+name = "ultisim"
+version = "0.1.0"
+edition = "2021"
+description = "Ultisim: variational Rust robotics simulator with Affine Body Dynamics, Stable Neo-Hookean FEM, IPC barrier contact, zero-creep Stribeck friction, hard closed-loop constraints, and IFT adjoints"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

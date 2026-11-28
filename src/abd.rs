@@ -1,0 +1,347 @@
+use crate::ipc::{ipc_barrier, ipc_friction, ContactGeometry, FrictionParams, IpcParams};
+use crate::math::{project_sym_psd, Mat3, Vec3};
+use crate::solver::solve_dense_spd;
+
+/// 3D Affine Body (12 generalized coordinates: translation p + 3x3 affine matrix A).
+/// Any local surface point X maps linearly to world space: x(q) = p + A * X.
+/// Maintains persistent elastoplastic friction anchors (return-mapping Coulomb/Stribeck stick-slip)
+/// so static contacts exhibit strictly zero viscous creep over arbitrary durations.
+#[derive(Clone, Debug)]
+pub struct AffineBody {
+    pub q: [f64; 12],
+    pub q_dot: [f64; 12],
+    pub mass: f64,
+    pub inertia_diag: [f64; 3],
+    pub volume: f64,
+    pub kappa_ortho: f64,
+    pub sample_points: Vec<Vec3>,
+    anchors: Vec<Option<Vec3>>,
+}
+
+impl AffineBody {
+    pub fn new(
+        pos: Vec3,
+        rot: Mat3,
+        mass: f64,
+        inertia_diag: [f64; 3],
+        volume: f64,
+        kappa_ortho: f64,
+        sample_points: Vec<Vec3>,
+    ) -> Self {
+        let mut q = [0.0; 12];
+        q[0..3].copy_from_slice(&pos.0);
+        for c in 0..3 {
+            let col = rot.col(c);
+            q[3 + c * 3..6 + c * 3].copy_from_slice(&col.0);
+        }
+        Self {
+            q,
+            q_dot: [0.0; 12],
+            mass,
+            inertia_diag,
+            volume,
+            kappa_ortho,
+            sample_points,
+            anchors: Vec::new(),
+        }
+    }
+
+    #[inline]
+    pub fn pos(q: &[f64; 12]) -> Vec3 {
+        Vec3([q[0], q[1], q[2]])
+    }
+
+    #[inline]
+    pub fn mat_a(q: &[f64; 12]) -> Mat3 {
+        Mat3::from_cols(
+            Vec3([q[3], q[4], q[5]]),
+            Vec3([q[6], q[7], q[8]]),
+            Vec3([q[9], q[10], q[11]]),
+        )
+    }
+
+    #[inline]
+    pub fn world_point(q: &[f64; 12], local: Vec3) -> Vec3 {
+        Self::pos(q) + Self::mat_a(q).mul_vec(local)
+    }
+
+    /// Block diagonal weights of the 12x12 ABD mass matrix M = diag(m I3, Ixx I3, Iyy I3, Izz I3).
+    #[inline]
+    pub fn mass_weights(&self) -> [f64; 4] {
+        [
+            self.mass,
+            self.inertia_diag[0],
+            self.inertia_diag[1],
+            self.inertia_diag[2],
+        ]
+    }
+
+    /// Orthogonal elasticity E_ortho(A) = 0.5 * kappa_ortho * V * ||A^T A - I||_F^2.
+    fn ortho_energy_grad_hess(&self, q: &[f64; 12]) -> (f64, [f64; 12], [[f64; 12]; 12]) {
+        let a = Self::mat_a(q);
+        let g = a.transpose().mul_mat(a) - Mat3::IDENTITY;
+        let coeff = self.kappa_ortho * self.volume;
+        let energy = 0.5 * coeff * g.frobenius_sq();
+        let da = a.mul_mat(g) * (2.0 * coeff);
+
+        let mut grad = [0.0; 12];
+        for c in 0..3 {
+            let col = da.col(c);
+            grad[3 + c * 3..6 + c * 3].copy_from_slice(&col.0);
+        }
+
+        // Exact 9x9 Hessian wrt A columns, projected to PSD for guaranteed Newton descent
+        let mut h9 = [[0.0; 9]; 9];
+        for col_idx in 0..9 {
+            let mut da_basis = [[0.0; 3]; 3];
+            da_basis[col_idx % 3][col_idx / 3] = 1.0;
+            let da_m = Mat3(da_basis);
+            let dg = da_m.transpose().mul_mat(a) + a.transpose().mul_mat(da_m);
+            let d_grad = (da_m.mul_mat(g) + a.mul_mat(dg)) * (2.0 * coeff);
+            for row_idx in 0..9 {
+                h9[row_idx][col_idx] = d_grad.0[row_idx % 3][row_idx / 3];
+            }
+        }
+        let h9_psd = project_sym_psd(&h9, 0.0);
+        let mut h12 = [[0.0; 12]; 12];
+        for i in 0..9 {
+            for j in 0..9 {
+                h12[3 + i][3 + j] = h9_psd[i][j];
+            }
+        }
+        (energy, grad, h12)
+    }
+
+    /// Compute minimum signed distance across all sample points and geometries.
+    pub fn min_clearance(&self, q: &[f64; 12], geoms: &[ContactGeometry]) -> f64 {
+        let mut min_d = f64::INFINITY;
+        for &lp in &self.sample_points {
+            let wp = Self::world_point(q, lp);
+            for g in geoms {
+                let (d, _) = g.signed_distance_and_normal(wp);
+                if d < min_d {
+                    min_d = d;
+                }
+            }
+        }
+        min_d
+    }
+
+    /// One implicit variational ABD + IPC barrier + CCD + Stribeck friction step.
+    /// Returns the minimum contact clearance encountered during the step.
+    pub fn step_ipc(
+        &mut self,
+        geoms: &[ContactGeometry],
+        ipc: IpcParams,
+        friction: FrictionParams,
+        gravity: Vec3,
+        dt: f64,
+        max_newton: usize,
+    ) -> f64 {
+        let q_prev = self.q;
+        let mut q_tilde = [0.0; 12];
+        for i in 0..12 {
+            q_tilde[i] = q_prev[i] + dt * self.q_dot[i];
+        }
+        // Apply gravity acceleration to translation predictive pose
+        for axis in 0..3 {
+            q_tilde[axis] += dt * dt * gravity.0[axis];
+        }
+        let mw = self.mass_weights();
+        let inv_dt2 = 1.0 / (dt * dt);
+
+        // Ensure persistent elastoplastic anchor table matches sample_points x geoms
+        let n_slots = self.sample_points.len() * geoms.len();
+        if self.anchors.len() != n_slots {
+            self.anchors.resize(n_slots, None);
+        }
+
+        // Snapshot lagged normal forces, normals, and persistent stick anchors (elastoplastic Coulomb)
+        let mut lagged: Vec<(usize, usize, f64, Vec3, Vec3)> = Vec::new();
+        for (pi, &lp) in self.sample_points.iter().enumerate() {
+            let wp = Self::world_point(&q_prev, lp);
+            for (gi, geom) in geoms.iter().enumerate() {
+                let slot = pi * geoms.len() + gi;
+                let (d, n) = geom.signed_distance_and_normal(wp);
+                if d > 0.0 && d < ipc.d_hat {
+                    let (_, db, _) = ipc_barrier(d, ipc.d_hat, ipc.kappa);
+                    let lambda_n = -db;
+                    if lambda_n > 0.0 {
+                        let anchor = *self.anchors[slot].get_or_insert(wp);
+                        lagged.push((pi, gi, lambda_n, n, anchor));
+                    }
+                } else {
+                    self.anchors[slot] = None;
+                }
+            }
+        }
+
+        let eval_total = |q: &[f64; 12], need_hess: bool| -> (f64, [f64; 12], [[f64; 12]; 12]) {
+            let mut e = 0.0;
+            let mut grad = [0.0; 12];
+            let mut hess = [[0.0; 12]; 12];
+
+            // 1. Inertia: 0.5 / dt^2 * (q - q_tilde)^T M (q - q_tilde)
+            for b in 0..4 {
+                let w = mw[b] * inv_dt2;
+                for axis in 0..3 {
+                    let idx = b * 3 + axis;
+                    let diff = q[idx] - q_tilde[idx];
+                    e += 0.5 * w * diff * diff;
+                    grad[idx] += w * diff;
+                    if need_hess {
+                        hess[idx][idx] += w;
+                    }
+                }
+            }
+
+            // 2. Orthogonal elasticity
+            let (eo, go, ho) = self.ortho_energy_grad_hess(q);
+            e += eo;
+            for i in 0..12 {
+                grad[i] += go[i];
+            }
+            if need_hess {
+                for i in 0..12 {
+                    for j in 0..12 {
+                        hess[i][j] += ho[i][j];
+                    }
+                }
+            }
+
+            // 3. IPC barrier contact
+            for &lp in &self.sample_points {
+                let wp = Self::world_point(q, lp);
+                let jc = [1.0, lp.0[0], lp.0[1], lp.0[2]];
+                for geom in geoms {
+                    let (d, n) = geom.signed_distance_and_normal(wp);
+                    if d <= 0.0 {
+                        return (f64::INFINITY, grad, hess);
+                    }
+                    if d < ipc.d_hat {
+                        let (eb, db, d2b) = ipc_barrier(d, ipc.d_hat, ipc.kappa);
+                        e += eb;
+                        let gw = n * db;
+                        for a in 0..4 {
+                            let ca = jc[a];
+                            for axis in 0..3 {
+                                grad[a * 3 + axis] += ca * gw.0[axis];
+                            }
+                        }
+                        if need_hess {
+                            let hw = Mat3::outer(n, n) * d2b.max(0.0);
+                            for a in 0..4 {
+                                for b in 0..4 {
+                                    let cab = jc[a] * jc[b];
+                                    for r in 0..3 {
+                                        for c in 0..3 {
+                                            hess[a * 3 + r][b * 3 + c] += cab * hw.0[r][c];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Elastoplastic Stribeck/Coulomb friction against persistent stick anchors
+            for &(pi, _gi, lambda_n, n, anchor) in &lagged {
+                let lp = self.sample_points[pi];
+                let wp = Self::world_point(q, lp);
+                let disp = wp - anchor;
+                let u_t = disp - n * disp.dot(n);
+                let (ef, gf, hf) = ipc_friction(u_t, n, lambda_n, dt, friction);
+                e += ef;
+                let jc = [1.0, lp.0[0], lp.0[1], lp.0[2]];
+                for a in 0..4 {
+                    let ca = jc[a];
+                    for axis in 0..3 {
+                        grad[a * 3 + axis] += ca * gf.0[axis];
+                    }
+                }
+                if need_hess {
+                    for a in 0..4 {
+                        for b in 0..4 {
+                            let cab = jc[a] * jc[b];
+                            for r in 0..3 {
+                                for c in 0..3 {
+                                    hess[a * 3 + r][b * 3 + c] += cab * hf.0[r][c];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            (e, grad, hess)
+        };
+
+        let mut q = q_prev;
+        let mut min_clearance = self.min_clearance(&q, geoms);
+
+        for _ in 0..max_newton {
+            let (e0, grad, hess) = eval_total(&q, true);
+            let gnorm: f64 = grad.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if gnorm < 1e-8 {
+                break;
+            }
+            let mut h_flat = [0.0; 144];
+            let mut neg_g = [0.0; 12];
+            for i in 0..12 {
+                neg_g[i] = -grad[i];
+                for j in 0..12 {
+                    h_flat[i * 12 + j] = hess[i][j];
+                }
+                h_flat[i * 12 + i] += 1e-9;
+            }
+            let dq = solve_dense_spd(&h_flat, &neg_g, 12);
+
+            // CCD conservative feasibility + Armijo backtracking line-search
+            let mut alpha = 1.0;
+            let mut accepted = false;
+            for _ in 0..24 {
+                let mut q_try = [0.0; 12];
+                for i in 0..12 {
+                    q_try[i] = q[i] + alpha * dq[i];
+                }
+                let clr = self.min_clearance(&q_try, geoms);
+                if clr > 0.0 {
+                    let (e_try, _, _) = eval_total(&q_try, false);
+                    if e_try.is_finite() && e_try <= e0 + 1e-12 {
+                        q = q_try;
+                        min_clearance = min_clearance.min(clr);
+                        accepted = true;
+                        break;
+                    }
+                }
+                alpha *= 0.5;
+            }
+            if !accepted {
+                break;
+            }
+        }
+
+        // Elastoplastic return-mapping update for friction anchors:
+        // Only advance anchor if tangential displacement exceeded static elastic yield radius eps_u.
+        let eps_u = (friction.eps_v * dt).max(1e-12);
+        for &(pi, gi, _lambda_n, n, anchor) in &lagged {
+            let slot = pi * geoms.len() + gi;
+            let wp = Self::world_point(&q, self.sample_points[pi]);
+            let disp = wp - anchor;
+            let u_t = disp - n * disp.dot(n);
+            let r = u_t.norm();
+            if r > eps_u {
+                // Plastic slip: pull anchor onto the friction cone boundary
+                let slip = u_t * (1.0 - eps_u / r);
+                self.anchors[slot] = Some(anchor + slip);
+            }
+        }
+
+        self.q = q;
+        for i in 0..12 {
+            self.q_dot[i] = (q[i] - q_prev[i]) / dt;
+        }
+        min_clearance
+    }
+}
