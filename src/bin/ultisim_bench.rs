@@ -36,6 +36,7 @@ fn main() {
 
     match mode {
         "summary" => {
+            opts.finish(mode);
             let t0 = Instant::now();
             let lean8 = SimWorld::run_leaning_bolt_test(8.0, 60.0, 0.05);
             let lean20 = SimWorld::run_leaning_bolt_test(20.0, 60.0, 0.05);
@@ -130,6 +131,7 @@ fn main() {
             }
         }
         "leaning_sweep" => {
+            opts.finish(mode);
             // Sweeps 12 leaning angles past tip-over (60 s idle, 1200 steps at 20 Hz)
             for &lean in &[
                 2.0, 3.0, 4.5, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 17.5, 19.0, 20.0,
@@ -147,6 +149,7 @@ fn main() {
             }
         }
         "pinch_sweep" => {
+            opts.finish(mode);
             // Sweeps 10 asymmetric fingertip edge pinch loads (5..50 N)
             for &force in &[5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0, 50.0] {
                 let t0 = Instant::now();
@@ -163,6 +166,7 @@ fn main() {
             }
         }
         "gripper_replay" => {
+            opts.finish(mode);
             // Stdin line: g0 dt v_close v_open part_stop pad_compliance lag_steps N cmd0 cmd1 ...
             // Stdout line: wall_ms g_pred0 g_pred1 ...
             let stdin = io::stdin();
@@ -337,6 +341,46 @@ fn main() {
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 let vals: Vec<String> = body.q.iter().chain(forces.iter()).map(|x| format!("{x:.9e}")).collect();
                 println!("{wall_ms:.4} {min_c:.8e} {:.6e} {:.6e} {}", shift.norm(), turn.to_degrees(), vals.join(" "));
+            }
+        }
+        "insertion_replay" => {
+            opts.finish(mode);
+            // Stdin line: x0 y0 z0 dt kp_xy kp_z kd hole_r chamfer_r top_z mu N xr0 yr0 zr0 ...
+            // Stdout line: wall_ms min_gap_m x0 y0 z0 fz0 x1 y1 z1 fz1 ...
+            let stdin = io::stdin();
+            for line in stdin.lock().lines() {
+                let line = line.unwrap();
+                let nums: Vec<f64> = line
+                    .split_whitespace()
+                    .map(|s| s.parse::<f64>().unwrap())
+                    .collect();
+                if nums.len() < 15 {
+                    continue;
+                }
+                let x0 = [nums[0], nums[1], nums[2]];
+                let dt = nums[3];
+                let kp_xy = nums[4];
+                let kp_z = nums[5];
+                let kd = nums[6];
+                let hole_r = nums[7];
+                let chamfer_r = nums[8];
+                let top_z = nums[9];
+                let mu = nums[10];
+                let n = nums[11] as usize;
+                let mut xref = Vec::with_capacity(n);
+                for k in 0..n {
+                    xref.push([nums[12 + 3 * k], nums[13 + 3 * k], nums[14 + 3 * k]]);
+                }
+                let res = SimWorld::run_insertion_replay(
+                    x0, &xref, dt, kp_xy, kp_z, kd, hole_r, chamfer_r, top_z, mu,
+                );
+                let mut out = Vec::with_capacity(2 + 4 * n);
+                out.push(format!("{:.4}", res.wall_ms));
+                out.push(format!("{:.6e}", res.min_gap_m));
+                for (p, fz) in res.positions.iter().zip(&res.contact_fz) {
+                    out.push(format!("{:.6} {:.6} {:.6} {:.4}", p[0], p[1], p[2], fz));
+                }
+                println!("{}", out.join(" "));
             }
         }
         other => panic!("unknown mode: {other}"),

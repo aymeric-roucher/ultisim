@@ -2,11 +2,17 @@
 
 Variational Rust robotics physics simulator designed to beat MuJoCo on contact accuracy, full-mesh material deformation, static friction stability, closed-loop kinematic linkages, and exact differentiability while running faster than MuJoCo on commodity hardware.
 
-## Head-to-head measured benchmarks (Ultisim vs MuJoCo 4.0.1 vs real hardware)
+## UltiBench v0.2: Aggregate Speed vs Motion Similarity to Reality (379 Unsubsampled Held-Out Tests)
+
+![UltiBench v0.2: Aggregate Speed vs Motion Similarity to Reality](assets/ultibench_headline_scatter.png)
+
+See [BENCHMARKS.md](BENCHMARKS.md) for the full curated benchmark list (active, downloaded, and planned external benchmarks) and strict legacy-saturation filtering rules.
+
+### Detailed category breakdown (Ultisim vs MuJoCo 4.0.1)
 
 ![Ultisim vs MuJoCo 4.0.1: Wall Duration vs Physical Error by Category](assets/scatter_duration_vs_perf.svg)
 
-Measured on Apple M4 (`benchmarks/compare_vs_mujoco.py`, `benchmarks/make_scatter.py`, raw data in `benchmarks/results_ultisim_vs_mujoco.json` and `benchmarks/scatter_points.json`):
+Measured on Apple M4 (`benchmarks/ultibench.py`, `benchmarks/compare_vs_mujoco.py`, raw data in `benchmarks/ultibench_results.json` and `benchmarks/results_ultisim_vs_mujoco.json`):
 
 | Benchmark (real ground truth) | MuJoCo 4.0.1 | Ultisim (Rust) | Key delta |
 |---|---:|---:|---|
