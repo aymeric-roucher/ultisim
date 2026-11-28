@@ -140,7 +140,8 @@ def hardware() -> dict:
     pinning = hasattr(os, "sched_setaffinity")
     return {"os": f"{platform.system()} {platform.release()}", "arch": platform.machine(), "cpu": cpu,
             "logical_cpus": os.cpu_count(), "usable_cpus": len(os.sched_getaffinity(0)) if pinning else os.cpu_count(),
-            "cpuinfo": cpuinfo, "gpu": gpu, "python": platform.python_version(), "mujoco": mujoco.__version__,
+            "cpuinfo": cpuinfo, "gpu": gpu, "compute": "A10G" if gpu and "A10" in gpu else (gpu or "CPU-only"),
+            "python": platform.python_version(), "mujoco": mujoco.__version__,
             "cpu_pinning": pinning, "latency_cores": sorted(latency_cores()), "batch_procs": BATCH_PROCS,
             "load_avg_start": os.getloadavg()}
 
@@ -275,8 +276,14 @@ def fmt(v: object) -> str:
 
 def markdown(report: dict) -> str:
     hw = report["hardware"]
-    rows = [f"Hardware: {hw['cpu']} ({hw['usable_cpus']} usable of {hw['logical_cpus']} logical CPUs), GPU {hw['gpu']}, "
-            f"{hw['os']}, MuJoCo {hw['mujoco']}, CPU pinning {hw['cpu_pinning']}.", "",
+    rows = [f"Hardware: {hw.get('compute', '')} run, {hw['cpu']} {hw.get('cpuinfo', '')} ({hw['usable_cpus']} usable of "
+            f"{hw['logical_cpus']} logical CPUs), GPU {hw['gpu']}, {hw['os']}, MuJoCo {hw['mujoco']}, "
+            f"CPU pinning {hw['cpu_pinning']}.", ""]
+    if "gpu_container" in report.get("modal", {}):
+        g = report["modal"]["gpu_container"]["hardware"]
+        rows += [f"Isaac and GPU batches: {g['compute']} container, {g['cpu']} {g.get('cpuinfo', '')}, GPU {g['gpu']}, "
+                 "same CPU reservation, separate host.", ""]
+    rows += [
             "Startup: " + ", ".join(f"{k} {fmt(v)}" for k, v in report["startup"].items()), "",
             "Test split value (holdout in parentheses); lower is better. Latency: median per-trial wall time on the "
             "test split, exclusive, one pinned core.", ""]
