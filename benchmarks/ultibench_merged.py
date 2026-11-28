@@ -285,7 +285,7 @@ def markdown(report: dict) -> str:
     if "gpu_container" in report.get("modal", {}):
         g = report["modal"]["gpu_container"]["hardware"]
         rows += [f"Isaac and GPU batches: {g['compute']} container, {g['cpu']} {g.get('cpuinfo', '')}, GPU {g['gpu']}, "
-                 "same CPU reservation, separate host.", ""]
+                 f"{report['modal']['gpu_container']['cpu']} cores reserved, separate host.", ""]
     rows += [
             "Startup: " + ", ".join(f"{k} {fmt(v)}" for k, v in report["startup"].items()), "",
             "Test split value (holdout in parentheses); lower is better. Latency: median per-trial wall time on the "
