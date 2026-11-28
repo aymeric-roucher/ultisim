@@ -17,7 +17,7 @@ use crate::abd::{ortho_energy_grad_hess, AffineBody};
 use crate::fem::FemMesh;
 use crate::ipc::{ipc_barrier, ipc_friction, ContactGeometry, FrictionParams};
 use crate::math::{Mat3, Vec3};
-use crate::solver::{pcg_block, solve_dense_spd_strict, BlockCsr, GroupPrecond};
+use crate::solver::{pcg_block, solve_dense_lu, solve_dense_spd_strict, BlockCsr, GroupPrecond};
 
 /// Pluggable contact shape: signed distance (positive outside the solid) and unit outward normal,
 /// both in the shape's own local frame. Mesh distance fields from the geometry track implement this.
@@ -282,6 +282,11 @@ pub struct SolverOptions {
     /// closed-form free-flight update (enter fine below margin, leave above 2 * margin).
     pub multi_fidelity: Option<f64>,
     pub newton_start: NewtonStart,
+    /// Barrier stiffness adaptation (gradient balance at first contact, doubling at close gaps).
+    /// Off for differentiable trajectories: kappa is then a parameter that stays as set.
+    pub adaptive_kappa: bool,
+    /// Rounds of the kinematic homotopy per step before the step fails as blocked.
+    pub max_kin_rounds: usize,
 }
 
 impl SolverOptions {
@@ -303,6 +308,8 @@ impl SolverOptions {
             friction_passes: 1,
             multi_fidelity: Some(5.0e-3),
             newton_start: NewtonStart::Previous,
+            adaptive_kappa: true,
+            max_kin_rounds: 32,
         }
     }
 
@@ -320,6 +327,8 @@ impl SolverOptions {
             friction_passes: 3,
             multi_fidelity: None,
             newton_start: NewtonStart::Previous,
+            adaptive_kappa: true,
+            max_kin_rounds: 32,
         }
     }
 }
@@ -329,7 +338,7 @@ impl SolverOptions {
     /// Keys: d_hat, dt_max, dt_min, adaptive_dt (0/1), err_tol, newton_tol_v, max_newton,
     /// linear (dense|pcg), pcg_tol, pcg_max_iters, precond (jacobi3|body_block),
     /// friction_passes, multi_fidelity (margin in m, 0 = off), newton_start
-    /// (previous|predictor|perturbed). Unknown keys panic.
+    /// (previous|predictor|perturbed), adaptive_kappa (0/1), max_kin_rounds. Unknown keys panic.
     pub fn from_kv<S: AsRef<str>>(args: &[S]) -> Self {
         let mut o = Self::fast();
         let kv: Vec<(String, String)> = args
@@ -366,6 +375,8 @@ impl SolverOptions {
                 "max_newton" => o.max_newton = f(v) as usize,
                 "friction_passes" => o.friction_passes = f(v) as usize,
                 "multi_fidelity" => o.multi_fidelity = if f(v) > 0.0 { Some(f(v)) } else { None },
+                "adaptive_kappa" => o.adaptive_kappa = f(v) != 0.0,
+                "max_kin_rounds" => o.max_kin_rounds = f(v) as usize,
                 "newton_start" => {
                     o.newton_start = match v.as_str() {
                         "previous" => NewtonStart::Previous,
@@ -467,8 +478,54 @@ struct FricTerm {
     lambda: f64,
     n: Vec3,
     anchor: Vec3,
+    /// Lagged slip speed that selected mu on the Stribeck curve.
+    slip_speed: f64,
     params: FrictionParams,
 }
+
+/// How lagged friction quantities depend on the step-start state in a differentiated trajectory.
+/// In both modes the friction anchors are part of the differentiated state (fresh anchors depend
+/// on the step-start state, carried ones on the return mapping), and the set of friction contacts
+/// of each step is fixed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LagMode {
+    /// Normal force, normal and Stribeck slip speed are constants of each step (mu keeps its
+    /// dependence on the friction parameter).
+    Frozen,
+    /// Normal force, normal and Stribeck slip speed are functions of the step-start state and
+    /// of the parameters (kappa scales the normal force).
+    Differentiated,
+}
+
+/// Parameters a trajectory can be differentiated with respect to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Param {
+    /// Friction of a shape: mu_static and mu_kinetic scaled together; the value is mu_static.
+    Friction(ShapeSrc),
+    /// Barrier stiffness kappa (requires adaptive_kappa = false).
+    Kappa,
+    /// Mass of a body at fixed shape of its mass distribution (second moments scale with it).
+    Mass(usize),
+}
+
+#[derive(Clone)]
+struct TapeStep {
+    h: f64,
+    all_free: bool,
+    /// Per friction term: its anchor was carried from the previous step (else fresh at x_prev).
+    carried: Vec<bool>,
+    x_prev: Vec<Vec3>,
+    v_prev: Vec<Vec3>,
+    kp0: Vec<Pose>,
+    kp1: Vec<Pose>,
+    fric: Vec<FricTerm>,
+    x_new: Vec<Vec3>,
+}
+
+/// Friction terms recorded along a trajectory, replayable into another run (for checking the
+/// adjoint against finite differences of the same lagged model).
+#[derive(Clone)]
+pub struct LagTape(Arc<Vec<Vec<FricTerm>>>);
 
 struct StepCtx {
     h: f64,
@@ -500,6 +557,8 @@ pub struct World {
     points: Arc<Vec<PointSrc>>,
     pairs: Arc<Vec<(usize, ShapeSrc)>>,
     pub stats: Stats,
+    tape: Option<Vec<TapeStep>>,
+    replay: Option<(LagTape, LagMode, usize)>,
 }
 
 impl World {
@@ -526,6 +585,8 @@ impl World {
                 min_gap: f64::INFINITY,
                 ..Default::default()
             },
+            tape: None,
+            replay: None,
         }
     }
 
@@ -1134,7 +1195,7 @@ impl World {
         let d_close = self.d_close();
         let mut prev_min_d = f64::INFINITY;
         for it in 0..self.opts.max_newton {
-            if !self.kappa_balanced {
+            if self.opts.adaptive_kappa && !self.kappa_balanced {
                 let any_active = self
                     .pairs
                     .iter()
@@ -1196,7 +1257,7 @@ impl World {
                 .iter()
                 .map(|&(pi, s)| self.pair_distance(pi, s, x, &ctx.kin_pose))
                 .fold(f64::INFINITY, f64::min);
-            if prev_min_d < d_close && min_d < d_close && min_d < prev_min_d {
+            if self.opts.adaptive_kappa && prev_min_d < d_close && min_d < d_close && min_d < prev_min_d {
                 self.kappa = (2.0 * self.kappa).min(self.kappa_max());
             }
             prev_min_d = min_d;
@@ -1234,26 +1295,8 @@ impl World {
             if params.mu_static == 0.0 && params.mu_kinetic == 0.0 {
                 continue;
             }
-            let (d, gw, local) = self.pair_eval(pi, s, x_normal, kp_normal);
+            let (d, _, _) = self.pair_eval(pi, s, x_normal, kp_normal);
             if d <= 0.0 || d >= self.opts.d_hat {
-                continue;
-            }
-            let n = gw.normalized();
-            let rel_now = self.point_world(self.points[pi], x_normal, kp_normal)
-                - self.shape_point_world(s, local, x_normal, kp_normal);
-            let rel_ref = self.point_world(self.points[pi], x_vel_ref, kp_vel_ref)
-                - self.shape_point_world(s, local, x_vel_ref, kp_vel_ref);
-            let du = rel_now - rel_ref;
-            let slip_speed = (du - n * du.dot(n)).norm() / h;
-            let mu = params.mu_at_speed(slip_speed);
-            let params = FrictionParams {
-                mu_static: mu,
-                mu_kinetic: mu,
-                ..params
-            };
-            let (_, db, _) = ipc_barrier(d, self.opts.d_hat, self.kappa);
-            let lambda = -db * gw.norm();
-            if lambda <= 0.0 {
                 continue;
             }
             let anchor = match self.anchors.get(&idx) {
@@ -1263,15 +1306,98 @@ impl World {
                     self.to_shape_local(s, xp, x_start, kp_start)
                 }
             };
-            out.push(FricTerm {
-                pair: idx,
-                lambda,
-                n,
-                anchor,
-                params,
-            });
+            let ft = self.fric_term(idx, anchor, x_normal, kp_normal, x_vel_ref, kp_vel_ref, h);
+            if ft.lambda > 0.0 {
+                out.push(ft);
+            }
         }
         out
+    }
+
+    /// One lagged friction term of pair `idx` with a given anchor (lambda may be 0 out of range).
+    #[allow(clippy::too_many_arguments)]
+    fn fric_term(
+        &self,
+        idx: usize,
+        anchor: Vec3,
+        x_normal: &[Vec3],
+        kp_normal: &[Pose],
+        x_vel_ref: &[Vec3],
+        kp_vel_ref: &[Pose],
+        h: f64,
+    ) -> FricTerm {
+        let (pi, s) = self.pairs[idx];
+        let (d, gw, local) = self.pair_eval(pi, s, x_normal, kp_normal);
+        assert!(d > 0.0, "friction term at a penetrating configuration (d = {d:e})");
+        let n = gw.normalized();
+        let rel_now = self.point_world(self.points[pi], x_normal, kp_normal) - self.shape_point_world(s, local, x_normal, kp_normal);
+        let rel_ref = self.point_world(self.points[pi], x_vel_ref, kp_vel_ref) - self.shape_point_world(s, local, x_vel_ref, kp_vel_ref);
+        let du = rel_now - rel_ref;
+        let slip_speed = (du - n * du.dot(n)).norm() / h;
+        let (_, db, _) = ipc_barrier(d, self.opts.d_hat, self.kappa);
+        FricTerm {
+            pair: idx,
+            lambda: (-db * gw.norm()).max(0.0),
+            n,
+            anchor,
+            slip_speed,
+            params: self.lagged_mu(s, slip_speed),
+        }
+    }
+
+    fn lagged_mu(&self, s: ShapeSrc, slip_speed: f64) -> FrictionParams {
+        let params = self.shape_friction(s);
+        let mu = params.mu_at_speed(slip_speed);
+        FrictionParams {
+            mu_static: mu,
+            mu_kinetic: mu,
+            ..params
+        }
+    }
+
+    /// Elastoplastic return mapping: the anchor is dragged so the tangential offset at the end
+    /// of the step is at most eps_v * h.
+    fn return_map(&self, ft: &FricTerm, x: &[Vec3], kp: &[Pose], h: f64) -> Vec3 {
+        let (pi, s) = self.pairs[ft.pair];
+        let xp = self.point_world(self.points[pi], x, kp);
+        let xs = self.shape_point_world(s, ft.anchor, x, kp);
+        let u = xp - xs;
+        let u_t = u - ft.n * u.dot(ft.n);
+        let r = u_t.norm();
+        let eps_u = (ft.params.eps_v * h).max(1e-12);
+        if r > eps_u {
+            self.to_shape_local(s, xs + u_t * (1.0 - eps_u / r), x, kp)
+        } else {
+            ft.anchor
+        }
+    }
+
+    /// Anchor of a contact that has none yet: the touching point at the step start, in the
+    /// shape's frame.
+    fn fresh_anchor(&self, pair: usize, x: &[Vec3], kp: &[Pose]) -> Vec3 {
+        let (pi, s) = self.pairs[pair];
+        let xp = self.point_world(self.points[pi], x, kp);
+        self.to_shape_local(s, xp, x, kp)
+    }
+
+    /// A recorded friction term re-evaluated with `anchor` at (x_n, x_back = x_n - h v_n) under
+    /// `mode` with the current parameters.
+    #[allow(clippy::too_many_arguments)]
+    fn lag_term(&self, rec: &FricTerm, anchor: Vec3, x_n: &[Vec3], x_back: &[Vec3], kp0: &[Pose], h: f64, mode: LagMode) -> FricTerm {
+        match mode {
+            LagMode::Frozen => FricTerm {
+                anchor,
+                params: self.lagged_mu(self.pairs[rec.pair].1, rec.slip_speed),
+                ..*rec
+            },
+            LagMode::Differentiated => self.fric_term(rec.pair, anchor, x_n, kp0, x_back, kp0, h),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn lag_terms(&self, rec: &[FricTerm], anchors: &[Vec3], x_n: &[Vec3], v_n: &[Vec3], kp0: &[Pose], h: f64, mode: LagMode) -> Vec<FricTerm> {
+        let x_back: Vec<Vec3> = (0..x_n.len()).map(|i| x_n[i] - v_n[i] * h).collect();
+        rec.iter().zip(anchors).map(|(ft, &a)| self.lag_term(ft, a, x_n, &x_back, kp0, h, mode)).collect()
     }
 
     /// Move the free DOFs of `x` (the previous state) to the configured Newton start, cut back by
@@ -1425,8 +1551,20 @@ impl World {
         let mut ccd_limited = false;
         let mut fric_used: Vec<FricTerm> = Vec::new();
         if any_free {
-            let x_back: Vec<Vec3> = (0..nb).map(|i| self.x[i] - self.v[i] * h).collect();
-            let fric = self.friction_terms(&self.x, &kp0, &self.x, &kp0, &x_back, &kp0, h);
+            let fric = match &self.replay {
+                Some((tape, mode, k)) => {
+                    let rec = tape.0.get(*k).unwrap_or_else(|| panic!("lag replay has no step {k}"));
+                    let anchors: Vec<Vec3> = rec
+                        .iter()
+                        .map(|ft| self.anchors.get(&ft.pair).copied().unwrap_or_else(|| self.fresh_anchor(ft.pair, &self.x, &kp0)))
+                        .collect();
+                    self.lag_terms(rec, &anchors, &self.x, &self.v, &kp0, h, *mode)
+                }
+                None => {
+                    let x_back: Vec<Vec3> = (0..nb).map(|i| self.x[i] - self.v[i] * h).collect();
+                    self.friction_terms(&self.x, &kp0, &self.x, &kp0, &x_back, &kp0, h)
+                }
+            };
             let mut ctx = StepCtx {
                 h,
                 x_tilde,
@@ -1438,7 +1576,7 @@ impl World {
             // Kinematic homotopy: advance prescribed poses as far as is collision-free for the
             // current dynamic configuration, relax the dynamics, repeat until the target is reached.
             let mut s = 0.0_f64;
-            for _round in 0..32 {
+            for _round in 0..self.opts.max_kin_rounds {
                 let s_next = if nk == 0 { 1.0 } else { self.kin_advance(&x, &kp0, &kp1, s) };
                 let kp: Vec<Pose> = (0..nk).map(|k| Pose::lerp(&kp0[k], &kp1[k], s_next)).collect();
                 self.place_attached(&mut x, &kp);
@@ -1480,20 +1618,7 @@ impl World {
         // Elastoplastic return mapping of friction anchors
         let mut new_anchors = HashMap::new();
         for ft in &fric_used {
-            let (pi, s) = self.pairs[ft.pair];
-            let xp = self.point_world(self.points[pi], &x, &kp1);
-            let xs = self.shape_point_world(s, ft.anchor, &x, &kp1);
-            let u = xp - xs;
-            let u_t = u - ft.n * u.dot(ft.n);
-            let r = u_t.norm();
-            let eps_u = (ft.params.eps_v * h).max(1e-12);
-            let anchor = if r > eps_u {
-                let slip = u_t * (1.0 - eps_u / r);
-                self.to_shape_local(s, xs + slip, &x, &kp1)
-            } else {
-                ft.anchor
-            };
-            new_anchors.insert(ft.pair, anchor);
+            new_anchors.insert(ft.pair, self.return_map(ft, &x, &kp1, h));
         }
 
         // Velocities and backward Euler local error estimate 0.5 h |v_{n+1} - v_n|
@@ -1514,6 +1639,22 @@ impl World {
             }
         }
 
+        if let Some(tape) = &mut self.tape {
+            tape.push(TapeStep {
+                h,
+                all_free: free.iter().all(|&f| f),
+                carried: fric_used.iter().map(|ft| self.anchors.contains_key(&ft.pair)).collect(),
+                x_prev: self.x.clone(),
+                v_prev: self.v.clone(),
+                kp0: kp0.clone(),
+                kp1: kp1.clone(),
+                fric: fric_used.clone(),
+                x_new: x.clone(),
+            });
+        }
+        if let Some((_, _, k)) = &mut self.replay {
+            *k += 1;
+        }
         self.x = x;
         self.v = v_new;
         self.anchors = new_anchors;
@@ -1536,7 +1677,7 @@ impl World {
             .iter()
             .map(|&(pi, s)| self.pair_distance(pi, s, &self.x, &kp1))
             .fold(f64::INFINITY, f64::min);
-        if min_d < self.d_close() {
+        if self.opts.adaptive_kappa && min_d < self.d_close() {
             self.kappa = (2.0 * self.kappa).min(self.kappa_max());
         }
         Ok((err, ccd_limited))
@@ -1654,6 +1795,254 @@ impl World {
                 self.stats.min_gap = g;
             }
         }
+    }
+
+    // ----- differentiable trajectories -----
+
+    /// Start recording the trajectory for `adjoint`. Requires a fixed step, fixed kappa, no
+    /// multi-fidelity and one friction pass, so every step is one converged minimisation.
+    pub fn record_tape(&mut self) {
+        assert!(!self.opts.adaptive_dt, "record_tape: adaptive_dt must be off (fixed steps)");
+        assert!(!self.opts.adaptive_kappa, "record_tape: adaptive_kappa must be off (kappa is a parameter)");
+        assert!(self.opts.multi_fidelity.is_none(), "record_tape: multi_fidelity must be off");
+        assert_eq!(self.opts.friction_passes, 1, "record_tape: friction_passes must be 1");
+        self.tape = Some(Vec::new());
+    }
+
+    /// The friction terms recorded so far, for `replay_lag` in another run.
+    pub fn lag_tape(&self) -> LagTape {
+        let tape = self.tape.as_ref().expect("lag_tape: no tape recorded");
+        LagTape(Arc::new(tape.iter().map(|s| s.fric.clone()).collect()))
+    }
+
+    /// Replace the lagged friction terms of every following step by the recorded ones,
+    /// re-evaluated under `mode` (finite-difference check of the adjoint's lagged model).
+    pub fn replay_lag(&mut self, tape: LagTape, mode: LagMode) {
+        self.replay = Some((tape, mode, 0));
+    }
+
+    pub fn param_value(&self, p: Param) -> f64 {
+        match p {
+            Param::Friction(s) => self.shape_friction(s).mu_static,
+            Param::Kappa => self.kappa,
+            Param::Mass(b) => self.bodies[b].mass,
+        }
+    }
+
+    pub fn set_param(&mut self, p: Param, v: f64) {
+        assert!(v > 0.0 && v.is_finite(), "set_param {p:?}: value {v} must be positive");
+        let scale = v / self.param_value(p);
+        match p {
+            Param::Friction(s) => {
+                let f = match s {
+                    ShapeSrc::Static(i) => &mut self.statics[i].friction,
+                    ShapeSrc::Kin(k) => &mut self.kinematics[k].friction,
+                    ShapeSrc::Body(b) => &mut self.bodies[b].friction,
+                };
+                f.mu_static *= scale;
+                f.mu_kinetic *= scale;
+            }
+            Param::Kappa => {
+                assert!(!self.opts.adaptive_kappa, "set_param Kappa: adaptive_kappa must be off");
+                self.kappa = v;
+            }
+            Param::Mass(b) => {
+                let body = &mut self.bodies[b];
+                body.mass = v;
+                for s in body.second_moments.iter_mut() {
+                    *s *= scale;
+                }
+            }
+        }
+    }
+
+    /// Gradient of the incremental potential of a recorded step at x_new, with the inertial
+    /// predictor and the lagged friction terms (given anchors) rebuilt from (x_n, v_n) under `mode`.
+    fn step_residual(&self, st: &TapeStep, x_new: &[Vec3], x_n: &[Vec3], v_n: &[Vec3], anchors: &[Vec3], mode: LagMode) -> Vec<f64> {
+        let nb = self.n_blocks();
+        let h = st.h;
+        let mut x_tilde: Vec<Vec3> = (0..nb).map(|i| x_n[i] + v_n[i] * h).collect();
+        for b in 0..self.bodies.len() {
+            x_tilde[4 * b] += self.gravity * (h * h);
+        }
+        for fb in &self.fems {
+            for i in 0..fb.mesh.pos.len() {
+                x_tilde[fb.offset + i] += self.gravity * (h * h);
+            }
+        }
+        let ctx = StepCtx {
+            h,
+            x_tilde,
+            free: vec![true; nb],
+            kin_pose: st.kp1.clone(),
+            fric: self.lag_terms(&st.fric, anchors, x_n, v_n, &st.kp0, h, mode),
+        };
+        let (e, g, _) = self.assemble(&ctx, x_new, false);
+        assert!(e.is_finite(), "step_residual: infeasible configuration");
+        g.iter().flat_map(|v| v.0).collect()
+    }
+
+    /// Return-mapped anchor of friction term j of a recorded step.
+    #[allow(clippy::too_many_arguments)]
+    fn step_anchor_update(&self, st: &TapeStep, j: usize, x_new: &[Vec3], anchor: Vec3, x_n: &[Vec3], v_n: &[Vec3], mode: LagMode) -> Vec3 {
+        let x_back: Vec<Vec3> = (0..x_n.len()).map(|i| x_n[i] - v_n[i] * st.h).collect();
+        let ft = self.lag_term(&st.fric[j], anchor, x_n, &x_back, &st.kp0, st.h, mode);
+        self.return_map(&ft, x_new, &st.kp1, st.h)
+    }
+
+    /// Discrete adjoint of the recorded trajectory: given dL/dx_N and dL/dv_N at the final state,
+    /// returns dL/dp for each parameter. Each step x_{n+1} solves R = grad E(x_{n+1}; x_n, v_n,
+    /// a_n, p) = 0, so by the implicit function theorem
+    /// dx_{n+1} = -H^-1 (R_xn dx_n + R_vn dv_n + R_a da_n + R_p dp), with H the exact
+    /// (unprojected) Hessian. The friction anchors a_n are part of the state: a fresh anchor is a
+    /// function of x_n, a carried one is the previous step's return mapping of (x_n, a_{n-1}).
+    /// H, the mixed partials and the anchor Jacobians are central differences of the analytic
+    /// gradient and of the return mapping. Lagged normal force, normal and slip speed follow `mode`.
+    pub fn adjoint(&self, dl_dx: &[Vec3], dl_dv: &[Vec3], params: &[Param], mode: LagMode) -> Vec<f64> {
+        let tape = self.tape.as_ref().expect("adjoint: no tape recorded (call record_tape first)");
+        let nb = self.n_blocks();
+        let n = 3 * nb;
+        assert!(dl_dx.len() == nb && dl_dv.len() == nb, "adjoint: dl_dx and dl_dv need one 3-vector per block");
+        let mut ax: Vec<f64> = dl_dx.iter().flat_map(|v| v.0).collect();
+        let mut av: Vec<f64> = dl_dv.iter().flat_map(|v| v.0).collect();
+        // Adjoint of the anchors carried into the next step, by pair (none after the last step).
+        let mut ac: HashMap<usize, [f64; 3]> = HashMap::new();
+        let mut grad = vec![0.0; params.len()];
+        let eps_of = |i: usize| -> f64 {
+            let b = i / 3;
+            if b < 4 * self.bodies.len() && b % 4 != 0 {
+                1e-10 / self.bodies[b / 4].radius
+            } else {
+                1e-10
+            }
+        };
+        let eps_a = 1e-10;
+        let pert = |v: &[Vec3], i: usize, d: f64| -> Vec<Vec3> {
+            let mut out = v.to_vec();
+            out[i / 3].0[i % 3] += d;
+            out
+        };
+        let pert_a = |a: &[Vec3], j: usize, c: usize, d: f64| -> Vec<Vec3> {
+            let mut out = a.to_vec();
+            out[j].0[c] += d;
+            out
+        };
+        // Worlds with each parameter moved by +-d (residuals are linear in every parameter).
+        let perturbed_worlds: Vec<(World, World, f64)> = params
+            .iter()
+            .map(|&p| {
+                let v0 = self.param_value(p);
+                let d = 1e-5 * v0;
+                let mut wp = self.clone();
+                wp.tape = None;
+                let mut wm = wp.clone();
+                wp.set_param(p, v0 + d);
+                wm.set_param(p, v0 - d);
+                (wp, wm, d)
+            })
+            .collect();
+        for st in tape.iter().rev() {
+            assert!(st.all_free, "adjoint: steps with pinned or coarse DOFs are not supported");
+            let h = st.h;
+            let (xn, vn, x1) = (&st.x_prev, &st.v_prev, &st.x_new);
+            let anchors: Vec<Vec3> = st.fric.iter().map(|ft| ft.anchor).collect();
+            let nt = anchors.len();
+            // Anchor adjoints of this step's terms: carried-out anchors are return maps
+            // U_j(x_new, a_j, x_n, v_n); push their adjoint onto x_new, a_j, x_n, v_n.
+            let mut aa = vec![[0.0f64; 3]; nt];
+            let mut ax_n = vec![0.0; n];
+            let mut av_n = vec![0.0; n];
+            for (j, ft) in st.fric.iter().enumerate() {
+                let Some(g) = ac.get(&ft.pair) else { continue };
+                let u = |xw: &[Vec3], a: Vec3, xp: &[Vec3], vp: &[Vec3]| self.step_anchor_update(st, j, xw, a, xp, vp, mode);
+                for i in 0..n {
+                    let e = eps_of(i);
+                    let dxw = (u(&pert(x1, i, e), anchors[j], xn, vn) - u(&pert(x1, i, -e), anchors[j], xn, vn)) * (0.5 / e);
+                    ax[i] += dxw.dot(Vec3(*g));
+                    if mode == LagMode::Differentiated {
+                        let dxn = (u(x1, anchors[j], &pert(xn, i, e), vn) - u(x1, anchors[j], &pert(xn, i, -e), vn)) * (0.5 / e);
+                        let dvn = (u(x1, anchors[j], xn, &pert(vn, i, e / h)) - u(x1, anchors[j], xn, &pert(vn, i, -e / h))) * (0.5 * h / e);
+                        ax_n[i] += dxn.dot(Vec3(*g));
+                        av_n[i] += dvn.dot(Vec3(*g));
+                    }
+                }
+                for c in 0..3 {
+                    let mut ap = anchors[j];
+                    let mut am = anchors[j];
+                    ap.0[c] += eps_a;
+                    am.0[c] -= eps_a;
+                    let da = (u(x1, ap, xn, vn) - u(x1, am, xn, vn)) * (0.5 / eps_a);
+                    aa[j][c] += da.dot(Vec3(*g));
+                }
+            }
+            // Columns of H = dR/dx_new, Jx = dR/dx_n, Jv = dR/dv_n.
+            let r = |xw: &[Vec3], xp: &[Vec3], vp: &[Vec3], a: &[Vec3]| self.step_residual(st, xw, xp, vp, a, mode);
+            let mut hmat = vec![0.0; n * n];
+            let mut jx = vec![0.0; n * n];
+            let mut jv = vec![0.0; n * n];
+            for i in 0..n {
+                let e = eps_of(i);
+                let cols = [
+                    (r(&pert(x1, i, e), xn, vn, &anchors), r(&pert(x1, i, -e), xn, vn, &anchors), e),
+                    (r(x1, &pert(xn, i, e), vn, &anchors), r(x1, &pert(xn, i, -e), vn, &anchors), e),
+                    (r(x1, xn, &pert(vn, i, e / h), &anchors), r(x1, xn, &pert(vn, i, -e / h), &anchors), e / h),
+                ];
+                for (m, (rp, rm, d)) in [&mut hmat, &mut jx, &mut jv].into_iter().zip(cols) {
+                    for row in 0..n {
+                        m[row * n + i] = (rp[row] - rm[row]) / (2.0 * d);
+                    }
+                }
+            }
+            // w = H^-T (dL/dx_{n+1} + dL/dv_{n+1} / h)
+            let c: Vec<f64> = (0..n).map(|i| ax[i] + av[i] / h).collect();
+            let mut ht = vec![0.0; n * n];
+            for row in 0..n {
+                for k in 0..n {
+                    ht[k * n + row] = hmat[row * n + k];
+                }
+            }
+            let w = solve_dense_lu(&ht, &c, n);
+            let wdot = |rp: &[f64], rm: &[f64], d: f64| -> f64 { (0..n).map(|row| w[row] * (rp[row] - rm[row]) / (2.0 * d)).sum() };
+            for (pi, (wp, wm, d)) in perturbed_worlds.iter().enumerate() {
+                let rp = wp.step_residual(st, x1, xn, vn, &anchors, mode);
+                let rm = wm.step_residual(st, x1, xn, vn, &anchors, mode);
+                grad[pi] -= wdot(&rp, &rm, *d);
+            }
+            for j in 0..nt {
+                for cc in 0..3 {
+                    let rp = r(x1, xn, vn, &pert_a(&anchors, j, cc, eps_a));
+                    let rm = r(x1, xn, vn, &pert_a(&anchors, j, cc, -eps_a));
+                    aa[j][cc] -= wdot(&rp, &rm, eps_a);
+                }
+            }
+            for i in 0..n {
+                let mut sx = 0.0;
+                let mut sv = 0.0;
+                for row in 0..n {
+                    sx += jx[row * n + i] * w[row];
+                    sv += jv[row * n + i] * w[row];
+                }
+                ax_n[i] += -sx - av[i] / h;
+                av_n[i] += -sv;
+            }
+            // Term anchors: carried ones pass their adjoint to the previous step's return map,
+            // fresh ones are functions of x_n.
+            ac = HashMap::new();
+            for (j, ft) in st.fric.iter().enumerate() {
+                if st.carried[j] {
+                    ac.insert(ft.pair, aa[j]);
+                } else {
+                    for i in 0..n {
+                        let e = eps_of(i);
+                        let da = (self.fresh_anchor(ft.pair, &pert(xn, i, e), &st.kp0) - self.fresh_anchor(ft.pair, &pert(xn, i, -e), &st.kp0)) * (0.5 / e);
+                        ax_n[i] += da.dot(Vec3(aa[j]));
+                    }
+                }
+            }
+            ax = ax_n;
+            av = av_n;
+        }
+        grad
     }
 
     /// Run `f` on an independent copy of this world for every parameter set, in parallel threads.

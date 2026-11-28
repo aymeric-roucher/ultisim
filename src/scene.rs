@@ -1514,6 +1514,36 @@ pub fn world_planar_push(
     opts: SolverOptions,
 ) -> (PlanarPushResult, crate::world::Stats) {
     let t0 = Instant::now();
+    let (mut w, k) = push_world(obj_init_xy, obj_init_theta, tip_traj_xy[0], half_extents, mass, pusher_radius, mu_table, mu_pusher, opts);
+    drive_push(&mut w, k, tip_traj_xy, dt);
+    let p = w.body_pos(0);
+    let a = w.body_mat(0);
+    let wall = t0.elapsed().as_secs_f64().max(1e-9);
+    (
+        PlanarPushResult {
+            final_xy: [p.0[0], p.0[1]],
+            final_theta: a.0[1][0].atan2(a.0[0][0]),
+            min_gap_m: w.stats.min_gap,
+            steps_per_sec: tip_traj_xy.len().saturating_sub(1) as f64 / wall,
+        },
+        w.stats.clone(),
+    )
+}
+
+/// The MIT Push World at t = 0: table (static 0, friction mu_table), block (body 0, its shape
+/// carries the pusher friction mu_pusher) and the pusher (kinematic, returned index).
+#[allow(clippy::too_many_arguments)]
+pub fn push_world(
+    obj_init_xy: [f64; 2],
+    obj_init_theta: f64,
+    tip0_xy: [f64; 2],
+    half_extents: [f64; 2],
+    mass: f64,
+    pusher_radius: f64,
+    mu_table: f64,
+    mu_pusher: f64,
+    opts: SolverOptions,
+) -> (World, usize) {
     let [hx, hy] = half_extents;
     let hz = 0.0065;
     let mut samples = Vec::with_capacity(16);
@@ -1560,7 +1590,7 @@ pub fn world_planar_push(
     // initial pose out along the contact normal so every rim sample starts at 0.5 d_hat or more.
     let rot0 = Mat3::rot_z(obj_init_theta);
     let mut pos0 = Vec3::new(obj_init_xy[0], obj_init_xy[1], hz + 0.5 * opts.d_hat);
-    let tip0 = Vec3::new(tip_traj_xy[0][0], tip_traj_xy[0][1], hz);
+    let tip0 = Vec3::new(tip0_xy[0], tip0_xy[1], hz);
     let box_sdf = BoxShape { half: Vec3::new(hx, hy, hz) };
     for _ in 0..4 {
         let (d, n_world) = ring
@@ -1579,24 +1609,86 @@ pub fn world_planar_push(
     let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
     w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), table_fric);
     w.add_body(block, Pose::new(rot0, pos0), Vec3::ZERO, Vec3::ZERO);
-    let tip_pose = |p: [f64; 2]| Pose::new(Mat3::IDENTITY, Vec3::new(p[0], p[1], hz));
-    let k = w.add_kinematic(ring, None, push_fric, pusher_radius, tip_pose(tip_traj_xy[0]));
-    let n_steps = tip_traj_xy.len().saturating_sub(1);
-    for s in 0..n_steps {
-        let t_next = (s + 1) as f64 * dt;
-        w.set_kinematic_target(k, tip_pose(tip_traj_xy[s + 1]), t_next);
-        w.advance_to(t_next);
+    let k = w.add_kinematic(ring, None, push_fric, pusher_radius, Pose::new(Mat3::IDENTITY, tip0));
+    (w, k)
+}
+
+/// Drive the pusher of a `push_world` through the recorded tip positions (sample period dt).
+pub fn drive_push(w: &mut World, k: usize, tip_traj_xy: &[[f64; 2]], dt: f64) {
+    let hz = w.kin_pose(k, w.time).t.0[2];
+    for s in 1..tip_traj_xy.len() {
+        let p = tip_traj_xy[s];
+        w.set_kinematic_target(k, Pose::new(Mat3::IDENTITY, Vec3::new(p[0], p[1], hz)), s as f64 * dt);
+        w.advance_to(s as f64 * dt);
     }
+}
+
+/// Cube (20 mm, 0.1 kg) sliding on a table at 0.3 m/s along x with Stribeck friction
+/// (mu_static 0.35, mu_kinetic 0.30) on the table.
+pub fn sliding_block_world(opts: SolverOptions) -> World {
+    let half: f64 = 0.01;
+    let mass: f64 = 0.1;
+    let mut samples = Vec::new();
+    for &sx in &[-1.0, 1.0] {
+        for &sy in &[-1.0, 1.0] {
+            for &sz in &[-1.0, 1.0] {
+                samples.push(Vec3::new(sx * half, sy * half, sz * half));
+            }
+        }
+    }
+    let i = mass * (2.0 * half).powi(2) / 6.0;
+    let fric = FrictionParams {
+        mu_static: 0.35,
+        mu_kinetic: 0.30,
+        v_stribeck: 0.05,
+        eps_v: 1e-4,
+    };
+    let body = Body::from_inertia(mass, [i, i, i], (2.0 * half).powi(3), 1e8, samples, None, fric, half * 1.7321);
+    let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+    w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), fric);
+    w.add_body(body, Pose::new(Mat3::IDENTITY, Vec3::new(0.0, 0.0, half + 0.5 * opts.d_hat)), Vec3::new(0.3, 0.0, 0.0), Vec3::new(0.0, 0.0, 2.0));
+    w
+}
+
+/// MIT Push normalised final-pose error e = |SE(2) error| / d_norm (the UltiBench similarity is
+/// 1 - e) and its gradient with respect to (mu_table, mu_pusher) by the discrete adjoint of the
+/// World trajectory. `opts` must allow `World::record_tape`; kappa is fixed at `kappa`.
+/// Returns (e, [de/dmu_table, de/dmu_pusher], final [x, y, theta], stats).
+#[allow(clippy::too_many_arguments)]
+pub fn world_push_grad(
+    obj_init_xy: [f64; 2],
+    obj_init_theta: f64,
+    tip_traj_xy: &[[f64; 2]],
+    dt: f64,
+    mu_table: f64,
+    mu_pusher: f64,
+    kappa: f64,
+    gt_final: [f64; 3],
+    d_norm: f64,
+    opts: SolverOptions,
+    mode: crate::world::LagMode,
+) -> (f64, [f64; 2], [f64; 3], crate::world::Stats) {
+    use crate::world::{Param, ShapeSrc};
+    let (mut w, k) = push_world(obj_init_xy, obj_init_theta, tip_traj_xy[0], [0.045, 0.045], 0.837, 0.00475, mu_table, mu_pusher, opts);
+    w.set_param(Param::Kappa, kappa);
+    w.record_tape();
+    drive_push(&mut w, k, tip_traj_xy, dt);
     let p = w.body_pos(0);
-    let a = w.body_mat(0);
-    let wall = t0.elapsed().as_secs_f64().max(1e-9);
-    (
-        PlanarPushResult {
-            final_xy: [p.0[0], p.0[1]],
-            final_theta: a.0[1][0].atan2(a.0[0][0]),
-            min_gap_m: w.stats.min_gap,
-            steps_per_sec: n_steps as f64 / wall,
-        },
-        w.stats.clone(),
-    )
+    let a0 = w.x[1];
+    let th = a0.0[1].atan2(a0.0[0]);
+    let r_edge = 0.045;
+    let dth = (th - gt_final[2] + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    let (dx, dy) = (p.0[0] - gt_final[0], p.0[1] - gt_final[1]);
+    let se2 = (dx * dx + dy * dy + r_edge * r_edge * dth * dth).sqrt();
+    assert!(se2 > 0.0, "world_push_grad: zero error, gradient undefined");
+    let e = se2 / d_norm;
+    let mut dl = vec![Vec3::ZERO; w.x.len()];
+    dl[0] = Vec3::new(dx, dy, 0.0) * (1.0 / (se2 * d_norm));
+    // theta = atan2(a0_y, a0_x)
+    let rr = a0.0[0] * a0.0[0] + a0.0[1] * a0.0[1];
+    let de_dth = r_edge * r_edge * dth / (se2 * d_norm);
+    dl[1] = Vec3::new(-a0.0[1] / rr, a0.0[0] / rr, 0.0) * de_dth;
+    let zero = vec![Vec3::ZERO; w.x.len()];
+    let g = w.adjoint(&dl, &zero, &[Param::Friction(ShapeSrc::Static(0)), Param::Friction(ShapeSrc::Body(0))], mode);
+    (e, [g[0], g[1]], [p.0[0], p.0[1], th], w.stats.clone())
 }
