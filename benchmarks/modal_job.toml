@@ -1,0 +1,16 @@
+# Integration track job for the combined Modal runner (A10G container; every simulator here runs on CPU).
+# Needs, beside the repo: data/mit_push_rect1_json.zip, data/real_peg_hex_insertion.zip,
+# data/copper_rings_insertion.zip, data/reality_check_real/ (data/, annotations/, conversion_provenance.json and
+# bolt_to_tray/*.json), and reality-check-contestant-pack/ next to the checkout (rc_engine and its fastener assets).
+name = "integration_ultibench_world_and_cell"
+command = "cargo build --release --bin ultisim_bench && python benchmarks/ultibench.py --jobs 5 --machine 'Modal A10G' && python benchmarks/real_reality_check.py --machine 'Modal A10G'"
+outputs = [
+  "benchmarks/ultibench_results.json",
+  "benchmarks/ultibench_results.md",
+  "benchmarks/results_real_reality_check.json",
+  "benchmarks/real_reality_check_splits.json",
+]
+parallel_units = "UltiBench: 5 cases in parallel processes (select one with --cases NAME; World runners use ULTIBENCH_WORLD_JOBS=8 processes each). real_reality_check.py: one process (ultisim legacy and MuJoCo stock and tuned, fit on train)."
+expected_minutes = 60
+needs_gpu = false
+skip = false
