@@ -34,7 +34,7 @@ from chart_theme import (
     ISAAC,
     LABEL_SIZE,
     MUJOCO,
-    MUTED,
+    footnote,
     ULTISIM,
     add_title,
     clean_axis,
@@ -585,7 +585,7 @@ def plot_headline(summary: dict) -> None:
                    color=MUJOCO)
     clean_axis(ax_sc, "x", [ul_ms, mj_ms], scale="log", unit=" ms")
     clean_axis(ax_sc, "y", [ul_sim, mj_sim], unit="%")
-    ax_sc.text(0.03, 0.03, "Better: up and left", transform=ax_sc.transAxes, ha="left", va="bottom",
+    ax_sc.text(0.03, 0.03, "\u2196 Better: up and left", transform=ax_sc.transAxes, ha="left", va="bottom",
                fontsize=ANNOT_SIZE, color=ISAAC, fontweight="bold")
     ax_sc.set_xlabel("Median wall time per trial (log scale)")
     ax_sc.set_ylabel("Macro motion similarity to real robot")
@@ -617,12 +617,11 @@ def plot_headline(summary: dict) -> None:
     top = add_title(
         fig,
         f"At balanced settings Ultisim matches reality {ul_sim - mj_sim:.0f} points better than MuJoCo 4.0.1 "
-        f"and runs {mj_ms / ul_ms:.1f}x faster (median)",
-        f"Macro similarity {ul_sim:.1f}% vs {mj_sim:.1f}% over {n_tot} held-out tests in {len(ordered)} regimes, "
-        "both on Apple M4. Timings come from the benchmarks/ultibench.py run, separate from the profile sweep.",
+        f"with a {mj_ms / ul_ms:.1f}x shorter median trial time",
+        f"Macro similarity is the unweighted mean of the {len(ordered)} regime scores ({ul_sim:.1f}% vs {mj_sim:.1f}%; "
+        f"{n_tot} held-out tests, Apple M4). Timings from the benchmarks/ultibench.py run.",
     )
-    fig.text(0.02, 0.015, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.",
-             fontsize=ANNOT_SIZE - 1.5, color=MUTED, ha="left", va="bottom")
+    footnote(fig, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.")
     fig.subplots_adjust(left=0.07, right=0.94, top=top - 0.08, bottom=0.15)
     save(fig, "ultibench_headline_scatter")
 

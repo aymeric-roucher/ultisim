@@ -20,7 +20,7 @@ ASSETS.mkdir(exist_ok=True)
 
 BG = "#FFFFFF"
 INK = "#1A1A1A"        # titles, spines, ticks, tick labels
-MUTED = "#4A4A4A"      # subtitles and notes (still 9:1 contrast on white)
+MUTED = "#383838"      # subtitles and notes (11:1 contrast on white)
 GRID = "#E4E2DD"
 
 ULTISIM = "#C8553D"    # terracotta
@@ -31,18 +31,20 @@ LOSS_WASH = "#FBEFEC"
 
 CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     # key: (label, colour, marker)
-    "mit_push": ("Real MIT push", "#2F6DB5", "o"),
-    "copper_rings": ("Real Franka ring insert", "#C8553D", "s"),
+    # Okabe-Ito based, avoiding the Ultisim terracotta and MuJoCo navy used for simulators
+    "mit_push": ("Real MIT push", "#3A9AD9", "o"),
+    "copper_rings": ("Real Franka ring insert", "#E69F00", "s"),
     "ur12e_gripper": ("Real UR12e gripper", "#7A4FA0", "^"),
-    "leaning_bolt": ("Leaning bolt 60 s creep", "#2E8B57", "D"),
-    "parallel_pinch": ("2F-140 pinch with FEM pad", "#B8336A", "P"),
+    "leaning_bolt": ("Leaning bolt 60 s creep", "#009E73", "D"),
+    "parallel_pinch": ("2F-140 pinch with FEM pad", "#CC79A7", "P"),
 }
 
 TITLE_SIZE = 17
-SUBTITLE_SIZE = 12.5
+SUBTITLE_SIZE = 14
 LABEL_SIZE = 13.5
 TICK_SIZE = 12.5
 ANNOT_SIZE = 12
+FOOTNOTE_SIZE = 12.5
 SPINE_WIDTH = 1.6
 
 plt.rcParams.update(
@@ -107,13 +109,28 @@ def fmt_number(v: float) -> str:
     return f"{v:.{decimals}f}".rstrip("0").rstrip(".")
 
 
-def tick_label(v: float, unit: str) -> str:
-    """Tick text: powers of ten below 0.01 as 10^k, milliseconds of 1000 or more as seconds."""
+def tick_label(v: float, unit: str, decimals: int | None = None, powers: bool = False) -> str:
+    """Tick text. `decimals` fixes linear precision; `powers` writes every power of ten except 1 and 10 as 10^k."""
+    if powers and v > 0 and round(math.log10(v)) not in (0, 1):
+        return f"$10^{{{round(math.log10(v))}}}${unit}"
     if unit == " ms" and v >= 1000:
         return f"{fmt_number(v / 1000)} s"
-    if 0 < abs(v) < 0.01 and math.isclose(math.log10(abs(v)), round(math.log10(abs(v)))):
-        return f"$10^{{{round(math.log10(abs(v)))}}}${unit}"
+    if decimals is not None:
+        return f"{v:,.{decimals}f}{unit}"
     return f"{fmt_number(v)}{unit}"
+
+
+def ratio_label(r: float) -> str:
+    """Two significant digits; below 0.01 written as m x 10^k."""
+    r = round_sig(r)
+    if r >= 0.01:
+        return f"{fmt_number(r)}x"
+    k = math.floor(math.log10(r))
+    return f"${fmt_number(round_sig(r / 10.0 ** k))}\\times10^{{{k}}}$x"
+
+
+def footnote(fig: plt.Figure, text: str, x: float = 0.02) -> None:
+    fig.text(x, 0.015, text, fontsize=FOOTNOTE_SIZE, color=MUTED, ha="left", va="bottom")
 
 
 def round_sig(v: float, sig: int = 2) -> float:
@@ -140,7 +157,9 @@ def clean_axis(
             k0, k1 = math.ceil(math.log10(lo) - 1e-9), math.floor(math.log10(hi) + 1e-9)
             stride = max(1, math.ceil((k1 - k0) / max_intervals))
             ticks = [10.0 ** k for k in range(k0, k1 + 1, stride)]
+            powers = k1 - k0 >= 4
         else:
+            powers = False
             ticks = [m * 10.0 ** k for k in range(math.floor(math.log10(lo)), math.ceil(math.log10(hi)) + 1)
                      for m in (1, 2, 5) if lo * (1 - 1e-9) <= m * 10.0 ** k <= hi * (1 + 1e-9)]
         target.set_major_locator(mticker.FixedLocator(ticks))
@@ -150,8 +169,11 @@ def clean_axis(
         lo, hi, step = nice_linear_limits(vmin, vmax, max_intervals)
         n = round((hi - lo) / step)
         target.set_major_locator(mticker.FixedLocator([lo + i * step for i in range(n + 1)]))
+        decimals = max(0, -math.floor(math.log10(step) + 1e-9))
+        target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit, decimals=decimals)))
     set_lim(lo, hi)
-    target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit)))
+    if scale == "log":
+        target.set_major_formatter(mticker.FuncFormatter(lambda v, _: tick_label(v, unit, powers=powers)))
 
 
 def add_title(fig: plt.Figure, title: str, subtitle: str, x: float = 0.02) -> float:

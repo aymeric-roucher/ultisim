@@ -19,7 +19,7 @@ import matplotlib.pyplot as plt
 import mujoco
 import numpy as np
 
-from chart_theme import ANNOT_SIZE, INK, LABEL_SIZE, MUJOCO, MUTED, ULTISIM, add_title, clean_axis, save, style_axes
+from chart_theme import ANNOT_SIZE, INK, LABEL_SIZE, MUJOCO, ULTISIM, add_title, clean_axis, footnote, save, style_axes
 
 from compare_vs_mujoco import (
     BIN,
@@ -163,16 +163,15 @@ def plot_scatter(
     pinch_ul: list[dict],
     pinch_mj: list[dict],
 ) -> None:
-    fig, axes = plt.subplots(1, 3, figsize=(15, 6.4), gridspec_kw={"wspace": 0.34})
+    fig, axes = plt.subplots(1, 3, figsize=(14, 6.6), gridspec_kw={"wspace": 0.34})
 
-    def panel(ax: plt.Axes, ul: list[dict], mj: list[dict], key: str, title: str, ylabel: str, mean: bool) -> None:
+    def panel(ax: plt.Axes, ul: list[dict], mj: list[dict], key: str, title: str, ylabel: str) -> None:
         style_axes(ax)
         for pts, color, marker, z in ((mj, MUJOCO, "s", 3), (ul, ULTISIM, "o", 4)):
             ax.scatter([p["wall_ms"] for p in pts], [p[key] for p in pts], c=color, marker=marker,
-                       alpha=0.6 if mean else 0.9, s=60, edgecolors="white", linewidths=0.6, zorder=z + 8, clip_on=False)
-            if mean:
-                ax.scatter([np.mean([p["wall_ms"] for p in pts])], [np.mean([p[key] for p in pts])], c=color,
-                           marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=14, clip_on=False)
+                       alpha=0.65, s=70, edgecolors="white", linewidths=0.6, zorder=z + 8, clip_on=False)
+            ax.scatter([np.mean([p["wall_ms"] for p in pts])], [np.mean([p[key] for p in pts])], c=color,
+                       marker="D", s=170, edgecolors=INK, linewidths=1.5, zorder=14, clip_on=False)
         clean_axis(ax, "x", [p["wall_ms"] for p in ul + mj], scale="log", unit=" ms")
         clean_axis(ax, "y", [0.0] + [p[key] for p in ul + mj], max_intervals=6)
         ax.set_title(title, fontsize=LABEL_SIZE + 0.5, color=INK, loc="left", pad=12)
@@ -180,11 +179,11 @@ def plot_scatter(
         ax.set_ylabel(ylabel)
 
     panel(axes[0], mit_ul, mit_mj, "pos_err_mm", f"Real MIT push ({len(mit_ul)} trials)",
-          "Final position error vs real (mm)", True)
+          "Final position error vs real (mm)")
     panel(axes[1], lean_ul, lean_mj, "drift_deg", f"Leaning M24 bolt, 60 s ({len(lean_ul)} tilts)",
-          "Friction angle drift (deg; real is 0)", False)
+          "Friction angle drift vs real (deg)")
     panel(axes[2], pinch_ul, pinch_mj, "tilt_deg", f"2F-140 pinch, 10 to 50 N ({len(pinch_ul)} forces)",
-          "Pad tilt error (deg; real is below 0.5)", False)
+          "Pad tilt error vs real (deg)")
 
     top = add_title(
         fig,
@@ -205,8 +204,8 @@ def plot_scatter(
         loc="upper left", bbox_to_anchor=(0.015, top), ncol=3, frameon=False, fontsize=ANNOT_SIZE,
         borderaxespad=0, handletextpad=0.3, columnspacing=1.6,
     )
-    fig.text(0.015, 0.015, "Isaac Sim (PhysX 5) pending: needs a Linux NVIDIA GPU run of benchmarks/compare_vs_isaac.py.",
-             fontsize=ANNOT_SIZE - 1.5, color=MUTED, ha="left", va="bottom")
+    footnote(fig, "Real bolt drift is 0 deg; real pad tilt is below 0.5 deg. Isaac Sim (PhysX 5) pending a Linux NVIDIA "
+             "GPU run of benchmarks/compare_vs_isaac.py.", x=0.015)
     fig.subplots_adjust(left=0.06, right=0.97, top=top - 0.15, bottom=0.16)
     save(fig, "scatter_duration_vs_perf")
 
