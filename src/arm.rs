@@ -122,23 +122,8 @@ pub fn arm_body_poses(q: &[f64; 6]) -> [Pose; 11] {
     out
 }
 
-/// World (UR base_link) poses of the six joint bodies after their rotation, then tool0.
-pub fn ur12e_fk(q: &[f64; 6]) -> [Pose; 7] {
-    let mut out = [Pose::IDENTITY; 7];
-    let mut cur = Pose::from_pos_quat(BASE_INERTIA.0, BASE_INERTIA.1);
-    for (i, (p, quat)) in LINKS.iter().enumerate() {
-        cur = cur.mul(&Pose::from_pos_quat(*p, *quat));
-        cur.rot = cur.rot.mul_mat(Mat3::rot_z(q[i]));
-        out[i] = cur;
-    }
-    out[6] = cur
-        .mul(&Pose::from_pos_quat([0.0; 3], FLANGE))
-        .mul(&Pose::from_pos_quat([0.0; 3], TOOL0));
-    out
-}
-
 pub fn tool0_pose(q: &[f64; 6]) -> Pose {
-    ur12e_fk(q)[6]
+    arm_body_poses(q)[8]
 }
 
 pub fn gripper_base_pose(q: &[f64; 6]) -> Pose {
@@ -148,9 +133,8 @@ pub fn gripper_base_pose(q: &[f64; 6]) -> Pose {
 /// Geometric Jacobian of a point rigidly attached to the last link, in world coordinates:
 /// rows 0..3 linear velocity, rows 3..6 angular velocity; column j is joint j.
 pub fn geometric_jacobian(q: &[f64; 6], point: Vec3) -> [[f64; 6]; 6] {
-    let frames = ur12e_fk(q);
     let mut j = [[0.0; 6]; 6];
-    for (c, f) in frames[..6].iter().enumerate() {
+    for (c, f) in arm_body_poses(q)[1..7].iter().enumerate() {
         let z = f.rot.col(2);
         let lin = z.cross(point - f.pos);
         for r in 0..3 {
