@@ -108,10 +108,6 @@ impl Side {
 #[derive(Clone, Copy, Debug)]
 pub struct LinkageState {
     pub driver: f64,
-    /// [right, left]
-    pub coupler: [f64; 2],
-    pub spring: [f64; 2],
-    pub follower: [f64; 2],
     /// Pad collision box centre and frame (z = pad normal) in the gripper base frame, [right, left].
     pub pads: [Pose; 2],
     /// Largest loop-closure residual, metres.
@@ -133,12 +129,6 @@ impl LinkageState {
 
 pub struct Robotiq2F140 {
     sides: [Side; 2],
-}
-
-impl Default for Robotiq2F140 {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl Robotiq2F140 {
@@ -163,9 +153,6 @@ impl Robotiq2F140 {
         );
         let mut st = LinkageState {
             driver,
-            coupler: [0.0; 2],
-            spring: [0.0; 2],
-            follower: [0.0; 2],
             pads: [Pose::IDENTITY; 2],
             residual: 0.0,
         };
@@ -177,10 +164,7 @@ impl Robotiq2F140 {
             for k in 1..=n {
                 (x, res) = side.solve(driver * k as f64 / n as f64, x);
             }
-            st.coupler[i] = x[0];
-            st.spring[i] = x[1];
-            st.follower[i] = PARALLEL_OFFSET - x[1];
-            st.pads[i] = side.follower_pose(x[1], st.follower[i]).mul(&pad);
+            st.pads[i] = side.follower_pose(x[1], PARALLEL_OFFSET - x[1]).mul(&pad);
             st.residual = st.residual.max(res);
         }
         st
