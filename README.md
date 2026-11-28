@@ -2,20 +2,27 @@
 
 Variational Rust robotics physics simulator designed to beat MuJoCo on contact accuracy, full-mesh material deformation, static friction stability, closed-loop kinematic linkages, and exact differentiability while running faster than MuJoCo on commodity hardware.
 
-## UltiBench: ultisim vs MuJoCo (default and tuned) vs Isaac Sim against real ground truth
+## UltiBench
+
+### v0.3 (4 real regimes, results in `benchmarks/pareto_results.json` and `benchmarks/ultibench_results.json`)
+
+![UltiBench v0.3: speed against accuracy](assets/ultibench_pareto.png)
+
+![Ultisim vs MuJoCo 4.0.1: paired per-trial advantage](assets/ultibench_vs_mujoco_scatter.png)
+
+Charts: `benchmarks/render_charts.py` (theme: `benchmarks/chart_theme.py`), re-rendered from the saved results.
+
+### Merged benchmark (`benchmarks/ultibench_merged.py`; not yet run on the full set)
 
 Six regimes, each a registered case (`benchmarks/ultibench_cases.py`) with a fixed split (`benchmarks/ultibench_splits.json`):
 MIT Push, Franka copper ring, UR12e + 2F-140 gripper, silicone biaxial stretch, real hex peg, and the leaning bolt
 (analytic truth, labelled as such). All fitting is on the train split only; every simulator reads the same pack.
 MuJoCo is reported both with its default solver settings and tuned on train; Isaac Sim default and with a modest
-train-only tune. ultisim variants are labelled options dicts (`--ultisim LABEL=JSON`, e.g. `{"solver": "world"}`);
-the interface is documented in `benchmarks/ultibench.py`.
-
-![UltiBench: error per regime](assets/ultibench_regimes.png)
-
-![UltiBench: accuracy vs speed at the same CPU reservation](assets/ultibench_pareto.png)
-
-Results: `benchmarks/ultibench_results_modal.md` (Modal A10G, full set, hardware block in the JSON).
+train-only tune (`benchmarks/isaac_merged_worker.py`). ultisim variants are labelled options dicts
+(`--ultisim LABEL=JSON`, e.g. `{"solver": "world"}`); the interface is documented in `benchmarks/ultibench_merged.py`.
+Modal: `benchmarks/modal_ultibench_merged.py` (ultisim and MuJoCo on a CPU-only container, Isaac and mujoco-warp on
+one A10G). Charts: `benchmarks/render_merged_charts.py`. Ablation tools (with the World UltiBench runners of
+track/integration): `benchmarks/ablation/`.
 
 ## Implemented physics core (`tests/physics_suite.rs`, 6/6 passing)
 
@@ -29,12 +36,12 @@ Results: `benchmarks/ultibench_results_modal.md` (Modal A10G, full set, hardware
 ```bash
 cargo test --release -- --nocapture
 cargo build --release --bin ultisim_bench
-env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --make-pack          # pack from data/ (once)
-env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --self-test          # ultisim options interface
-env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --ultisim vanilla --subset 2   # local smoke
-env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --ultisim vanilla              # local full (no Isaac)
-modal run benchmarks/modal_ultibench.py --ultisim vanilla                       # full set on A10G, with Isaac
-env -u PYTHONPATH .venv/bin/python benchmarks/render_charts.py                  # charts from the results file
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --make-pack   # pack from data/ (once)
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --self-test   # ultisim options interface
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --ultisim vanilla --subset 2   # local smoke
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --ultisim vanilla              # local full (no Isaac)
+modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla   # CPU container + one A10G for Isaac
+env -u PYTHONPATH .venv/bin/python benchmarks/render_merged_charts.py FILE   # merged charts from a results file
 ```
 
 ## Real-world datasets used and Isaac Sim comparison
