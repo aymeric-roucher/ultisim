@@ -243,3 +243,65 @@ fn test_m16_bolt_mesh_seats_in_real_fixture_bore() {
         assert!(lateral_mm < offset * 1e3, "chamfer must pull the bolt toward the bore centre, lateral {lateral_mm} mm");
     }
 }
+
+/// Nut on a vertical bolt with parametric ISO M16x2 threads (6g bolt: 9.5 um flank offset, 6H nut: basic).
+/// Frictionless, gravity screws the nut down: once settled on the flanks, the descent must follow the lead
+/// (dz = P dtheta / 2 pi) and the frictionless screw law z = a t^2 / 2, a = m g / (m + I_zz (2 pi / P)^2).
+/// With PLA friction (mu 0.3, friction angle 19 deg against a 2.5 deg lead) the thread self-locks.
+#[test]
+fn test_nut_screws_down_frictionless_and_self_locks_with_friction() {
+    use ultisim::thread::{iso_coarse_pitch, IsoThread};
+    use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, Vec3};
+
+    let pitch = iso_coarse_pitch(0.016);
+    let bolt = IsoThread { major_d: 0.016, pitch, external: true, offset: 9.5e-6 };
+    let geoms = [ContactGeometry::ThreadedRod { center_xy: [0.0, 0.0], z_range: [0.0, 0.05], thread: bolt }];
+    let nut = IsoThread { major_d: 0.016, pitch, external: false, offset: 0.0 };
+    let samples = nut.surface_samples([-0.0074, 0.0074], 36, 4);
+    // PLA nut (680 kg/m^3), 14.8 mm thick, as a ring of radii 8 and 13 mm for mass and inertia.
+    let (r_in, r_out, t) = (0.008, 0.013, 0.0148);
+    let mass = 680.0 * std::f64::consts::PI * (r_out * r_out - r_in * r_in) * t;
+    let s_xx = 0.25 * mass * (r_out * r_out + r_in * r_in);
+    let s_zz = mass * t * t / 12.0;
+    let acc = mass * 9.81 / (mass + 2.0 * s_xx * (std::f64::consts::TAU / pitch).powi(2));
+    let (dt, steps, settle) = (0.001, 500, 20);
+    for &mu in &[0.0, 0.3] {
+        // Started in phase with the bolt thread: a whole number of pitches up.
+        let mut body = AffineBody::new(Vec3::new(0.0, 0.0, 12.0 * pitch), Mat3::IDENTITY, mass, [s_xx, s_xx, s_zz], mass / 680.0, 1.0e9, samples.clone());
+        let ipc = IpcParams { d_hat: 4e-6, kappa: 10.0 };
+        let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v: 1e-5 };
+        let gravity = Vec3::new(0.0, 0.0, -9.81);
+        let mut min_gap = f64::INFINITY;
+        let t0 = std::time::Instant::now();
+        let yaw = |q: &[f64; 12]| q[4].atan2(q[3]);
+        let (mut theta, mut z_settled, mut v_settled) = (0.0, 0.0, 0.0);
+        for i in 0..steps {
+            if i == settle {
+                z_settled = body.q[2];
+                v_settled = body.q_dot[2];
+                theta = 0.0;
+            }
+            let before = yaw(&body.q);
+            min_gap = min_gap.min(body.step_ipc(&geoms, ipc, friction, gravity, dt, 16));
+            let mut dth = yaw(&body.q) - before;
+            dth -= std::f64::consts::TAU * (dth / std::f64::consts::TAU).round();
+            theta += dth;
+        }
+        let wall = t0.elapsed().as_secs_f64();
+        let dz = body.q[2] - z_settled;
+        let dz_lead = pitch * theta / std::f64::consts::TAU;
+        let t_run = (steps - settle) as f64 * dt;
+        let dz_law = v_settled * t_run - 0.5 * acc * t_run * t_run;
+        println!(
+            "NUT ON BOLT mu {mu}: {} samples, {steps} steps of {dt} s in {wall:.2} s; after settling dz {:.4} mm, rotation {:.2} deg (lead predicts {:.4} mm, screw law {:.4} mm), min gap {:.3} um",
+            samples.len(), dz * 1e3, theta.to_degrees(), dz_lead * 1e3, dz_law * 1e3, min_gap * 1e6
+        );
+        assert!(min_gap > 0.0, "threads must never interpenetrate");
+        if mu == 0.0 {
+            assert!((dz - dz_lead).abs() < 0.01 * dz.abs(), "descent {dz} must follow the lead {dz_lead}");
+            assert!((dz - dz_law).abs() < 0.03 * dz.abs(), "descent {dz} must follow the frictionless screw law {dz_law}");
+        } else {
+            assert!(dz.abs() < 1e-7 && theta.abs() < 1e-4, "nut must self-lock under friction, dz {dz}, theta {theta}");
+        }
+    }
+}

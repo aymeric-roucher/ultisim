@@ -989,8 +989,15 @@ mod tests {
                 }
             }
             let hybrid_us = t2.elapsed().as_secs_f64() * 1e6 / (20 * pts.len()) as f64;
+            let t3 = std::time::Instant::now();
+            for _ in 0..20 {
+                for &p in &pts {
+                    acc += sdf.grid_value(p).0;
+                }
+            }
+            let grid_us = t3.elapsed().as_secs_f64() * 1e6 / (20 * pts.len()) as f64;
             println!(
-                "SDF {name}: {} tris, build {build_s:.3} s (h {:.2} mm, band {:.1} mm), exact {exact_us:.2} us/query, hybrid {hybrid_us:.2} us/query, grid max err {:.4} mm, fd grad ok {fd_ok}/{fd_n} [{acc:.1}]",
+                "SDF {name}: {} tris, build {build_s:.3} s (h {:.2} mm, band {:.1} mm), exact {exact_us:.2} us/query, hybrid {hybrid_us:.2} us/query, grid only {grid_us:.3} us/query, grid max err {:.4} mm, fd grad ok {fd_ok}/{fd_n} [{acc:.1}]",
                 mesh.tris.len(), h * 1e3, band * 1e3, max_grid_err * 1e3
             );
         }
