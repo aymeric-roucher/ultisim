@@ -1227,9 +1227,8 @@ fn tilt_deg(a: Mat3) -> f64 {
     a.col(2).normalized().0[2].clamp(-1.0, 1.0).acos().to_degrees()
 }
 
-/// Leaning M24x70 bolt against a fixture wall (same geometry as `run_leaning_bolt_test`) in the
-/// monolithic World with small d_hat: settle 0.25 s, then measure tilt drift over `duration_s`.
-pub fn world_leaning_bolt(lean_over_deg: f64, duration_s: f64, opts: SolverOptions) -> WorldLeanResult {
+/// The World of `world_leaning_bolt` at t = 0: floor, wall, and the bolt `lean_over_deg` past tip-over.
+pub fn leaning_bolt_world(lean_over_deg: f64, opts: SolverOptions) -> World {
     let len: f64 = 0.070;
     let r_head: f64 = 0.018;
     let r_shank: f64 = 0.012;
@@ -1267,6 +1266,14 @@ pub fn world_leaning_bolt(lean_over_deg: f64, duration_s: f64, opts: SolverOptio
     w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), friction);
     w.add_static(plane(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0)), friction);
     w.add_body(body, Pose::new(rot, pos0), Vec3::ZERO, Vec3::ZERO);
+    w
+}
+
+/// Leaning M24x70 bolt against a fixture wall (same geometry as `run_leaning_bolt_test`) in the
+/// monolithic World with small d_hat: settle 0.25 s, then measure tilt drift over `duration_s`.
+pub fn world_leaning_bolt(lean_over_deg: f64, duration_s: f64, opts: SolverOptions) -> WorldLeanResult {
+    let mass: f64 = 0.035;
+    let mut w = leaning_bolt_world(lean_over_deg, opts);
     let t0 = Instant::now();
     w.advance_to(0.25);
     let initial_tilt_deg = tilt_deg(w.body_mat(0));
@@ -1284,9 +1291,8 @@ pub fn world_leaning_bolt(lean_over_deg: f64, duration_s: f64, opts: SolverOptio
     }
 }
 
-/// Fastener ring dropped off-centre onto a chamfered hole or hex pocket (same geometry as
-/// `run_hole_insertion_test`), 2 s in the World.
-pub fn world_hole_insertion(use_hex: bool, opts: SolverOptions) -> WorldHoleResult {
+/// The World of `world_hole_insertion` at t = 0, with the part's start offset moved by `offset_xy`.
+pub fn hole_insertion_world(use_hex: bool, offset_xy: [f64; 2], opts: SolverOptions) -> World {
     let top_z = 0.04;
     let geom = if use_hex {
         ContactGeometry::HexPocket {
@@ -1328,7 +1334,15 @@ pub fn world_hole_insertion(use_hex: bool, opts: SolverOptions) -> WorldHoleResu
     let body = Body::from_inertia(mass, [ixx, ixx, izz], 2.0e-5, 1.0e9, samples, None, friction, radius);
     let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
     w.add_static(Arc::new(geom), friction);
-    w.add_body(body, Pose::new(Mat3::IDENTITY, Vec3::new(0.0045, 0.001, top_z + 0.013)), Vec3::ZERO, Vec3::ZERO);
+    w.add_body(body, Pose::new(Mat3::IDENTITY, Vec3::new(0.0045 + offset_xy[0], 0.001 + offset_xy[1], top_z + 0.013)), Vec3::ZERO, Vec3::ZERO);
+    w
+}
+
+/// Fastener ring dropped off-centre onto a chamfered hole or hex pocket (same geometry as
+/// `run_hole_insertion_test`), 2 s in the World.
+pub fn world_hole_insertion(use_hex: bool, opts: SolverOptions) -> WorldHoleResult {
+    let (top_z, h_part, mass) = (0.04, 0.020, 0.030);
+    let mut w = hole_insertion_world(use_hex, [0.0, 0.0], opts);
     let t0 = Instant::now();
     w.advance_to(2.0);
     let wall_s = t0.elapsed().as_secs_f64();
