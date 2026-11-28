@@ -467,7 +467,9 @@ def fit_ultisim(train: list[int]) -> dict:
 PART_MESH = {"tray_bolt": "bolt_m30x100.obj", "nut": "nut_m30.obj"}
 WORLD_SUBSTEPS = 10
 WORLD_PART_SPACING = 0.004
-WORLD_PAD_E_GRID = (1.0e6, 3.0e6, 10.0e6)  # pad elastomer Young's modulus (Pa), fitted on train stop error
+# Pad elastomer Young's modulus (Pa), fitted on train stop error. A first episode at 3 MPa stalled 2.2 mm inside the
+# real stop (26.1 vs 28.4 mm), so the grid starts there and goes stiffer.
+WORLD_PAD_E_GRID = (3.0e6, 10.0e6, 30.0e6)
 WORLD_OPTS: list[str] = []  # key=value World solver options passed to the binary
 
 
@@ -517,7 +519,7 @@ def fit_world(train: list[int], prm: dict, jobs: int) -> tuple[float, dict]:
     return min(scores, key=scores.get), scores
 
 
-def world_main(jobs: int, only: list[int] | None, machine: str) -> None:
+def world_main(jobs: int, only: list[int] | None, machine: str, fit_n: int) -> None:
     hw = hardware(machine, jobs)
     split = make_split()
     prm = fitted_ultisim(tuple(split["train"]))
@@ -528,10 +530,13 @@ def world_main(jobs: int, only: list[int] | None, machine: str) -> None:
             print(i, WORLD_STATS[i], score([i], {i: runs[i]}), "ultisim old:", score([i], run_ultisim([i], prm)), flush=True)
         print(f"wall {time.perf_counter() - t0:.1f} s")
         return
-    pad_e, fit_scores = fit_world(split["train"], prm, jobs)
+    # Each World episode costs minutes of CPU (contact-rich implicit steps); the pad fit may use the first fit_n
+    # train episodes only (the drive parameters are fitted on all of train by the legacy model's fit).
+    fit_ids = split["train"][:fit_n] if fit_n > 0 else split["train"]
+    pad_e, fit_scores = fit_world(fit_ids, prm, jobs)
     out = {"hardware": hw, "fitted": {**prm, "pad_e": pad_e}, "fit_train_stop_mae_mm": {f"{k:.1e}": v for k, v in fit_scores.items()},
-           "substeps_per_frame": WORLD_SUBSTEPS, "part_spacing_m": WORLD_PART_SPACING, "solver_options": WORLD_OPTS}
-    for part in ("train", "test", "holdout"):
+           "pad_fit_episodes": fit_ids, "substeps_per_frame": WORLD_SUBSTEPS, "part_spacing_m": WORLD_PART_SPACING, "solver_options": WORLD_OPTS}
+    for part in ("test", "holdout"):
         t0 = time.perf_counter()
         out[part] = score(split[part], run_ultisim_world(split[part], prm, pad_e, jobs))
         out[part]["wall_s"] = time.perf_counter() - t0
@@ -776,13 +781,14 @@ def main() -> None:
     ap.add_argument("--world", action="store_true", help="add the coupled World replay to the existing results")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--only", type=int, nargs="*", help="--world on these episodes only, print and write nothing")
+    ap.add_argument("--world-fit-n", type=int, default=0, help="--world: fit the pad modulus on the first N train episodes (0 = all)")
     ap.add_argument("--machine", default="", help="hardware label for the results, e.g. 'Modal A10G' (default: detected)")
     args = ap.parse_args()
     if args.write_fixtures:
         write_fixtures()
         return
     if args.world:
-        world_main(args.jobs, args.only, args.machine)
+        world_main(args.jobs, args.only, args.machine, args.world_fit_n)
         return
     assert BIN.is_file(), f"build first: cargo build --release --bin ultisim_bench ({BIN})"
     hw = hardware(args.machine, 1)
