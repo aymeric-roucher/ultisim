@@ -1,4 +1,4 @@
-"""ultisuite cases of the baselines track. See ultisuite.py for the Case interface and the rules.
+"""UltiBench cases of the baselines track. See UltiBench.py for the Case interface and the rules.
 
 Fairness rules applied here:
   - "MuJoCo default": MuJoCo's own default solver settings; physical parameters (friction) fitted on the train
@@ -25,7 +25,7 @@ from typing import Callable
 import mujoco
 import numpy as np
 
-from ultisuite import Case, Split
+from ultibench import Case, Split
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -100,8 +100,9 @@ def push_trial(name: str) -> dict:
 
 
 def push_make_split(n: int = 40) -> Split:
-    """train: rep 0, contact points s in {0,.2,.4,.6,.8}; test: rep 1, s in {.1,.3,.5,.7,.9,1}; holdout: rep 2,
-    test s values (never looked at while developing). Seeded sample, valid trajectories only."""
+    """UltiBench split. train: rep 0, contact points s in {0,.2,.4,.6,.8} (seeded sample of n); test: ALL valid
+    rep 1 pushes with s in {.1,.3,.5,.7,.9,1}; holdout (outside UltiBench's split, never used for anything but
+    the final report): seeded sample of n rep 2 pushes with the test s values."""
     rng = np.random.default_rng(0)
     train_s = ("s=0.000", "s=0.200", "s=0.400", "s=0.600", "s=0.800")
     test_s = ("s=0.100", "s=0.300", "s=0.500", "s=0.700", "s=0.900", "s=1.000")
@@ -119,7 +120,11 @@ def push_make_split(n: int = 40) -> Split:
                 break
         return sorted(out)
 
-    return {"train": pick("rep=0000", train_s), "test": pick("rep=0001", test_s),
+    def pick_all(rep: str, svals: tuple[str, ...]) -> list[str]:
+        pool = [x for x in names if rep in x and any(f"_{s}_" in x for s in svals)]
+        return sorted(x for x in pool if len(push_trial(x)["tip_xy"]) >= 20 and 0.001 <= push_trial(x)["dt"] <= 0.02)
+
+    return {"train": pick("rep=0000", train_s), "test": pick_all("rep=0001", test_s),
             "holdout": pick("rep=0002", test_s)}
 
 
@@ -132,7 +137,15 @@ def push_errors(trials: list[dict], finals: list[tuple[float, float, float]]) ->
     yaw = [abs(math.degrees(wrap_angle(f[2] - t["obj_final"][2]))) for t, f in zip(trials, finals)]
     pos_rmse = float(np.sqrt(np.mean(np.square(pos))))
     yaw_rmse = float(np.sqrt(np.mean(np.square(yaw))))
-    return {"pos_rmse_mm": pos_rmse, "yaw_rmse_deg": yaw_rmse, "score": pos_rmse + 0.5 * yaw_rmse}
+    sims = []
+    for t, f in zip(trials, finals):
+        # UltiBench v0.2 SE(2) similarity: 1 - pose error / real displacement (edge-weighted yaw), floor 5 mm
+        i, g = t["obj_init"], t["obj_final"]
+        d_real = math.hypot(math.hypot(g[0] - i[0], g[1] - i[1]), PUSH_HALF * abs(wrap_angle(g[2] - i[2])))
+        err = math.hypot(math.hypot(f[0] - g[0], f[1] - g[1]), PUSH_HALF * abs(wrap_angle(f[2] - g[2])))
+        sims.append(100.0 * max(0.0, 1.0 - err / max(d_real, 0.005)))
+    return {"pos_rmse_mm": pos_rmse, "yaw_rmse_deg": yaw_rmse, "score": pos_rmse + 0.5 * yaw_rmse,
+            "similarity_pct": float(np.mean(sims))}
 
 
 def push_xml(s: dict, mu_table: float, mu_pusher: float) -> str:
@@ -864,11 +877,366 @@ def peg_make_split() -> Split:
             "holdout": [f"hexagon_peg/test_25k#{i}" for i in range(25, 50)]}
 
 
+# ----------------------------------------------------------------------------------------------------------
+# Shared: coordinate-descent fit over a dict of named grids (physical parameters, and for "MuJoCo tuned" also
+# the solver settings), on the train split only. Every point tried is logged with its score and speed.
+# ----------------------------------------------------------------------------------------------------------
+def fit_cd(score: Callable[[dict], dict], grid: dict[str, list], start: dict, speed_key: str, rounds: int = 2) -> dict:
+    cur = dict(start)
+    tried: list[dict] = []
+
+    def run(p: dict) -> float:
+        r = score(p)
+        tried.append({"params": p, "train_score": r["score"], speed_key: r.get(speed_key)})
+        return r["score"]
+
+    best = run(cur)
+    for _ in range(rounds):
+        for key, values in grid.items():
+            for v in values:
+                if v != cur[key]:
+                    sc = run({**cur, key: v})
+                    if sc < best:
+                        best, cur = sc, {**cur, key: v}
+    phys = {k: v for k, v in grid.items() if k not in MJ_TUNE_SPACE}
+    on_edge = {k: cur[k] in (vals[0], vals[-1]) for k, vals in phys.items() if isinstance(vals[0], (int, float))}
+    # "tried" doubles as the matched-accuracy speed log; it carries the settings under "settings"
+    for t in tried:
+        t["settings"] = {k: v for k, v in t["params"].items() if k in MJ_TUNE_SPACE}
+    return {"params": cur, "train_score": best, "on_grid_edge": on_edge, "tried": tried,
+            "settings": {k: v for k, v in cur.items() if k in MJ_TUNE_SPACE} or None}
+
+
+MJ_INTEGRATORS = {"Euler": mujoco.mjtIntegrator.mjINT_EULER, "implicitfast": mujoco.mjtIntegrator.mjINT_IMPLICITFAST,
+                  "implicit": mujoco.mjtIntegrator.mjINT_IMPLICIT, "RK4": mujoco.mjtIntegrator.mjINT_RK4}
+MJ_CONES = {"pyramidal": mujoco.mjtCone.mjCONE_PYRAMIDAL, "elliptic": mujoco.mjtCone.mjCONE_ELLIPTIC}
+
+
+def apply_mj_settings(model: mujoco.MjModel, s: dict) -> None:
+    """Solver settings on a compiled model: options, and solref / solimp / condim on every geom."""
+    model.opt.timestep = s["timestep"]
+    model.opt.integrator = MJ_INTEGRATORS[s["integrator"]]
+    model.opt.cone = MJ_CONES[s["cone"]]
+    model.opt.impratio = s["impratio"]
+    model.opt.noslip_iterations = s["noslip_iterations"]
+    model.geom_solref[:] = s["solref"]
+    model.geom_solimp[:, :3] = s["solimp"]
+    model.geom_condim[:] = s["condim"]
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Case 4: real Franka copper ring insertion (Zenodo 6364950), UltiBench v0.2 protocol: the ring is a point
+# under Cartesian impedance tracking the recorded reference x_ref, in a chamfered hole whose size, impedance
+# and friction are fitted on slot 1; scored on the hard (+-2, +-3 mm) misaligned attempts of slots 2, 3, 4
+# against the recorded pose and the ATI Nano25 normal force. Each slot's hole centre and floor come from that
+# slot's 0-offset attempts (geometric calibration, never scored). Same geometry in both simulators: MuJoCo's
+# hole is 48 convex sector meshes of the same chamfered bore, offset outward by the probe sphere's radius so
+# the sphere centre's free space equals ultisim's point free space.
+# ----------------------------------------------------------------------------------------------------------
+RING_ZIP = DATA / "copper_rings_insertion.zip"
+RING_HARD = {"x+2", "x-2", "x+3", "x-3", "y+2", "y-2", "y+3", "y-3"}
+RING_EASY = {"x+1", "x-1", "y+1", "y-1"}
+RING_DEPTH = 0.020
+RING_PROBE_R = 0.0005
+RING_PHYS_GRID: dict[str, list] = {
+    "kp_xy": [200.0, 400.0, 900.0, 1600.0, 3000.0], "kp_z": [200.0, 400.0, 900.0, 1600.0, 3000.0],
+    "kd": [15.0, 30.0, 60.0, 120.0], "hole_r": [0.0006, 0.0009, 0.0012, 0.0018, 0.0025, 0.0035],
+    "top_z": [0.0025, 0.0035, 0.0045, 0.0055, 0.0065, 0.008], "mu": [0.1, 0.15, 0.25, 0.4, 0.6],
+}
+RING_START = {"kp_xy": 900.0, "kp_z": 900.0, "kd": 60.0, "hole_r": 0.0012, "top_z": 0.0045, "mu": 0.25}
+
+
+@functools.cache
+def ring_files() -> list[str]:
+    with zipfile.ZipFile(RING_ZIP) as z:
+        return sorted(n for n in z.namelist() if "/x_" in n and "/x_ref_" not in n and n.endswith(".csv"))
+
+
+@functools.cache
+def ring_csv(name: str) -> np.ndarray:
+    with zipfile.ZipFile(RING_ZIP) as z:
+        return np.loadtxt(io.BytesIO(z.read(name)), delimiter=",")
+
+
+@functools.cache
+def ring_slot_origin(slot: str) -> tuple[float, float, float]:
+    zero = [f for f in ring_files() if f.startswith(f"kd-feb4/{slot}/0/")]
+    pts = [ring_csv(f)[int(np.argmin(ring_csv(f)[:, 2])), :3] for f in zero]
+    return tuple(np.mean(pts, axis=0).tolist())
+
+
+@functools.cache
+def ring_attempt(name: str) -> dict:
+    slot = name.split("/")[1]
+    o = np.asarray(ring_slot_origin(slot))
+    x = ring_csv(name)[:, :3] - o
+    xr = ring_csv(name.replace("/x_", "/x_ref_"))[:, :3] - o
+    ft = ring_csv(name.replace("/x_", "/ft_tool_"))[:, :3]
+    idx = np.where(xr[:, 2] < 0.025)[0]  # contact-rich window, 2x subsampled (~50 Hz), as UltiBench v0.2
+    i0, i1 = int(idx[0]), int(idx[-1]) + 1
+    return {"name": name, "dt": 0.02, "x_real": x[i0:i1:2].copy(), "x_ref": xr[i0:i1:2].copy(),
+            "fz_real": ft[i0:i1:2, 2].copy()}
+
+
+def ring_make_split() -> Split:
+    def ok(f: str) -> bool:
+        return int((ring_csv(f.replace("/x_", "/x_ref_"))[:, 2] - ring_slot_origin(f.split("/")[1])[2] < 0.025).sum()) >= 30
+    s1 = [f for f in ring_files() if f.startswith("kd-feb4/1/")]
+    train = [f for f in s1[:: max(len(s1) // 24, 1)][:24] if ok(f)]  # UltiBench v0.2 train attempts
+    test = [f for f in ring_files() if f.split("/")[1] in "234" and f.split("/")[2] in RING_HARD and ok(f)]
+    hold = [f for f in ring_files() if f.split("/")[1] in "234" and f.split("/")[2] in RING_EASY and ok(f)]
+    return {"train": train, "test": test, "holdout": hold}
+
+
+def ring_scores(eps: list[dict], preds: list[tuple[np.ndarray, np.ndarray]], wall_s: float, gaps: list[float]) -> dict:
+    pos, fz, sims = [], [], []
+    for ep, (x, f) in zip(eps, preds):
+        p = float(np.sqrt(np.mean(np.sum((x - ep["x_real"]) ** 2, axis=1))))
+        fr = float(np.sqrt(np.mean((np.abs(f) - np.abs(ep["fz_real"])) ** 2)))
+        travel = float(np.sqrt(np.mean(np.sum((ep["x_real"] - ep["x_real"][0]) ** 2, axis=1))))
+        fref = float(np.sqrt(np.mean(ep["fz_real"] ** 2)))
+        sims.append(0.6 * 100 * max(0.0, 1 - p / max(travel, 0.005)) + 0.4 * 100 * max(0.0, 1 - fr / max(fref, 1.5)))
+        pos.append(p * 1e3)
+        fz.append(fr)
+    steps = sum(len(e["x_ref"]) for e in eps)
+    return {"pos_rmse_mm": float(np.mean(pos)), "fz_rmse_N": float(np.mean(fz)), "similarity_pct": float(np.mean(sims)),
+            "score": 100.0 - float(np.mean(sims)), "min_gap_mm": min(gaps) * 1e3, "ctrl_steps_per_s": steps / wall_s}
+
+
+def ring_ultisim(eps: list[dict], options: dict, p: dict) -> dict:
+    chamfer_r = p["hole_r"] + 0.0012
+    lines = [f"{ep['x_real'][0][0]:.6f} {ep['x_real'][0][1]:.6f} {ep['x_real'][0][2]:.6f} {ep['dt']:.4f} "
+             f"{p['kp_xy']:.1f} {p['kp_z']:.1f} {p['kd']:.1f} {p['hole_r']:.6f} {chamfer_r:.6f} {p['top_z']:.6f} "
+             f"{p['mu']:.3f} {len(ep['x_ref'])} " + " ".join(f"{q[0]:.6f} {q[1]:.6f} {q[2]:.6f}" for q in ep["x_ref"])
+             for ep in eps]
+    t0 = time.perf_counter()
+    out = ultisim_bin("insertion_replay", "\n".join(lines) + "\n", options).strip().splitlines()
+    wall = time.perf_counter() - t0
+    preds, gaps = [], []
+    for line in out:
+        v = [float(x) for x in line.split()]
+        arr = np.asarray(v[2:]).reshape(-1, 4)
+        preds.append((arr[:, :3], arr[:, 3]))
+        gaps.append(v[1])
+    return ring_scores(eps, preds, wall, gaps)
+
+
+def ring_hole_xml(p: dict, n: int = 48, outer: float = 0.03) -> tuple[str, str]:
+    """The ultisim ChamferedHole (bore hole_r, chamfer to hole_r + 1.2 mm over max(1.2 mm, 1 mm) depth, floor
+    RING_DEPTH under top_z) as n convex sector prisms, offset outward by the probe radius."""
+    hr, top = p["hole_r"], p["top_z"]
+    cr = hr + 0.0012
+    cd = max(cr - hr, 0.001)
+    zc, zf = top - cd, top - RING_DEPTH
+    rs = RING_PROBE_R
+    # offset the (r, z) profile away from free space by rs: bore r + rs, top z - rs, floor z - rs, cone along -n
+    L = math.hypot(cr - hr, cd)
+    nr, nz = -cd / L, (cr - hr) / L  # cone normal into free space
+    c0 = (hr - rs * nr, zc - rs * nz)  # a point on the offset cone line, direction (cr - hr, cd)
+    def cone_at_r(r: float) -> float:
+        return c0[1] + (r - c0[0]) * cd / (cr - hr)
+    def cone_at_z(z: float) -> float:
+        return c0[0] + (z - c0[1]) * (cr - hr) / cd
+    rb = hr + rs
+    prof = [(rb, zf - rs), (rb, cone_at_r(rb)), (cone_at_z(top - rs), top - rs), (outer, top - rs), (outer, zf - rs)]
+    k = 1.0 / math.cos(math.pi / n)
+    meshes, geoms = [], []
+    for i in range(n):
+        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        verts = [(r * k * math.cos(a), r * k * math.sin(a), z) for a in (a0, a1) for r, z in prof]
+        meshes.append(f'<mesh name="sec{i}" vertex="{" ".join(f"{c:.7f}" for v in verts for c in v)}"/>')
+        geoms.append(f'<geom type="mesh" mesh="sec{i}"/>')
+    floor = f'<geom type="box" pos="0 0 {zf - rs - 0.005}" size="{outer} {outer} 0.005"/>'
+    return "".join(meshes), "".join(geoms) + floor
+
+
+def ring_mujoco(eps: list[dict], s: dict, p: dict) -> dict:
+    meshes, geoms = ring_hole_xml(p)
+    xml = f"""
+    <mujoco model="copper_ring">
+      <option gravity="0 0 0"/>
+      <default><geom friction="{p['mu']} 0.005 0.0001"/></default>
+      <asset>{meshes}</asset>
+      <worldbody>{geoms}
+        <body name="ring" pos="0 0 0">
+          <joint type="slide" axis="1 0 0"/><joint type="slide" axis="0 1 0"/><joint type="slide" axis="0 0 1"/>
+          <inertial pos="0 0 0" mass="0.5" diaginertia="1e-4 1e-4 1e-4"/>
+          <geom name="probe" type="sphere" size="{RING_PROBE_R}"/>
+        </body>
+      </worldbody>
+    </mujoco>"""
+    model = mujoco.MjModel.from_xml_string(xml)
+    apply_mj_settings(model, s)
+    data = mujoco.MjData(model)
+    kp = np.array([p["kp_xy"], p["kp_xy"], p["kp_z"]])
+    preds, gaps = [], [float("inf")]
+    t0 = time.perf_counter()
+    for ep in eps:
+        mujoco.mj_resetData(model, data)
+        data.qpos[:3] = ep["x_real"][0]
+        mujoco.mj_forward(model, data)
+        sub = max(1, round(ep["dt"] / model.opt.timestep))
+        x = np.empty_like(ep["x_real"])
+        fz = np.empty(len(ep["x_ref"]))
+        for k, xr in enumerate(ep["x_ref"]):
+            acc = 0.0
+            for _ in range(sub):
+                data.qfrc_applied[:3] = kp * (xr - data.qpos[:3]) - p["kd"] * data.qvel[:3]
+                mujoco.mj_step(model, data)
+                acc += float(data.qfrc_constraint[2])
+                for ci in range(data.ncon):
+                    gaps.append(float(data.contact[ci].dist))
+            x[k] = data.qpos[:3]
+            fz[k] = acc / sub
+        check_mujoco_stable(data, ep["name"], s)
+        preds.append((x, fz))
+    return ring_scores(eps, preds, time.perf_counter() - t0, [min(gaps)])
+
+
+def ring_parts(split: Split, run: Callable[[list[dict]], dict]) -> dict:
+    return {part: run([ring_attempt(n) for n in split[part]]) for part in ("train", "test", "holdout")}
+
+
+def ring_run_ultisim(split: Split, options: dict) -> dict:
+    train = [ring_attempt(n) for n in split["train"]]
+    fit = fit_cd(lambda p: ring_ultisim(train, options, p), RING_PHYS_GRID, RING_START, "ctrl_steps_per_s")
+    res = ring_parts(split, lambda eps: ring_ultisim(eps, options, fit["params"]))
+    res["fitted"] = fit
+    return res
+
+
+def ring_run_mujoco_default(split: Split) -> dict:
+    train = [ring_attempt(n) for n in split["train"]]
+    sc = guarded(lambda p: ring_mujoco(train, MJ_DEFAULT, p))
+    fit = fit_cd(sc, RING_PHYS_GRID, RING_START, "ctrl_steps_per_s")
+    res = ring_parts(split, lambda eps: ring_mujoco(eps, MJ_DEFAULT, fit["params"]))
+    res["fitted"] = {**fit, "settings": MJ_DEFAULT}
+    return res
+
+
+def ring_run_mujoco_tuned(split: Split) -> dict:
+    train = [ring_attempt(n) for n in split["train"]]
+    sc = guarded(lambda p: ring_mujoco(train, {k: p[k] for k in MJ_TUNE_SPACE}, p))
+    fit = fit_cd(sc, {**MJ_TUNE_SPACE, **RING_PHYS_GRID}, {**MJ_DEFAULT, **RING_START}, "ctrl_steps_per_s")
+    res = ring_parts(split, lambda eps: ring_mujoco(eps, fit["settings"], fit["params"]))
+    res["fitted"] = fit
+    return res
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Case 5: real UR12e + Robotiq 2F-140 gripper opening under the recorded command (Reality Check bolt_to_tray,
+# https://huggingface.co/datasets/w3joe/reality-check-dataset), UltiBench v0.2 protocol: train = first 15
+# sorted episodes over 1 KB with real motion, test = the rest. NOT a like-for-like physics comparison:
+# ultisim's side is a 5-parameter rate-limited actuator model (`run_gripper_replay`), MuJoCo's is the cell's
+# 2f140.xml tendon linkage with a fitted part-stop opening (and, tuned, its solver settings too).
+# ----------------------------------------------------------------------------------------------------------
+GRIP_DIR = DATA / "reality_check_real" / "bolt_to_tray"
+GRIP_UL_GRID: dict[str, list] = {"vc": [0.6, 1.0, 1.5, 2.2, 3.0], "vo": [0.5, 0.8, 1.4, 2.0, 3.0],
+                                 "ps": [0.15, 0.18, 0.20, 0.22, 0.25, 0.28], "pc": [0.0, 0.04, 0.10, 0.2],
+                                 "lag": [0, 1, 2, 3, 4]}
+GRIP_UL_START = {"vc": 1.0, "vo": 0.8, "ps": 0.22, "pc": 0.1, "lag": 2}
+GRIP_MJ_GRID: dict[str, list] = {"stop": [0.12, 0.15, 0.18, 0.20, 0.21, 0.23, 0.26, 0.30]}
+
+
+@functools.cache
+def grip_episode(name: str) -> dict:
+    d = json.loads((GRIP_DIR / name).read_text())
+    st = d["steps"]
+    return {"name": name, "dt": float(d.get("step_s", 0.05)),
+            "cmds": np.array([x["gripper_command"] for x in st], dtype=np.float64),
+            "meas": np.array([x["proprio"]["gripper"] for x in st], dtype=np.float64)}
+
+
+def grip_make_split() -> Split:
+    names = []
+    for f in sorted(f for f in GRIP_DIR.glob("*.json") if f.stat().st_size > 1024):
+        e = grip_episode(f.name)
+        if np.ptp(e["cmds"]) >= 0.2 and np.ptp(e["meas"]) >= 0.2:
+            names.append(f.name)
+    return {"train": names[:15], "test": names[15:], "holdout": []}
+
+
+def grip_scores(eps: list[dict], preds: list[np.ndarray], wall_s: float) -> dict:
+    rm, sims = [], []
+    for ep, pr in zip(eps, preds):
+        r = float(np.sqrt(np.mean((pr - ep["meas"]) ** 2)))
+        ref = float(np.sqrt(np.mean((ep["meas"] - ep["meas"][0]) ** 2)))
+        rm.append(r)
+        sims.append(100.0 * max(0.0, 1.0 - r / max(ref, 0.15)))
+    return {"opening_rmse": float(np.mean(rm)), "similarity_pct": float(np.mean(sims)), "score": float(np.mean(rm)),
+            "ctrl_steps_per_s": sum(len(e["cmds"]) for e in eps) / wall_s}
+
+
+def grip_ultisim(eps: list[dict], options: dict, p: dict) -> dict:
+    lines = [f"{ep['meas'][0]:.6f} {ep['dt']:.6f} {p['vc']:.4f} {p['vo']:.4f} {p['ps']:.4f} {p['pc']:.4f} {p['lag']} "
+             f"{len(ep['cmds'])} " + " ".join(f"{c:.6f}" for c in ep["cmds"]) for ep in eps]
+    t0 = time.perf_counter()
+    out = ultisim_bin("gripper_replay", "\n".join(lines) + "\n", options).strip().splitlines()
+    wall = time.perf_counter() - t0
+    return grip_scores(eps, [np.array([float(x) for x in ln.split()[1:]]) for ln in out], wall)
+
+
+def grip_mujoco(eps: list[dict], s: dict | None, p: dict) -> dict:
+    model = mujoco.MjModel.from_xml_path(str(contestant_pack() / "reality-check-practice" / "engine" / "rc_engine"
+                                             / "assets" / "robotiq_2f140" / "2f140.xml"))
+    if s is not None:
+        apply_mj_settings(model, s)
+    data = mujoco.MjData(model)
+    preds = []
+    t0 = time.perf_counter()
+    for ep in eps:
+        mujoco.mj_resetData(model, data)
+        init = 0.8 * (1.0 - float(ep["meas"][0]))
+        data.qpos[0], data.qpos[4] = init, init
+        mujoco.mj_forward(model, data)
+        sub = max(1, round(ep["dt"] / model.opt.timestep))
+        pr = np.empty(len(ep["cmds"]))
+        for k, c in enumerate(ep["cmds"]):
+            data.ctrl[0] = 255.0 * min(1.0, max(0.0, 1.0 - float(c)))
+            for _ in range(sub):
+                mujoco.mj_step(model, data)
+            pr[k] = max(p["stop"], min(1.0, 1.0 - float(data.ten_length[0]) / 0.8))
+        check_mujoco_stable(data, ep["name"], s or {})
+        preds.append(pr)
+    return grip_scores(eps, preds, time.perf_counter() - t0)
+
+
+def grip_parts(split: Split, run: Callable[[list[dict]], dict]) -> dict:
+    return {part: run([grip_episode(n) for n in split[part]]) for part in ("train", "test")}
+
+
+def grip_run_ultisim(split: Split, options: dict) -> dict:
+    train = [grip_episode(n) for n in split["train"]]
+    fit = fit_cd(lambda p: grip_ultisim(train, options, p), GRIP_UL_GRID, GRIP_UL_START, "ctrl_steps_per_s")
+    res = grip_parts(split, lambda eps: grip_ultisim(eps, options, fit["params"]))
+    res["fitted"] = fit
+    return res
+
+
+def grip_run_mujoco_default(split: Split) -> dict:
+    """The cell's 2f140.xml with its own solver settings (it is the cell's model, not a MuJoCo default scene)."""
+    train = [grip_episode(n) for n in split["train"]]
+    fit = fit_cd(guarded(lambda p: grip_mujoco(train, None, p)), GRIP_MJ_GRID, {"stop": 0.21}, "ctrl_steps_per_s")
+    res = grip_parts(split, lambda eps: grip_mujoco(eps, None, fit["params"]))
+    res["fitted"] = fit
+    return res
+
+
+def grip_run_mujoco_tuned(split: Split) -> dict:
+    train = [grip_episode(n) for n in split["train"]]
+    sc = guarded(lambda p: grip_mujoco(train, {k: p[k] for k in MJ_TUNE_SPACE}, p))
+    fit = fit_cd(sc, {**MJ_TUNE_SPACE, **GRIP_MJ_GRID}, {**MJ_DEFAULT, "stop": 0.21}, "ctrl_steps_per_s")
+    res = grip_parts(split, lambda eps: grip_mujoco(eps, fit["settings"], fit["params"]))
+    res["fitted"] = fit
+    return res
+
+
 CASES: list[Case] = [
     Case(
         name="mit_push",
         source="MIT Push rect1 plywood, real ABB pushes (https://mcube.mit.edu/push-dataset/)",
         metric="pos_rmse_mm", unit="mm", score_key="score", speed_key="ctrl_steps_per_s",
+        extra=("yaw_rmse_deg", "similarity_pct", "median_contact_gap_mm"),
         run_ultisim=push_run_ultisim, run_mujoco_default=push_run_mujoco_default,
         run_mujoco_tuned=push_run_mujoco_tuned,
         notes="final object pose error after replaying the recorded pusher path; friction fit on train",
@@ -877,6 +1245,7 @@ CASES: list[Case] = [
         name="leaning_bolt",
         source="analytic: Coulomb static equilibrium of the cell's M24x70 PLA bolt (mu 1.2) leaning on the fixture",
         metric="drift_deg", unit="deg over 60 s", speed_key="sim_s_per_wall_s",
+        extra=("tip_slide_mm", "rest_gap_table_mm", "rest_gap_wall_mm", "min_gap_mm"),
         run_ultisim=bolt_run_ultisim, run_mujoco_default=bolt_run_mujoco_default,
         run_mujoco_tuned=bolt_run_mujoco_tuned, kind="analytic",
         notes="split = lean angles past tip-over; same hex-head + shank geometry in both simulators",
@@ -885,10 +1254,29 @@ CASES: list[Case] = [
         name="peg_hex_real",
         source="real arm, hex peg into hex socket, 0.88 mm clearance (https://zenodo.org/records/22802802)",
         metric="pos_err_mm", unit="mm after 10 records (~1 s)", score_key="score", speed_key="window_steps_per_s",
+        extra=("rot_err_deg", "force_rmse_N", "force_rmse_contact_N", "max_start_shift_mm"),
         run_ultisim=peg_run_ultisim, run_mujoco_default=peg_run_mujoco_default,
         run_mujoco_tuned=peg_run_mujoco_tuned,
         notes="open-loop windows from recorded states under the recorded commanded wrench; also force vs F/T",
     ),
+    Case(
+        name="copper_rings",
+        source="real Franka + ATI Nano25 copper ring insertion (https://zenodo.org/records/6364950)",
+        metric="pos_rmse_mm", unit="mm", speed_key="ctrl_steps_per_s",
+        extra=("fz_rmse_N", "similarity_pct", "min_gap_mm"),
+        run_ultisim=ring_run_ultisim, run_mujoco_default=ring_run_mujoco_default,
+        run_mujoco_tuned=ring_run_mujoco_tuned,
+        notes="point ring under fitted impedance in a fitted chamfered hole; test = hard offsets of slots 2-4",
+    ),
+    Case(
+        name="ur12e_gripper",
+        source="real UR12e + Robotiq 2F-140, Reality Check bolt_to_tray (https://huggingface.co/datasets/w3joe/reality-check-dataset)",
+        metric="opening_rmse", unit="normalised opening", extra=("similarity_pct",),
+        run_ultisim=grip_run_ultisim, run_mujoco_default=grip_run_mujoco_default,
+        run_mujoco_tuned=grip_run_mujoco_tuned,
+        notes="ultisim side is a fitted 5-parameter actuator model, not a contact simulation; no holdout",
+    ),
 ]
 SPLIT_MAKERS: dict[str, Callable[[], Split]] = {"mit_push": push_make_split, "leaning_bolt": bolt_make_split,
-                                                 "peg_hex_real": peg_make_split}
+                                                 "peg_hex_real": peg_make_split, "copper_rings": ring_make_split,
+                                                 "ur12e_gripper": grip_make_split}
