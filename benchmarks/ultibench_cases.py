@@ -16,6 +16,7 @@ import pickle
 import posixpath
 import re
 import math
+import os
 import subprocess
 import time
 import zipfile
@@ -258,6 +259,63 @@ def push_run_ultisim(split: Split, options: dict) -> dict:
     train = [push_trial(n) for n in split["train"]]
     fit = fit_friction(lambda a, b: push_ultisim(train, options, a, b)["score"])
     res = evaluate_parts(split, lambda trs: push_ultisim(trs, options, *fit["mu"]))
+    res["fitted"] = fit
+    return res
+
+
+# World (monolithic incremental-potential solver, src/world.rs) runners. Options go to the World as key=value
+# solver options (`world::SolverOptions::from_kv`, default base=fast). Trials are split over WORLD_JOBS processes.
+WORLD_JOBS = int(os.environ.get("ULTIBENCH_WORLD_JOBS", "8"))
+
+
+def world_bin(scene: str, lines: list[str], options: dict) -> list[str]:
+    """Run `ultisim_bench world <scene>` over the lines in WORLD_JOBS parallel processes, outputs in order."""
+    from concurrent.futures import ThreadPoolExecutor
+    args = [str(BIN), "world", scene] + [f"{k}={v}" for k, v in sorted(options.items())]
+    chunks = [lines[i::WORLD_JOBS] for i in range(WORLD_JOBS)]
+    with ThreadPoolExecutor(WORLD_JOBS) as ex:
+        outs = list(ex.map(lambda c: subprocess.check_output(args, input="\n".join(c) + "\n", text=True).strip().splitlines()
+                           if c else [], chunks))
+    res: list[str] = [""] * len(lines)
+    for j, out in enumerate(outs):
+        assert len(out) == len(chunks[j]), f"world {scene}: {len(out)} outputs for {len(chunks[j])} inputs"
+        for k, line in enumerate(out):
+            res[j + k * WORLD_JOBS] = line
+    return res
+
+
+def push_ultisim_world(trials: list[dict], options: dict, mu_table: float, mu_pusher: float) -> dict:
+    lines = []
+    for tr in trials:
+        ox, oy, oth = tr["obj_init"]
+        tips = " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in tr["tip_xy"])
+        lines.append(f"{ox:.8f} {oy:.8f} {oth:.8f} {tr['dt']:.8f} {mu_table:.6f} {mu_pusher:.6f} "
+                     f"{len(tr['tip_xy'])} {tips}")
+    t0 = time.perf_counter()
+    out_lines = world_bin("push", lines, options)
+    wall = time.perf_counter() - t0
+    finals, mins, medians, cpu_s = [], [], [], 0.0
+    for line in out_lines:
+        fx, fy, fth, gap, _sps, ms, _newton, _steps, median_gap = (float(v) for v in line.split())
+        finals.append((fx, fy, fth))
+        mins.append(gap)
+        cpu_s += ms * 1e-3
+        if math.isfinite(median_gap):
+            medians.append(median_gap)
+    out = push_errors(trials, finals)
+    out["min_gap_mm"] = min(mins) * 1e3
+    out["median_contact_gap_mm"] = float(np.median(medians)) * 1e3 if medians else float("nan")
+    # Per-process rate (sum of per-trial wall times), comparable with the single-process legacy runner.
+    out["ctrl_steps_per_s"] = sum(len(t["tip_xy"]) - 1 for t in trials) / cpu_s
+    out["wall_s"] = wall
+    return out
+
+
+def push_run_ultisim_world(split: Split, options: dict) -> dict:
+    """Same friction search on the same train pushes as the legacy runner."""
+    train = [push_trial(n) for n in split["train"]]
+    fit = fit_friction(lambda a, b: push_ultisim_world(train, options, a, b)["score"])
+    res = evaluate_parts(split, lambda trs: push_ultisim_world(trs, options, *fit["mu"]))
     res["fitted"] = fit
     return res
 
@@ -521,6 +579,36 @@ def bolt_parts(split: Split, one: Callable[[float], dict]) -> dict:
 
 def bolt_run_ultisim(split: Split, options: dict) -> dict:
     return bolt_parts(split, lambda a: bolt_ultisim_one(options, a))
+
+
+def bolt_ultisim_world_one(options: dict, lean_over_deg: float) -> dict:
+    """Same part, pose, samples and metrics as bolt_ultisim_one, stepped by the World (adaptive steps)."""
+    b = bolt_part()
+    origin, rot = bolt_pose(b, lean_over_deg)
+    com_w = origin + rot @ b["com"]
+    pts = bolt_samples(b) - b["com"]
+    I = b["inertia"]
+    j = 0.5 * np.array([I[1] + I[2] - I[0], I[0] + I[2] - I[1], I[0] + I[1] - I[2]])
+    dt = 0.05
+    vals = [*com_w, *rot.ravel(), b["mass"], *j, BOLT_MU, BOLT_MU, dt, BOLT_IDLE_S,
+            round(BOLT_SETTLE_S / dt), len(pts), *pts.ravel()]
+    t0 = time.perf_counter()
+    out = [float(v) for v in world_bin("leaning_body", [" ".join(f"{v:.12g}" for v in vals)], options)[0].split()]
+    wall_s = time.perf_counter() - t0
+    p0, a0 = np.asarray(out[2:5]), np.column_stack([out[5:8], out[8:11], out[11:14]])
+    p1, a1 = np.asarray(out[14:17]), np.column_stack([out[17:20], out[20:23], out[23:26]])
+    tip_local = np.array([b["shank"]["pos"][0] - b["shank"]["half_height"], 0, 0]) - b["com"]
+    world = p1 + (a1 @ pts.T).T
+    tilt = lambda a: bolt_tilt_deg(a / np.linalg.norm(a, axis=0))
+    return {"drift_deg": abs(tilt(a1) - tilt(a0)),
+            "tip_slide_mm": float(np.linalg.norm((p1 + a1 @ tip_local) - (p0 + a0 @ tip_local))) * 1e3,
+            "settled_tilt_deg": tilt(a0), "min_gap_mm": out[1] * 1e3,
+            "rest_gap_table_mm": float(world[:, 2].min()) * 1e3, "rest_gap_wall_mm": float(world[:, 0].min()) * 1e3,
+            "sim_s_per_wall_s": BOLT_IDLE_S / wall_s}
+
+
+def bolt_run_ultisim_world(split: Split, options: dict) -> dict:
+    return bolt_parts(split, lambda a: bolt_ultisim_world_one(options, a))
 
 
 def bolt_run_mujoco_default(split: Split) -> dict:
@@ -1243,7 +1331,7 @@ CASES: list[Case] = [
         metric="pos_rmse_mm", unit="mm", score_key="score", speed_key="ctrl_steps_per_s",
         extra=("pos_median_mm", "n_pos_err_over_10mm", "yaw_rmse_deg", "similarity_pct", "median_contact_gap_mm"),
         run_ultisim=push_run_ultisim, run_mujoco_default=push_run_mujoco_default,
-        run_mujoco_tuned=push_run_mujoco_tuned,
+        run_mujoco_tuned=push_run_mujoco_tuned, run_ultisim_world=push_run_ultisim_world,
         notes="final object pose error after replaying the recorded pusher path; friction fit on train",
     ),
     Case(
@@ -1252,7 +1340,7 @@ CASES: list[Case] = [
         metric="drift_deg", unit="deg over 60 s", speed_key="sim_s_per_wall_s",
         extra=("tip_slide_mm", "rest_gap_table_mm", "rest_gap_wall_mm", "min_gap_mm"),
         run_ultisim=bolt_run_ultisim, run_mujoco_default=bolt_run_mujoco_default,
-        run_mujoco_tuned=bolt_run_mujoco_tuned, kind="analytic",
+        run_mujoco_tuned=bolt_run_mujoco_tuned, run_ultisim_world=bolt_run_ultisim_world, kind="analytic",
         notes="split = lean angles past tip-over; same hex-head + shank geometry in both simulators",
     ),
     Case(
