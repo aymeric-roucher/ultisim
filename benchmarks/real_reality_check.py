@@ -47,6 +47,7 @@ ENGINE = (Path(os.environ["RC_ENGINE"]) if "RC_ENGINE" in os.environ else
                if (p / "reality-check-contestant-pack").is_dir()) / "reality-check-practice" / "engine")
 sys.path[:0] = [str(ENGINE), str(ROOT / "benchmarks")]
 from hardware import hardware  # noqa: E402
+from ultibench_cases import parse_row  # noqa: E402
 
 
 from rc_engine import cell as CELL  # noqa: E402
@@ -444,6 +445,12 @@ ULTI_KEYS = ("delay_s", "v_close", "v_open", "accel", "squeeze_m")
 ULTI_DEFAULT = dict(delay_s=0.05, v_close=0.10, v_open=0.10, accel=2.0, squeeze_m=0.002)
 
 
+def decode_replay(line: str, ep, off: int = 1) -> tuple[object, np.ndarray, list[bool]]:
+    n = len(ep.opening)
+    r = parse_row(line, 2 * n + off, head=slice(1, n + off), tail=slice(n + off, 2 * n + off))
+    return r, np.asarray(r.head[off - 1:]), [r.tail[ev.release_cmd] > 0.5 for ev in ep.events]
+
+
 def run_ultisim(ids: list[int], prm: dict, substeps: int = 50) -> dict[int, tuple[np.ndarray, list[bool]]]:
     eps, pls = load_episodes(), placements()
     lines = []
@@ -459,11 +466,8 @@ def run_ultisim(ids: list[int], prm: dict, substeps: int = 50) -> dict[int, tupl
                          capture_output=True, check=True).stdout.strip().split("\n")
     res = {}
     for i, line in zip(ids, out):
-        v = np.array(line.split(), float)
-        n = len(eps[i].opening)
-        WALL_MS[("ultisim", i)] = float(v[0])
-        opening, held = v[1:n + 1], v[n + 1:2 * n + 1] > 0.5
-        res[i] = (opening, [bool(held[ev.release_cmd]) for ev in eps[i].events])
+        r, op, held = decode_replay(line, eps[i])
+        WALL_MS[("ultisim", i)], res[i] = r.wall_ms, (op, held)
     return res
 
 
@@ -528,12 +532,9 @@ def run_ultisim_world(ids: list[int], prm: dict, pad_e: float, jobs: int) -> dic
         outs = dict(ex.map(lambda i: run_world_one(i, prm, pad_e), ids))
     res = {}
     for i in ids:
-        v = np.array(outs[i].split(), float)
-        n = len(eps[i].opening)
-        WALL_MS[("ultisim_world", i)] = float(v[0])
-        WORLD_STATS[i] = {"world_s": float(v[1]), "world_frames": int(v[2]), "world_steps": int(v[3]), "frames": n}
-        opening, held = v[4:n + 4], v[n + 4:2 * n + 4] > 0.5
-        res[i] = (opening, [bool(held[ev.release_cmd]) for ev in eps[i].events])
+        r, op, held = decode_replay(outs[i], eps[i], 4)
+        WALL_MS[("ultisim_world", i)], res[i] = r.wall_ms, (op, held)
+        WORLD_STATS[i] = {"world_s": r.head[0], "world_frames": int(r.head[1]), "world_steps": int(r.head[2]), "frames": len(op)}
     return res
 
 
