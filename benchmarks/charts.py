@@ -96,8 +96,7 @@ def chart_pareto(report: dict) -> None:
         for s, x, y in pts:
             col, mk = style(s)
             ax.plot(x, y, mk, color=col, ms=12, mec=th.INK, mew=0.8, zorder=4)
-        ax.annotate(s, (x, y), xytext=(6, -16 if s == "mujoco_tuned" else 8), textcoords="offset points",
-                    fontsize=th.ANNOT_SIZE - 1, color=th.INK)
+            ax.annotate(s, (x, y), xytext=(6, -16 if "tuned" in s else 8), textcoords="offset points", fontsize=11, color=th.INK)
         th.clean_axis(ax, "x", [p[1] for p in pts], scale="log", max_intervals=3, powers=False)
         ys = [p[2] for p in pts]
         th.clean_axis(ax, "y", [0.0, max(ys) * 1.1], max_intervals=5)
