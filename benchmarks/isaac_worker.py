@@ -1,8 +1,8 @@
-"""Headless NVIDIA Isaac Sim 6.2 (PhysX 5) evaluation server for UltiBench. benchmarks/isaac_merged.py starts several
+"""Headless NVIDIA Isaac Sim 6.2 (PhysX 5) evaluation server for UltiBench. benchmarks/isaac.py starts several
 of these (Kit owns each process and its shutdown hooks) and sends them jobs over a local socket.
 
-    python isaac_merged_worker.py SOCKET PACK SUBSET        (SUBSET 0 = every item)
-    python isaac_merged_worker.py leaning N_ENVS CONTROL_STEPS cpu|cuda:0    (the speed pass of a10g_throughput.py:
+    python isaac_worker.py SOCKET PACK SUBSET        (SUBSET 0 = every item)
+    python isaac_worker.py leaning N_ENVS CONTROL_STEPS cpu|cuda:0    (the speed pass of a10g_throughput.py:
                                                             one batch, printed as one line `ISAAC_JSON:{...}`)
 
 Each job evaluates one fitted setting on one split part of one case, on the same pack and with the same metric
@@ -48,7 +48,7 @@ import mujoco
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ultibench_merged import load_pack  # noqa: E402
+from ultibench import load_pack  # noqa: E402
 import ultibench_cases as uc  # noqa: E402
 
 t_boot0 = time.perf_counter()

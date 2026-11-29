@@ -1,20 +1,20 @@
 """UltiBench on Modal: ultisim variants and MuJoCo default and tuned on a CPU-only container; Isaac Sim 6.2 default and
 tuned plus the GPU batches (mujoco-warp, PhysX) on one A10G container with 8 cores (GPU_CPUS).
 
-    env -u PYTHONPATH modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla            # full set
-    env -u PYTHONPATH modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla --subset 2 # smoke
+    env -u PYTHONPATH modal run benchmarks/modal_ultibench.py --ultisim vanilla            # full set
+    env -u PYTHONPATH modal run benchmarks/modal_ultibench.py --ultisim vanilla --subset 2 # smoke
     options: --cases a,b  --isaac-cases a,b  --out PATH  --no-isaac  --no-gpu
 
 Two containers, each with an explicit CPU reservation: ultisim and MuJoCo run CPU-only on the slim image
-(Rust, MuJoCo 4.0.1, numpy, CPUS cores); Isaac (benchmarks/isaac_merged.py: a pool of Kit servers for the fits,
+(Rust, MuJoCo 4.0.1, numpy, CPUS cores); Isaac (benchmarks/isaac.py: a pool of Kit servers for the fits,
 then one pinned server for the test replay) and the mujoco-warp batch run on ONE A10G (full image, GPU_CPUS
 cores), alone on that container. --no-gpu skips the GPU container entirely (accuracy and CPU speed only). Each function runs at most one
 container (max_containers=1), so a run never holds more than one A10G; the CPU part is saved locally as soon as it
 returns (OUT stem + _cpu_part.json), before the GPU part ends (both from main's working-tree edit).
 
---ultisim takes the same LABEL[=JSON] specs as benchmarks/ultibench_merged.py, comma-free JSON joined with ';' for
-several variants. Build the pack first (benchmarks/ultibench_merged.py --make-pack). The local ultisim sources are built
-inside the container. Results: benchmarks/ultibench_merged_results_modal.json and .md (hardware block included).
+--ultisim takes the same LABEL[=JSON] specs as benchmarks/ultibench.py, comma-free JSON joined with ';' for
+several variants. Build the pack first (benchmarks/ultibench.py --make-pack). The local ultisim sources are built
+inside the container. Results: benchmarks/ultibench_results_modal.json and .md (hardware block included).
 """
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ slim_base = base.run_commands("curl --proto '=https' --tlsv1.2 -sSf https://sh.r
                               "pip install numpy mujoco==4.0.1")
 slim_image = with_sources(slim_base)
 
-app = modal.App("ultisim-ultibench-merged")
+app = modal.App("ultisim-ultibench")
 
 
 def mujoco_warp_batch(n_envs: int = 1024, n_steps: int = 200) -> dict:
@@ -122,7 +122,7 @@ def run_cpu(bench_args: list[str]) -> dict:
     subprocess.check_call(["cargo", "build", "--release", "--bin", "ultisim_bench"], cwd=W)
     build_s = time.perf_counter() - t0
     out = Path("/tmp/ultibench.json")
-    subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/ultibench_merged.py", *bench_args, "--out", str(out),
+    subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/ultibench.py", *bench_args, "--out", str(out),
                            "--jobs", str(CPUS)], cwd=W)
     report = json.loads(out.read_text())
     report["startup"]["ultisim_cargo_build_s"] = build_s
@@ -132,16 +132,16 @@ def run_cpu(bench_args: list[str]) -> dict:
 
 @app.function(image=full_image, gpu="A10G", cpu=GPU_CPUS, memory=65536, timeout=6 * 3600, max_containers=1)
 def run_gpu(isaac_args: list[str], isaac: bool) -> dict:
-    """The single A10G container: the mujoco-warp batch, then the Isaac side (benchmarks/isaac_merged.py)."""
+    """The single A10G container: the mujoco-warp batch, then the Isaac side (benchmarks/isaac.py)."""
     sys.path.insert(0, f"{W}/benchmarks")
-    import ultibench_merged as ub
+    import ultibench as ub
 
     t0 = time.perf_counter()
     out: dict = {"hardware": {"label": f"Modal A10G, {GPU_CPUS} cores", "modal_cpu_reservation": GPU_CPUS, **ub.hardware()},
                  "mujoco_warp_gpu": mujoco_warp_batch()}
     if isaac:
         iso = Path("/tmp/isaac.json")
-        subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/isaac_merged.py",
+        subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/isaac.py",
                                f"{W}/benchmarks/ultibench_pack.json.gz", str(iso), "--servers", str(GPU_CPUS),
                                *isaac_args], cwd=W)
         out["isaac"] = json.loads(iso.read_text())
@@ -164,12 +164,12 @@ def merge_gpu_part(report: dict, g: dict) -> None:
 @app.local_entrypoint()
 def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: bool = False, no_gpu: bool = False,
          gpu_only: bool = False, gpu_part: str = "", isaac_cases: str = "",
-         out: str = str(ROOT / "benchmarks" / "ultibench_merged_results_modal.json")) -> None:
+         out: str = str(ROOT / "benchmarks" / "ultibench_results_modal.json")) -> None:
     """Default: CPU and GPU parts in one app. --gpu-only runs just the A10G part and saves OUT stem + _gpu_part.json;
     --no-gpu --gpu-part PATH runs the CPU part and merges a saved GPU part (two separate apps, same pack)."""
-    import ultibench_merged as ub
+    import ultibench as ub
 
-    assert (ROOT / "benchmarks" / "ultibench_pack.json.gz").exists(), "build the pack first: ultibench_merged.py --make-pack"
+    assert (ROOT / "benchmarks" / "ultibench_pack.json.gz").exists(), "build the pack first: ultibench.py --make-pack"
     p = Path(out)
     bench_args = [a for spec in ultisim.split(";") for a in ("--ultisim", spec)]
     isaac_args = []
@@ -204,7 +204,7 @@ def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: b
 # ----------------------------------------------------------------------------------------------------------
 # Ablation (benchmarks/ablation.py): one unit per container, same CPU reservation as the benchmark
 #     tmp/strip_rc_data.py data/reality_check_real tmp/modal_data/reality_check_real   # image-free copy (13 MB)
-#     modal run benchmarks/modal_ultibench_merged.py::ablation --what parity   # one unit, compare with a local run
+#     modal run benchmarks/modal_ultibench.py::ablation --what parity   # one unit, compare with a local run
 #     ... --what fits    fit units -> tmp/ablation/fits.json
 #     ... --what units   every variant unit (or --names a,b), fanned out, frozen fits
 #     ... --what speed   ONE container, every variant in sequence

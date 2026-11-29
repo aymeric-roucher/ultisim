@@ -2,11 +2,11 @@
 
 Goal: compare **Ultisim**, **MuJoCo 4.0.1**, and **NVIDIA Isaac Sim (PhysX 5)** on both **physical similarity to reality (%)** and **wall-clock speed**, using strictly held-out real hardware trajectories plus canonical independent physics-engine stress tests.
 
-## 1. Merged UltiBench (`benchmarks/ultibench_merged.py`, cases in `benchmarks/ultibench_cases.py`; not yet run on the full set)
+## 1. Merged UltiBench (`benchmarks/ultibench.py`, cases in `benchmarks/ultibench_cases.py`; not yet run on the full set)
 
 Every regime is a registered case with a fixed train / test / holdout split (`benchmarks/ultibench_splits.json`),
 one metric (lower is better) and runners for ultisim (labelled variants), MuJoCo default, MuJoCo tuned on train,
-and (on Modal) Isaac Sim default and tuned. Results go to `benchmarks/ultibench_merged_results_modal.md`.
+and (on Modal) Isaac Sim default and tuned. Results go to `benchmarks/ultibench_results_modal.md`.
 
 | Case | Kind | Source | Split (train / test / holdout) | Metric |
 |---|---|---|---|---|

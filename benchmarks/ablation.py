@@ -1,6 +1,6 @@
 """Ablation of the ultisim changes we are not sure about: each one on and off, accuracy on REAL ground truth and speed.
 
-    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --make-pack   # once: the cases' data
+    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --make-pack   # once: the cases' data
     env -u PYTHONPATH .venv/bin/python benchmarks/ablation.py --list
     env -u PYTHONPATH .venv/bin/python benchmarks/ablation.py --unit full [--quick] [--fits tmp/ablation/fits.json]
 
@@ -13,7 +13,7 @@ one JSON. Fits use train only:
   * World toggles reuse those fitted values frozen, so differences come from the solver option alone;
   * the legacy unit fits its own friction (same fit_log_grid, same train pushes).
 Ground truth: MIT Push (real), Reality Check UR12e + 2F-140 (real), copper rings and hex peg (real, run here on
-the legacy solver only; their World scenes are scored by benchmarks/ultibench_merged.py), leaning bolt
+the legacy solver only; their World scenes are scored by benchmarks/ultibench.py), leaning bolt
 (analytic), free flight (analytic), M16 bolt seat in the real fixture mesh on the World solver (no measurement:
 lateral and tilt against the bore axis, reported as geometry, not reality).
 """
@@ -34,7 +34,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 import ultibench_cases as UC  # noqa: E402
-import ultibench_merged as UB  # noqa: E402
+import ultibench as UB  # noqa: E402
 from hardware import hardware  # noqa: E402
 
 BIN = str(UC.BIN)
@@ -60,7 +60,7 @@ FIT_UNITS = ("fit_push_world", "fit_ur12e")
 
 @functools.cache
 def pack() -> dict:
-    """The benchmark pack (benchmarks/ultibench_merged.py --make-pack): every case's split items and metadata."""
+    """The benchmark pack (benchmarks/ultibench.py --make-pack): every case's split items and metadata."""
     return UB.load_pack(UB.PACK_PATH, None)
 
 

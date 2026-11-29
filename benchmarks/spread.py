@@ -479,7 +479,7 @@ def mujoco_push_model(mu_t: float, mu_p: float) -> mujoco.MjModel:
     key = (mu_t, mu_p)
     if key not in _MJ_PUSH:
         _MJ_PUSH[key] = mujoco.MjModel.from_xml_string(f"""
-        <mujoco model="mit_push_v2">
+        <mujoco model="mit_push">
           <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="10"/>
           <worldbody>
             <geom name="table" type="plane" size="2 2 0.1" friction="{mu_t} 0.005 0.0001" condim="4" solref="0.01 1"/>

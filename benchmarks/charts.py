@@ -1,11 +1,11 @@
 """Render the UltiBench charts from a results file with the shared theme (benchmarks/chart_theme.py).
 
-    env -u PYTHONPATH .venv/bin/python benchmarks/render_merged_charts.py [benchmarks/ultibench_merged_results_modal.json]
+    env -u PYTHONPATH .venv/bin/python benchmarks/charts.py [benchmarks/ultibench_results_modal.json]
 
 Outputs in assets/ (.png and .svg):
-  1. ultibench_merged_regimes: per regime, every simulator's test error relative to MuJoCo default (holdout hollow).
-  2. ultibench_merged_pareto: per regime, test error vs exclusive single-core throughput, one point per simulator.
-  3. ultibench_merged_vs_<baseline>_scatter: paired per-trial charts for the first ultisim variant against MuJoCo tuned
+  1. ultibench_regimes: per regime, every simulator's test error relative to MuJoCo default (holdout hollow).
+  2. ultibench_pareto: per regime, test error vs exclusive single-core throughput, one point per simulator.
+  3. ultibench_vs_<baseline>_scatter: paired per-trial charts for the first ultisim variant against MuJoCo tuned
      and Isaac default: X = duration ratio (ultisim time / baseline time, log), Y = share of the baseline's error
      removed (%); better is the top left.
 Every subtitle carries a hardware tag; an Isaac series is drawn when the results have one.
@@ -80,7 +80,7 @@ def chart_regimes(report: dict) -> None:
         tag = " (ANALYTIC truth)" if r["kind"] == "analytic" else ""
         ax.set_title(f"{name}{tag}: {m}", fontsize=th.LABEL_SIZE, color=th.INK, loc="left")
     fig.tight_layout(rect=(0, 0, 1, top))
-    th.save(fig, "ultibench_merged_regimes")
+    th.save(fig, "ultibench_regimes")
 
 
 def chart_pareto(report: dict) -> None:
@@ -103,7 +103,7 @@ def chart_pareto(report: dict) -> None:
         ax.set_title(f"{name}: {m}", fontsize=th.LABEL_SIZE, color=th.INK, loc="left")
         ax.set_xlabel(sk)
     fig.tight_layout(rect=(0, 0, 1, top))
-    th.save(fig, "ultibench_merged_pareto")
+    th.save(fig, "ultibench_pareto")
 
 
 def chart_paired(report: dict, ultisim: str, baseline: str, stem: str) -> None:
@@ -121,13 +121,13 @@ def chart_paired(report: dict, ultisim: str, baseline: str, stem: str) -> None:
 
 
 def main() -> None:
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "benchmarks" / "ultibench_merged_results_modal.json"
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "benchmarks" / "ultibench_results_modal.json"
     report = json.loads(path.read_text())
     chart_regimes(report)
     chart_pareto(report)
     first = next(s for s in next(iter(report["cases"].values()))["sims"] if s.startswith("ultisim:"))
     for baseline in ("mujoco_tuned", "isaac_default"):
-        chart_paired(report, first, baseline, f"ultibench_merged_vs_{baseline}_scatter")
+        chart_paired(report, first, baseline, f"ultibench_vs_{baseline}_scatter")
     print(f"Rendered the UltiBench charts in {th.ASSETS} from {path}")
 
 

@@ -12,17 +12,17 @@ Variational Rust robotics physics simulator designed to beat MuJoCo on contact a
 
 Charts: `benchmarks/render_charts.py` (theme: `benchmarks/chart_theme.py`), re-rendered from the saved results.
 
-### Merged benchmark (`benchmarks/ultibench_merged.py`; not yet run on the full set)
+### Merged benchmark (`benchmarks/ultibench.py`; not yet run on the full set)
 
 Six regimes, each a registered case (`benchmarks/ultibench_cases.py`) with a fixed split (`benchmarks/ultibench_splits.json`):
 MIT Push, Franka copper ring, UR12e + 2F-140 gripper, silicone biaxial stretch, real hex peg, and the leaning bolt
 (analytic truth, labelled as such). All fitting is on the train split only; every simulator reads the same pack.
 MuJoCo is reported both with its default solver settings and tuned on train; Isaac Sim default and with a modest
-train-only tune (`benchmarks/isaac_merged_worker.py`). ultisim variants are labelled options dicts
-(`--ultisim LABEL=JSON`, e.g. `{"solver": "world"}`); the interface is documented in `benchmarks/ultibench_merged.py`.
-Modal: `benchmarks/modal_ultibench_merged.py` (ultisim and MuJoCo on a CPU-only container, Isaac and mujoco-warp on
-one A10G). Charts: `benchmarks/render_merged_charts.py`. Ablation of the solver options on the same cases and pack:
-`benchmarks/ablation.py` (on Modal: `modal_ultibench_merged.py::ablation`).
+train-only tune (`benchmarks/isaac_worker.py`). ultisim variants are labelled options dicts
+(`--ultisim LABEL=JSON`, e.g. `{"solver": "world"}`); the interface is documented in `benchmarks/ultibench.py`.
+Modal: `benchmarks/modal_ultibench.py` (ultisim and MuJoCo on a CPU-only container, Isaac and mujoco-warp on
+one A10G). Charts: `benchmarks/charts.py`. Ablation of the solver options on the same cases and pack:
+`benchmarks/ablation.py` (on Modal: `modal_ultibench.py::ablation`).
 
 ## Implemented physics core (`tests/physics_suite.rs`, 6/6 passing)
 
@@ -36,13 +36,13 @@ one A10G). Charts: `benchmarks/render_merged_charts.py`. Ablation of the solver 
 ```bash
 cargo test --release -- --nocapture
 cargo build --release --bin ultisim_bench   # the benchmarks run this binary; ULTISIM_BENCH=PATH points at another build
-env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --make-pack   # pack from data/ (once)
-env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --self-test   # ultisim options interface
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --make-pack   # pack from data/ (once)
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --self-test   # ultisim options interface
 env -u PYTHONPATH .venv/bin/python -m pytest benchmarks/test_benchmarks.py -q   # Python benchmark tests, under a minute
-env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --ultisim vanilla --subset 2   # local smoke
-env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --ultisim vanilla              # local full (no Isaac)
-modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla   # CPU container + one A10G for Isaac
-env -u PYTHONPATH .venv/bin/python benchmarks/render_merged_charts.py FILE   # merged charts from a results file
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --ultisim vanilla --subset 2   # local smoke
+env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --ultisim vanilla              # local full (no Isaac)
+modal run benchmarks/modal_ultibench.py --ultisim vanilla   # CPU container + one A10G for Isaac
+env -u PYTHONPATH .venv/bin/python benchmarks/charts.py FILE   # merged charts from a results file
 ```
 
 ## Source size budget (`tools/size_report.py`)
