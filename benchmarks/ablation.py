@@ -97,12 +97,13 @@ def per_line(args: list[str], lines: list[str]) -> list[tuple[bool, str]]:
 
 # ---------------------------------------------------------------------------------------------- MIT Push (real)
 
+def push_lines(trials: list[dict], mu: tuple[float, float]) -> list[str]:
+    return [f"{t['obj_init'][0]:.8f} {t['obj_init'][1]:.8f} {t['obj_init'][2]:.8f} {t['dt']:.8f} {mu[0]:.6f} {mu[1]:.6f} "
+            f"{len(t['tip_xy'])} " + " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in t["tip_xy"]) for t in trials]
+
+
 def push_world(trials: list[dict], world: dict, mu: tuple[float, float]) -> dict:
-    lines = []
-    for tr in trials:
-        ox, oy, oth = tr["obj_init"]
-        tips = " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in tr["tip_xy"])
-        lines.append(f"{ox:.8f} {oy:.8f} {oth:.8f} {tr['dt']:.8f} {mu[0]:.6f} {mu[1]:.6f} {len(tr['tip_xy'])} {tips}")
+    lines = push_lines(trials, mu)
     t0 = time.perf_counter()
     outs = per_line(["push", *kv(world)], lines)
     wall = time.perf_counter() - t0
@@ -111,29 +112,24 @@ def push_world(trials: list[dict], world: dict, mu: tuple[float, float]) -> dict
     if not keep:
         return {"failed": fails[0], "n_failed": len(fails), "failure_rate": 1.0, "n": len(trials)}
     trials = [trials[i] for i in keep]
-    rows = [[float(v) for v in outs[i][1].split()] for i in keep]
-    res = UC.push_errors(trials, [(r[0], r[1], r[2]) for r in rows])
+    rows = [UC.parse_row(outs[i][1], 9, wall_i=5, gap_i=3, head=slice(0, 3), tail=slice(6, 9), exact=True) for i in keep]
+    res = UC.push_errors(trials, [tuple(r.head) for r in rows])
     res.update(n_failed=len(fails), failure_rate=len(fails) / len(outs), first_failure=fails[0] if fails else "")
-    res.update(min_gap_mm=min(r[3] for r in rows) * 1e3,
-               median_contact_gap_mm=float(np.nanmedian([r[8] for r in rows])) * 1e3,
-               per_trial_ms=float(np.mean([r[5] for r in rows])), newton_iters=int(sum(r[6] for r in rows)),
-               steps=int(sum(r[7] for r in rows)), n=len(outs), wall_s=wall)
+    res.update(min_gap_mm=min(r.min_gap_m for r in rows) * 1e3,
+               median_contact_gap_mm=float(np.nanmedian([r.tail[2] for r in rows])) * 1e3,
+               per_trial_ms=float(np.mean([r.wall_ms for r in rows])), newton_iters=int(sum(r.tail[0] for r in rows)),
+               steps=int(sum(r.tail[1] for r in rows)), n=len(outs), wall_s=wall)
     return res
 
 
 def push_legacy(trials: list[dict], mu: tuple[float, float]) -> dict:
     """Vanilla: the legacy planar-push solver (`mit_push`, balanced profile)."""
-    lines = []
-    for tr in trials:
-        ox, oy, oth = tr["obj_init"]
-        tips = " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in tr["tip_xy"])
-        lines.append(f"{ox:.8f} {oy:.8f} {oth:.8f} {tr['dt']:.8f} {mu[0]:.6f} {mu[1]:.6f} {len(tr['tip_xy'])} {tips}")
-    out = subprocess.check_output([VANILLA_BIN, "mit_push"], input="\n".join(lines) + "\n", text=True).strip().splitlines()
-    rows = [[float(v) for v in ln.split()] for ln in out]  # final_x final_y final_th min_gap median_gap steps_per_s wall_ms
-    assert len(rows) == len(trials) and all(len(r) == 7 for r in rows), "unexpected vanilla mit_push output"
-    r = UC.push_errors(trials, [(x[0], x[1], x[2]) for x in rows])
+    out = subprocess.check_output([VANILLA_BIN, "mit_push"], input="\n".join(push_lines(trials, mu)) + "\n", text=True).strip().splitlines()
+    assert len(out) == len(trials), "unexpected vanilla mit_push output"
+    rows = [UC.parse_push_line(ln, "legacy") for ln in out]
+    r = UC.push_errors(trials, [x[:3] for x in rows])
     r.update(min_gap_mm=min(x[3] for x in rows) * 1e3, median_contact_gap_mm=float(np.nanmedian([x[4] for x in rows])) * 1e3,
-             per_trial_ms=float(np.mean([x[6] for x in rows])), n=len(rows))
+             per_trial_ms=float(np.mean([x[5] for x in rows])), n=len(rows))
     return r
 
 
@@ -194,7 +190,8 @@ def lean(v: dict) -> dict:
             t0 = time.perf_counter()
             if v["solver"] == "world":
                 ok, txt = run_bin(["leaning_body", *kv(v["world"])], lean_world_line(a) + "\n")
-                rows[f"+{a:g}deg"] = lean_decode(a, [float(x) for x in txt.split()], time.perf_counter() - t0) if ok else {"failed": txt}
+                r = UC.parse_row(txt, 26, gap_i=1, head=slice(2, 26), tail=slice(26, None)) if ok else None
+                rows[f"+{a:g}deg"] = lean_decode(a, [r.wall_ms, r.min_gap_m, *r.head, *r.tail], time.perf_counter() - t0) if r else {"failed": txt}
             else:
                 UB.set_bin(VANILLA_BIN)
                 rows[f"+{a:g}deg"] = UC.bolt_ultisim_one({"solver": "legacy"}, pack()["leaning_bolt"]["meta"]["bolt"], a)
@@ -367,7 +364,7 @@ def speed_suite(fits: dict, quick: bool) -> dict:
             r = seat(v["world"])
             row["seat_bolt_ms"] = r["wall_s"] * 1e3 if "wall_s" in r else r["failed"]
             ok, txt = run_bin(["leaning_body", *kv(v["world"])], lean_world_line(3.0) + "\n")
-            row["lean_60s_ms"] = float(txt.split()[0]) if ok else txt
+            row["lean_60s_ms"] = UC.parse_row(txt, 26, gap_i=1).wall_ms if ok else txt
             r = ur12e_world(v["world"], fits, ("test",), True)["test"]
             row["ur12e_latency_ms_per_episode"] = r.get("per_episode_ms", r.get("failed"))
             JOBS = batch_jobs
