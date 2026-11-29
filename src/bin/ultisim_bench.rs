@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::io::{self, BufRead};
 use std::time::Instant;
 
@@ -13,79 +12,62 @@ use ultisim::{
     AffineBody, ContactGeometry, FrictionParams, Mat3, PrecisionProfile, SimWorld, Vec3,
 };
 
-/// UltiBench options: `key=value` args after the mode. Each mode takes the keys it applies and panics on any
-/// other key, so an ablation can never silently run with an option ignored.
-struct Options(BTreeMap<String, String>);
+/// `key=value` arguments after the scene name, in order. A scene takes its own keys; what is left is either given to
+/// the World solver (`solver`, which panics on an unknown key) or must be empty (`finish`), so a run never ignores
+/// an option.
+struct Options(Vec<(String, String)>);
 
 impl Options {
     fn parse(args: &[String]) -> Self {
-        let mut map = BTreeMap::new();
-        let mut i = 0;
-        while i < args.len() {
-            let a = &args[i];
-            if a == "--profile" && i + 1 < args.len() {
-                map.insert("profile".to_string(), args[i + 1].clone());
-                i += 2;
-                continue;
-            }
-            let (k, v) = a
-                .split_once('=')
-                .unwrap_or_else(|| panic!("option must be key=value: {a}"));
-            map.insert(k.to_string(), v.to_string());
-            i += 1;
-        }
-        Options(map)
+        Options(
+            args.iter()
+                .map(|a| {
+                    let (k, v) = a.split_once('=').unwrap_or_else(|| panic!("option must be key=value: {a}"));
+                    (k.to_string(), v.to_string())
+                })
+                .collect(),
+        )
     }
-    fn take_str(&mut self, key: &str, default: &str) -> String {
-        self.0.remove(key).unwrap_or_else(|| default.to_string())
+    fn take(&mut self, key: &str) -> Option<String> {
+        let i = self.0.iter().position(|(k, _)| k == key)?;
+        Some(self.0.remove(i).1)
+    }
+    fn f64(&mut self, key: &str, default: Option<f64>) -> f64 {
+        match self.take(key) {
+            Some(v) => v.parse().unwrap_or_else(|_| panic!("{key}={v}: not a number")),
+            None => default.unwrap_or_else(|| panic!("missing option {key}=<number>")),
+        }
+    }
+    fn profile(&mut self) -> PrecisionProfile {
+        PrecisionProfile::from_name(&self.take("profile").unwrap_or_else(|| "balanced".to_string()))
+    }
+    fn solver(self) -> SolverOptions {
+        SolverOptions::from_kv(&self.0.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>())
     }
     fn finish(self, mode: &str) {
-        assert!(
-            self.0.is_empty(),
-            "mode {mode} does not apply options {:?}",
-            self.0.keys().collect::<Vec<_>>()
-        );
+        assert!(self.0.is_empty(), "{mode} does not apply options {:?}", self.0.iter().map(|(k, _)| k).collect::<Vec<_>>());
     }
 }
 
-fn parse_line(line: &str) -> Vec<f64> {
-    line.split_whitespace()
-        .map(|s| s.parse::<f64>().unwrap())
-        .collect()
+/// Stdin records: one per non-empty line, whitespace-separated numbers.
+fn records() -> impl Iterator<Item = Vec<f64>> {
+    io::stdin().lock().lines().map(|l| l.expect("stdin read failed")).filter(|l| !l.trim().is_empty()).map(|l| {
+        l.split_whitespace().map(|t| t.parse::<f64>().unwrap_or_else(|e| panic!("bad number {t:?}: {e}"))).collect()
+    })
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let mode = args.get(1).expect("usage: ultisim_bench <mode> [options]").as_str();
-    // These modes read their own arguments (a scene name, World SolverOptions key=value pairs, batch sizes).
-    let raw_args = matches!(
-        mode,
-        "world" | "real_replay_world" | "spread_ring" | "spread_push" | "leaning_batch"
-    );
-    let mut opts = Options::parse(if raw_args {
-        &[]
-    } else {
-        args.get(2..).unwrap_or(&[])
-    });
-    // Precision profile (main's `--profile NAME`), given here as the option `profile=NAME`.
-    let prof = PrecisionProfile::from_name(&opts.take_str("profile", "balanced"));
-
+    let mode = args.get(1).expect("usage: ultisim_bench <scene> [key=value ...]").as_str();
+    let mut opts = Options::parse(&args[2..]);
     match mode {
         "mit_push" => {
             // Reads one trajectory per stdin line:
             // obj_x obj_y obj_th dt mu_table mu_pusher N tip_x0 tip_y0 tip_x1 tip_y1 ...
             // Prints: final_x final_y final_th min_gap_m median_contact_gap_m steps_per_sec wall_ms
+            let prof = opts.profile();
             opts.finish(mode);
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let line = line.unwrap();
-                let nums: Vec<f64> = line
-                    .split_whitespace()
-                    .map(|s| s.parse::<f64>().unwrap())
-                    .collect();
-                if nums.len() < 9 {
-                    continue;
-                }
+            for nums in records() {
                 let obj_xy = [nums[0], nums[1]];
                 let obj_th = nums[2];
                 let dt = nums[3];
@@ -123,19 +105,11 @@ fn main() {
             }
         }
         "gripper_replay" => {
+            let prof = opts.profile();
             opts.finish(mode);
             // Stdin line: g0 dt v_close v_open part_stop pad_compliance lag_steps N cmd0 cmd1 ...
             // Stdout line: wall_ms g_pred0 g_pred1 ...
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let line = line.unwrap();
-                let nums: Vec<f64> = line
-                    .split_whitespace()
-                    .map(|s| s.parse::<f64>().unwrap())
-                    .collect();
-                if nums.len() < 9 {
-                    continue;
-                }
+            for nums in records() {
                 let g0 = nums[0];
                 let dt = nums[1];
                 let v_close = nums[2];
@@ -155,17 +129,9 @@ fn main() {
         "biaxial_elastomer" => {
             // Stdin line: length_m thickness_m youngs_modulus poisson N dx0 dy0 dx1 dy1 ...
             // Stdout line: wall_ms fx0 fy0 fx1 fy1 ...
+            let prof = opts.profile();
             opts.finish(mode);
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let line = line.unwrap();
-                let nums: Vec<f64> = line
-                    .split_whitespace()
-                    .map(|s| s.parse::<f64>().unwrap())
-                    .collect();
-                if nums.len() < 7 {
-                    continue;
-                }
+            for nums in records() {
                 let length_m = nums[0];
                 let thickness_m = nums[1];
                 let e_mod = nums[2];
@@ -194,268 +160,220 @@ fn main() {
                 println!("{}", out.join(" "));
             }
         }
-        "world" => {
-            // ultisim_bench world <scene> [key=value solver options...]
-            // scenes: lean:<deg>, hole, hex, drop, pinch:<mu>:<squeeze_mm>, seat:<bolt|nut>[:analytic], push (stdin
-            // like mit_push), push_grad, leaning_body (rigid part given by surface samples on a table against a
-            // wall), insertion_replay and peg_rollout (stdin and stdout of the legacy modes of the same name)
-            let scene = args.get(2).expect("world needs a scene name").as_str();
-            let opts = SolverOptions::from_kv(&args[3..]);
-            match scene {
-                s if s.starts_with("lean:") => {
-                    let parts: Vec<f64> = s[5..]
-                        .split(':')
-                        .map(|v| v.parse().expect("lean:<deg>[:<seconds>]"))
-                        .collect();
-                    let r =
-                        scene::world_leaning_bolt(parts[0], *parts.get(1).unwrap_or(&60.0), opts);
-                    println!(
-                        "{{\"initial_tilt_deg\": {:e}, \"drift_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"steps\": {}, \"newton_iters\": {}, \"wall_s\": {:e}}}",
-                        r.initial_tilt_deg, r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.steps, r.newton_iters, r.wall_s
-                    );
+        "lean" => {
+            // Leaning bolt. Options: deg (lean past tip-over), seconds (idle time, default 60), solver options.
+            let (deg, seconds) = (opts.f64("deg", None), opts.f64("seconds", Some(60.0)));
+            let r = scene::world_leaning_bolt(deg, seconds, opts.solver());
+            println!(
+                "{{\"initial_tilt_deg\": {:e}, \"drift_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"steps\": {}, \"newton_iters\": {}, \"wall_s\": {:e}}}",
+                r.initial_tilt_deg, r.drift_deg, r.rest_gap_max_m, r.min_gap_m, r.steps, r.newton_iters, r.wall_s
+            );
+        }
+        "hole" | "hex" => {
+            let r = scene::world_hole_insertion(mode == "hex", opts.solver());
+            println!(
+                "{{\"depth_mm\": {:e}, \"radial_err_mm\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"wall_s\": {:e}}}",
+                r.depth_mm, r.radial_err_mm, r.rest_gap_max_m, r.min_gap_m, r.wall_s
+            );
+        }
+        "drop" => {
+            let r = scene::world_drop_episode(opts.solver());
+            let pts: Vec<String> = r
+                .samples
+                .iter()
+                .map(|p| format!("[{:e},{:e},{:e}]", p[0], p[1], p[2]))
+                .collect();
+            println!(
+                "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"newton_iters\": {}, \"samples\": [{}]}}",
+                r.wall_s, r.steps, r.coarse_steps, r.newton_iters, pts.join(",")
+            );
+        }
+        "pinch" => {
+            // Pad pinch. Options: mu (pad friction), squeeze_mm, solver options.
+            let (mu, squeeze_mm) = (opts.f64("mu", None), opts.f64("squeeze_mm", None));
+            let r = scene::world_pinch(mu, squeeze_mm * 1e-3, opts.solver());
+            println!(
+                "{{\"normal_force_n\": {:e}, \"bolt_slip_mm\": {:e}, \"bolt_tilt_deg\": {:e}, \"max_pad_compression_mm\": {:e}, \"min_gap_m\": {:e}, \"min_tet_volume\": {:e}, \"wall_s\": {:e}}}",
+                r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume, r.wall_s
+            );
+        }
+        "seat" => {
+            // Real part into the real fixture. Options: part=bolt|nut, analytic=1 (analytic rim field instead of the
+            // fixture mesh, default 0), solver options.
+            let seat = match opts.take("part").as_deref() {
+                Some("bolt") => scene::FixtureSeat::BoltM16Bore,
+                Some("nut") => scene::FixtureSeat::NutM24Pocket,
+                other => panic!("seat needs part=bolt|nut, got {other:?}"),
+            };
+            let analytic = opts.f64("analytic", Some(0.0)) != 0.0;
+            print_seat(&scene::world_fixture_seat(seat, analytic, opts.solver()));
+        }
+        "insertion_replay" => {
+            // Copper ring case. Stdin line: x0 y0 z0 dt kp_xy kp_z kd hole_r chamfer_r top_z mu N xr0 yr0 zr0 ...
+            // Stdout line: wall_ms min_gap_m x0 y0 z0 fz0 x1 y1 z1 fz1 ...
+            let mut opts = opts.solver();
+            opts.multi_fidelity = None;
+            for nums in records() {
+                let n = nums[11] as usize;
+                assert_eq!(nums.len(), 12 + 3 * n, "insertion_replay: expected {n} reference points");
+                let xref: Vec<[f64; 3]> = (0..n).map(|k| [nums[12 + 3 * k], nums[13 + 3 * k], nums[14 + 3 * k]]).collect();
+                let res = scene::world_insertion_replay(
+                    [nums[0], nums[1], nums[2]], &xref, nums[3], nums[4], nums[5], nums[6], nums[7], nums[8], nums[9], nums[10], opts,
+                );
+                let mut out = vec![format!("{:.4}", res.wall_ms), format!("{:.6e}", res.min_gap_m)];
+                for (p, fz) in res.positions.iter().zip(&res.contact_fz) {
+                    out.push(format!("{:.6} {:.6} {:.6} {:.4}", p[0], p[1], p[2], fz));
                 }
-                "hole" | "hex" => {
-                    let r = scene::world_hole_insertion(scene == "hex", opts);
-                    println!(
-                        "{{\"depth_mm\": {:e}, \"radial_err_mm\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"wall_s\": {:e}}}",
-                        r.depth_mm, r.radial_err_mm, r.rest_gap_max_m, r.min_gap_m, r.wall_s
-                    );
+                println!("{}", out.join(" "));
+            }
+        }
+        "peg_rollout" => {
+            // Hex peg case: open-loop window replay of an admittance-controlled peg (Zenodo 22802802) against
+            // a hex pocket and the table plane; the start pose is projected out of contact to 0.5 d_hat.
+            // Stdin line: cx cy top_z depth inradius yaw table_z | p(3) R(9 row-major) v(3) w(3) (world, at the
+            // centre of mass) | mass jx jy jz c_lin c_ang mu dt H | H x (fx fy fz tx ty tz) | N x (x y z) body-frame
+            // points. Stdout line: wall_ms min_gap_m start_shift_m start_turn_deg p_final(3) A_final(9), then
+            // H x contact force on the body (3, world), implied by the step's momentum balance.
+            let mut opts = opts.solver();
+            opts.multi_fidelity = None;
+            for nums in records() {
+                let p = parse_peg_line(&nums);
+                let mut q = [0.0; 12];
+                q[0..3].copy_from_slice(&p.pos.0);
+                for c in 0..3 {
+                    q[3 + 3 * c..6 + 3 * c].copy_from_slice(&p.rot.col(c).0);
                 }
-                "drop" => {
-                    let r = scene::world_drop_episode(opts);
-                    let pts: Vec<String> = r
-                        .samples
-                        .iter()
-                        .map(|p| format!("[{:e},{:e},{:e}]", p[0], p[1], p[2]))
-                        .collect();
-                    println!(
-                        "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"newton_iters\": {}, \"samples\": [{}]}}",
-                        r.wall_s, r.steps, r.coarse_steps, r.newton_iters, pts.join(",")
-                    );
+                let t0 = Instant::now();
+                let (shift, turn) = project_out_of_contact(&mut q, &p.pts, &p.geoms, opts.d_hat);
+                let start_gap = p
+                    .pts
+                    .iter()
+                    .flat_map(|&lp| p.geoms.iter().map(move |g| g.signed_distance_and_normal(AffineBody::world_point(&q, lp)).0))
+                    .fold(f64::INFINITY, f64::min);
+                if start_gap <= 0.0 {
+                    println!("infeasible {start_gap:.6e}");
+                    continue;
                 }
-                s if s.starts_with("pinch") => {
-                    let parts: Vec<f64> = s
-                        .split(':')
-                        .skip(1)
-                        .map(|v| v.parse().expect("pinch:<mu>:<squeeze_mm>"))
-                        .collect();
-                    let r = scene::world_pinch(parts[0], parts[1] * 1e-3, opts);
-                    println!(
-                        "{{\"normal_force_n\": {:e}, \"bolt_slip_mm\": {:e}, \"bolt_tilt_deg\": {:e}, \"max_pad_compression_mm\": {:e}, \"min_gap_m\": {:e}, \"min_tet_volume\": {:e}, \"wall_s\": {:e}}}",
-                        r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume, r.wall_s
-                    );
-                }
-                s if s.starts_with("seat:") => {
-                    // seat:bolt | seat:nut, optional :analytic (analytic rim field instead of the real fixture mesh).
-                    let mut it = s[5..].split(':');
-                    let seat = match it.next() {
-                        Some("bolt") => scene::FixtureSeat::BoltM16Bore,
-                        Some("nut") => scene::FixtureSeat::NutM24Pocket,
-                        other => panic!("seat:<bolt|nut>[:analytic], got {other:?}"),
-                    };
-                    let analytic = match it.next() {
-                        None => false,
-                        Some("analytic") => true,
-                        other => panic!("seat: unknown suffix {other:?}"),
-                    };
-                    print_seat(&scene::world_fixture_seat(seat, analytic, opts));
-                }
-                "insertion_replay" => {
-                    // Copper ring case. Stdin line: x0 y0 z0 dt kp_xy kp_z kd hole_r chamfer_r top_z mu N xr0 yr0 zr0 ...
-                    // Stdout line: wall_ms min_gap_m x0 y0 z0 fz0 x1 y1 z1 fz1 ...
-                    let mut opts = opts;
-                    opts.multi_fidelity = None;
-                    for line in io::stdin().lock().lines() {
-                        let nums = parse_line(&line.expect("stdin read failed"));
-                        let n = nums[11] as usize;
-                        assert_eq!(nums.len(), 12 + 3 * n, "world insertion_replay: expected {n} reference points");
-                        let xref: Vec<[f64; 3]> = (0..n).map(|k| [nums[12 + 3 * k], nums[13 + 3 * k], nums[14 + 3 * k]]).collect();
-                        let res = scene::world_insertion_replay(
-                            [nums[0], nums[1], nums[2]], &xref, nums[3], nums[4], nums[5], nums[6], nums[7], nums[8], nums[9], nums[10], opts,
-                        );
-                        let mut out = vec![format!("{:.4}", res.wall_ms), format!("{:.6e}", res.min_gap_m)];
-                        for (p, fz) in res.positions.iter().zip(&res.contact_fz) {
-                            out.push(format!("{:.6} {:.6} {:.6} {:.4}", p[0], p[1], p[2], fz));
-                        }
-                        println!("{}", out.join(" "));
-                    }
-                }
-                "peg_rollout" => {
-                    // Hex peg case: open-loop window replay of an admittance-controlled peg (Zenodo 22802802) against
-                    // a hex pocket and the table plane; the start pose is projected out of contact to 0.5 d_hat.
-                    // Stdin line: cx cy top_z depth inradius yaw table_z | p(3) R(9 row-major) v(3) w(3) (world, at the
-                    // centre of mass) | mass jx jy jz c_lin c_ang mu dt H | H x (fx fy fz tx ty tz) | N x (x y z) body-frame
-                    // points. Stdout line: wall_ms min_gap_m start_shift_m start_turn_deg p_final(3) A_final(9), then
-                    // H x contact force on the body (3, world), implied by the step's momentum balance.
-                    let mut opts = opts;
-                    opts.multi_fidelity = None;
-                    for line in io::stdin().lock().lines() {
-                        let p = parse_peg_line(&parse_line(&line.expect("stdin read failed")));
-                        let mut q = [0.0; 12];
-                        q[0..3].copy_from_slice(&p.pos.0);
-                        for c in 0..3 {
-                            q[3 + 3 * c..6 + 3 * c].copy_from_slice(&p.rot.col(c).0);
-                        }
-                        let t0 = Instant::now();
-                        let (shift, turn) = project_out_of_contact(&mut q, &p.pts, &p.geoms, opts.d_hat);
-                        let start_gap = p
-                            .pts
-                            .iter()
-                            .flat_map(|&lp| p.geoms.iter().map(move |g| g.signed_distance_and_normal(AffineBody::world_point(&q, lp)).0))
-                            .fold(f64::INFINITY, f64::min);
-                        if start_gap <= 0.0 {
-                            println!("infeasible {start_gap:.6e}");
-                            continue;
-                        }
-                        let [pocket, table] = p.geoms;
-                        let ContactGeometry::Plane { point, .. } = table else { unreachable!("parse_peg_line gives the table plane") };
-                        let pose = ultisim::world::Pose::new(AffineBody::mat_a(&q), AffineBody::pos(&q));
-                        let r = scene::world_peg_rollout(pocket, point.0[2], pose, p.vel, p.w, p.mass, p.j, p.c_lin, p.c_ang, p.mu, p.dt, &p.wrenches, p.pts, opts);
-                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
-                        let vals: Vec<String> = r.q_final.iter().copied().chain(r.contact_forces.iter().flat_map(|f| f.0)).map(|x| format!("{x:.9e}")).collect();
-                        println!("{wall_ms:.4} {:.8e} {:.6e} {:.6e} {}", r.min_gap_m, shift.norm(), turn.to_degrees(), vals.join(" "));
-                    }
-                }
-                "push" => {
-                    // Stdin protocol of `mit_push`. Stdout: final_x final_y final_th min_gap_m steps_per_sec wall_ms
-                    // newton_iters steps median_contact_gap_m (NaN if the pusher never came within d_hat).
-                    let stdin = io::stdin();
-                    for line in stdin.lock().lines() {
-                        let line = line.unwrap();
-                        let nums: Vec<f64> = line
-                            .split_whitespace()
-                            .map(|s| s.parse::<f64>().unwrap())
-                            .collect();
-                        if nums.len() < 9 {
-                            continue;
-                        }
-                        let n = nums[6] as usize;
-                        let tips: Vec<[f64; 2]> =
-                            (0..n).map(|k| [nums[7 + 2 * k], nums[8 + 2 * k]]).collect();
-                        let t0 = Instant::now();
-                        let (res, stats) = scene::world_planar_push(
-                            [nums[0], nums[1]],
-                            nums[2],
-                            &tips,
-                            nums[3],
-                            [0.045, 0.045],
-                            0.837,
-                            0.00475,
-                            nums[4],
-                            nums[5],
-                            opts,
-                        );
-                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
-                        println!(
-                            "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {} {:.8e}",
-                            res.final_xy[0], res.final_xy[1], res.final_theta, res.min_gap_m, res.steps_per_sec, wall_ms,
-                            stats.newton_iters, stats.steps, res.median_contact_gap_m
-                        );
-                    }
-                }
-                "push_grad" => {
-                    // stdin: x0 y0 th0 dt mu_t mu_p kappa gx gy gth d_norm n tips...; options as for push.
-                    // Prints: e de/dmu_t de/dmu_p x y th newton steps wall_ms (e = 1 - similarity).
-                    let mode = match std::env::var("LAG_MODE").as_deref() {
-                        Ok("frozen") => ultisim::world::LagMode::Frozen,
-                        Ok("differentiated") | Err(_) => ultisim::world::LagMode::Differentiated,
-                        Ok(other) => panic!("unknown LAG_MODE {other:?}"),
-                    };
-                    let stdin = io::stdin();
-                    for line in stdin.lock().lines() {
-                        let line = line.unwrap();
-                        let nums: Vec<f64> = line
-                            .split_whitespace()
-                            .map(|s| s.parse::<f64>().unwrap())
-                            .collect();
-                        if nums.len() < 14 {
-                            continue;
-                        }
-                        let n = nums[11] as usize;
-                        let tips: Vec<[f64; 2]> = (0..n)
-                            .map(|k| [nums[12 + 2 * k], nums[13 + 2 * k]])
-                            .collect();
-                        let t0 = Instant::now();
-                        let (e, g, f, stats) = scene::world_push_grad(
-                            [nums[0], nums[1]],
-                            nums[2],
-                            &tips,
-                            nums[3],
-                            nums[4],
-                            nums[5],
-                            nums[6],
-                            [nums[7], nums[8], nums[9]],
-                            nums[10],
-                            opts,
-                            mode,
-                        );
-                        println!(
-                            "{:.10e} {:.10e} {:.10e} {:.8} {:.8} {:.8} {} {} {:.2}",
-                            e,
-                            g[0],
-                            g[1],
-                            f[0],
-                            f[1],
-                            f[2],
-                            stats.newton_iters,
-                            stats.steps,
-                            t0.elapsed().as_secs_f64() * 1e3
-                        );
-                    }
-                }
-                "leaning_body" => {
-                    // Stdin line (table z = 0, wall x = 0; body frame at the centre of mass, j = second moments):
-                    // px py pz r00..r22 mass jx jy jz mu_s mu_k dt duration_s settle_steps N x0 y0 z0 ...
-                    // The World adapts its own steps; dt only sets the settle time.
-                    // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12) newton_iters
-                    let stdin = io::stdin();
-                    for line in stdin.lock().lines() {
-                        let v: Vec<f64> = line
-                            .unwrap()
-                            .split_whitespace()
-                            .map(|s| s.parse::<f64>().unwrap())
-                            .collect();
-                        let rot =
-                            Mat3([[v[3], v[4], v[5]], [v[6], v[7], v[8]], [v[9], v[10], v[11]]]);
-                        let n = v[21] as usize;
-                        let pts: Vec<Vec3> = (0..n)
-                            .map(|k| Vec3::new(v[22 + 3 * k], v[23 + 3 * k], v[24 + 3 * k]))
-                            .collect();
-                        let settle_s = v[20] * v[18];
-                        let t0 = Instant::now();
-                        let r = scene::world_leaning_body(
-                            Vec3::new(v[0], v[1], v[2]),
-                            rot,
-                            v[12],
-                            [v[13], v[14], v[15]],
-                            v[16],
-                            v[17],
-                            settle_s,
-                            v[19],
-                            pts,
-                            opts,
-                        );
-                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
-                        let fmt = |q: &[f64; 12]| q.iter().map(|x| format!("{x:.10e}")).collect::<Vec<_>>().join(" ");
-                        println!("{wall_ms:.4} {:.8e} {} {} {}", r.2, fmt(&r.0), fmt(&r.1), r.3);
-                    }
-                }
-                other => panic!("unknown world scene {other:?}"),
+                let [pocket, table] = p.geoms;
+                let ContactGeometry::Plane { point, .. } = table else { unreachable!("parse_peg_line gives the table plane") };
+                let pose = ultisim::world::Pose::new(AffineBody::mat_a(&q), AffineBody::pos(&q));
+                let r = scene::world_peg_rollout(pocket, point.0[2], pose, p.vel, p.w, p.mass, p.j, p.c_lin, p.c_ang, p.mu, p.dt, &p.wrenches, p.pts, opts);
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                let vals: Vec<String> = r.q_final.iter().copied().chain(r.contact_forces.iter().flat_map(|f| f.0)).map(|x| format!("{x:.9e}")).collect();
+                println!("{wall_ms:.4} {:.8e} {:.6e} {:.6e} {}", r.min_gap_m, shift.norm(), turn.to_degrees(), vals.join(" "));
+            }
+        }
+        "push" => {
+            // Stdin protocol of `mit_push`. Stdout: final_x final_y final_th min_gap_m steps_per_sec wall_ms
+            // newton_iters steps median_contact_gap_m (NaN if the pusher never came within d_hat).
+            let opts = opts.solver();
+            for nums in records() {
+                let n = nums[6] as usize;
+                let tips: Vec<[f64; 2]> =
+                    (0..n).map(|k| [nums[7 + 2 * k], nums[8 + 2 * k]]).collect();
+                let t0 = Instant::now();
+                let (res, stats) = scene::world_planar_push(
+                    [nums[0], nums[1]],
+                    nums[2],
+                    &tips,
+                    nums[3],
+                    [0.045, 0.045],
+                    0.837,
+                    0.00475,
+                    nums[4],
+                    nums[5],
+                    opts,
+                );
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                println!(
+                    "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {} {:.8e}",
+                    res.final_xy[0], res.final_xy[1], res.final_theta, res.min_gap_m, res.steps_per_sec, wall_ms,
+                    stats.newton_iters, stats.steps, res.median_contact_gap_m
+                );
+            }
+        }
+        "push_grad" => {
+            // stdin: x0 y0 th0 dt mu_t mu_p kappa gx gy gth d_norm n tips...; options as for push.
+            // Prints: e de/dmu_t de/dmu_p x y th newton steps wall_ms (e = 1 - similarity).
+            let mode = match std::env::var("LAG_MODE").as_deref() {
+                Ok("frozen") => ultisim::world::LagMode::Frozen,
+                Ok("differentiated") | Err(_) => ultisim::world::LagMode::Differentiated,
+                Ok(other) => panic!("unknown LAG_MODE {other:?}"),
+            };
+            let opts = opts.solver();
+            for nums in records() {
+                let n = nums[11] as usize;
+                let tips: Vec<[f64; 2]> = (0..n)
+                    .map(|k| [nums[12 + 2 * k], nums[13 + 2 * k]])
+                    .collect();
+                let t0 = Instant::now();
+                let (e, g, f, stats) = scene::world_push_grad(
+                    [nums[0], nums[1]],
+                    nums[2],
+                    &tips,
+                    nums[3],
+                    nums[4],
+                    nums[5],
+                    nums[6],
+                    [nums[7], nums[8], nums[9]],
+                    nums[10],
+                    opts,
+                    mode,
+                );
+                println!(
+                    "{:.10e} {:.10e} {:.10e} {:.8} {:.8} {:.8} {} {} {:.2}",
+                    e,
+                    g[0],
+                    g[1],
+                    f[0],
+                    f[1],
+                    f[2],
+                    stats.newton_iters,
+                    stats.steps,
+                    t0.elapsed().as_secs_f64() * 1e3
+                );
+            }
+        }
+        "leaning_body" => {
+            // Stdin line (table z = 0, wall x = 0; body frame at the centre of mass, j = second moments):
+            // px py pz r00..r22 mass jx jy jz mu_s mu_k dt duration_s settle_steps N x0 y0 z0 ...
+            // The World adapts its own steps; dt only sets the settle time.
+            // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12) newton_iters
+            let opts = opts.solver();
+            for v in records() {
+                let rot =
+                    Mat3([[v[3], v[4], v[5]], [v[6], v[7], v[8]], [v[9], v[10], v[11]]]);
+                let n = v[21] as usize;
+                let pts: Vec<Vec3> = (0..n)
+                    .map(|k| Vec3::new(v[22 + 3 * k], v[23 + 3 * k], v[24 + 3 * k]))
+                    .collect();
+                let settle_s = v[20] * v[18];
+                let t0 = Instant::now();
+                let r = scene::world_leaning_body(
+                    Vec3::new(v[0], v[1], v[2]),
+                    rot,
+                    v[12],
+                    [v[13], v[14], v[15]],
+                    v[16],
+                    v[17],
+                    settle_s,
+                    v[19],
+                    pts,
+                    opts,
+                );
+                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                let fmt = |q: &[f64; 12]| q.iter().map(|x| format!("{x:.10e}")).collect::<Vec<_>>().join(" ");
+                println!("{wall_ms:.4} {:.8e} {} {} {}", r.2, fmt(&r.0), fmt(&r.1), r.3);
             }
         }
         "linkage" => {
             // 2F-140 pad poses as a function of the drive state. Stdin: one pad gap (m) per line.
             // Stdout: driver_angle mid_xyz right_pad_xyz left_pad_xyz right_pad_normal_xyz loop_residual
             // (gripper base frame; gaps beyond the linkage's open gap clamp to fully open).
+            opts.finish(mode);
             let table = GapTable::new();
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let gap: f64 = line
-                    .expect("stdin read failed")
-                    .trim()
-                    .parse()
-                    .expect("gap must be a number");
-                let st = table.state(gap);
+            for v in records() {
+                let st = table.state(v[0]);
                 let mut cols = vec![st.driver];
                 cols.extend(st.pad_midpoint().0);
                 cols.extend(st.pads[0].t.0);
@@ -472,7 +390,7 @@ fn main() {
             // part_mesh delay v_close v_open accel stroke force_n pad_e mu table_z density spacing substeps opening0 W N
             // then W windows of: start end x y z yaw, then N frames of: q0..q5 cmd part_width.
             // Stdout per episode: wall_ms world_s world_frames world_steps, N openings, N held flags.
-            let opts = SolverOptions::from_kv(&args[2..]);
+            let opts = opts.solver();
             let table = GapTable::new();
             let stdin = io::stdin();
             for line in stdin.lock().lines() {
@@ -563,17 +481,9 @@ fn main() {
             // delay v_close v_open accel stroke squeeze force_n mass mu half_height substeps opening0 want_tips N
             // then N frames of: q0..q5 cmd part_width part_x part_y part_z supported(0/1).
             // Stdout per episode: wall_ms, N openings, N held flags, then 3N fingertip coordinates if requested.
+            opts.finish(mode);
             let table = GapTable::new();
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let line = line.expect("stdin read failed");
-                let v: Vec<f64> = line
-                    .split_whitespace()
-                    .map(|s| {
-                        s.parse::<f64>()
-                            .unwrap_or_else(|e| panic!("bad number {s:?}: {e}"))
-                    })
-                    .collect();
+            for v in records() {
                 assert!(v.len() >= 14, "real_replay: header too short");
                 let p = DriveParams {
                     delay_s: v[0],
@@ -632,18 +542,9 @@ fn main() {
             // start_height hold_s dt K then K samples of
             // clearance chamfer floor_depth mu kp_xy kp_z kd f_stop v_down offset_x offset_y.
             // Stdout per attempt: wall_ms, then K x (depth_m peak_fz_n final_x final_y min_gap_m).
-            let mut opts = SolverOptions::from_kv(&args[2..]);
+            let mut opts = opts.solver();
             opts.multi_fidelity = None;
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let line = line.expect("stdin read failed");
-                let v: Vec<f64> = line
-                    .split_whitespace()
-                    .map(|s| {
-                        s.parse::<f64>()
-                            .unwrap_or_else(|e| panic!("bad number {s:?}: {e}"))
-                    })
-                    .collect();
+            for v in records() {
                 let k = v[3] as usize;
                 assert_eq!(
                     v.len(),
@@ -686,17 +587,8 @@ fn main() {
             // obj_x obj_y obj_th dt N tip_x0 tip_y0 ... K then K samples of
             // mu_static mu_kinetic v_stribeck mu_pusher dx dy dtheta (table friction, pusher friction, placement).
             // Stdout per scenario: wall_ms, then K x (final_x final_y final_th min_gap_m). Solver options as key=value args.
-            let opts = SolverOptions::from_kv(&args[2..]);
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let line = line.expect("stdin read failed");
-                let v: Vec<f64> = line
-                    .split_whitespace()
-                    .map(|s| {
-                        s.parse::<f64>()
-                            .unwrap_or_else(|e| panic!("bad number {s:?}: {e}"))
-                    })
-                    .collect();
+            let opts = opts.solver();
+            for v in records() {
                 let n = v[4] as usize;
                 let tips: Vec<[f64; 2]> = (0..n).map(|k| [v[5 + 2 * k], v[6 + 2 * k]]).collect();
                 let k_at = 5 + 2 * n;
@@ -743,16 +635,20 @@ fn main() {
                 println!("{}", cols.join(" "));
             }
         }
-        "world_batch" => world_batch(),
-        "leaning_batch" => leaning_batch(
-            args[2].parse().expect("leaning_batch <n_envs> <control_steps>"),
-            args[3].parse().expect("leaning_batch <n_envs> <control_steps>"),
-        ),
-        other => panic!("unknown mode: {other}"),
+        "world_batch" => {
+            opts.finish(mode);
+            world_batch()
+        }
+        "leaning_batch" => {
+            let (n, steps) = (opts.f64("n", None) as usize, opts.f64("steps", None) as usize);
+            opts.finish(mode);
+            leaning_batch(n, steps)
+        }
+        other => panic!("unknown scene: {other}"),
     }
 }
 
-/// One stdin line of `world peg_rollout` (the layout is in the scene's comment).
+/// One stdin line of `peg_rollout` (the layout is in the scene's comment).
 struct PegLine {
     /// Hex socket, then the table plane.
     geoms: [ContactGeometry; 2],

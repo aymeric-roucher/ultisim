@@ -19,14 +19,13 @@ Phases:
   5. startup on its own line: ultisim process start, `import mujoco`, Isaac Kit boot (Modal).
 
 ultisim variants (the plug-in interface). `--ultisim LABEL[=JSON]`, repeatable; LABEL names the version in every
-result ("vanilla", "our branch", ...; never a bare "ultisim"), JSON is the options dict given to every ultisim runner.
-copper_rings, peg_hex_real and leaning_bolt run the coupled World solver, `ultisim_bench world <scene> key=value...`
-(World SolverOptions from_kv pairs, e.g. {"base": "fast"}). mit_push, ur12e_gripper and silicone_biaxial run their
-per-scene mode, `ultisim_bench <mode> key=value...` (profile=fast|balanced|accurate|ultra). The binary panics on a
-key it does not apply, so an ablation never runs with an option ignored.
-  {"solver": "world"}    mit_push on the World scene (`world push`).
-  {"solver": "legacy"}   with --bin pointing at an older build: its per-scene mode for every case.
-  e.g. --ultisim ours --ultisim 'world={"solver": "world"}' --ultisim 'vanilla={"solver": "legacy"}' --bin vanilla=PATH
+result ("vanilla", "our branch", ...; never a bare "ultisim"), JSON is the options dict given to every ultisim runner
+and passed to the binary as `ultisim_bench <scene> key=value...`. copper_rings, peg_hex_real and leaning_bolt run the
+coupled World and take its SolverOptions keys (e.g. {"base": "fast"}); mit_push, ur12e_gripper and silicone_biaxial
+run their own solver (profile=fast|balanced|accurate|ultra). The binary panics on a key a scene does not apply, so
+an ablation never runs with an option ignored.
+  {"solver": "world"}    mit_push on its World scene (`push`); cases without a World scene are skipped.
+  e.g. --ultisim ours --ultisim 'world={"solver": "world"}' --ultisim vanilla --bin vanilla=PATH
 --bin LABEL=PATH runs that label with another ultisim_bench build (default: target/release/ultisim_bench).
 MuJoCo and Isaac runners never see these options.
 
@@ -394,9 +393,8 @@ def self_test() -> None:
     """Checks of the ultisim plug-in interface against the built binary (run: --self-test)."""
     b = str(uc.BIN)
     commands = [("mit_push", {}, [b, "mit_push"]), ("mit_push", {"profile": "fast"}, [b, "mit_push", "profile=fast"]),
-                ("mit_push", {"solver": "world", "base": "fast"}, [b, "world", "push", "base=fast"]),
-                ("insertion_replay", {}, [b, "world", "insertion_replay"]),
-                ("peg_rollout", {"solver": "legacy", "d_hat": 2e-4}, [b, "peg_rollout", "d_hat=0.0002"])]
+                ("mit_push", {"solver": "world", "base": "fast"}, [b, "push", "base=fast"]),
+                ("insertion_replay", {"solver": "world", "d_hat": 2e-4}, [b, "insertion_replay", "d_hat=0.0002"])]
     for mode, options, want in commands:
         assert uc.ultisim_command(mode, options) == want, (mode, options, uc.ultisim_command(mode, options))
     errors = [("gripper_replay", {"solver": "world"}, ValueError, "no World scene"),

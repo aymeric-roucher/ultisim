@@ -53,7 +53,7 @@ def section(out: dict, key: str, fn) -> None:
 def ultisim(n: int, steps: int, threads: int) -> dict:
     env = {**os.environ, "ULTISIM_THREADS": str(threads)}
     t = time.perf_counter()
-    p = subprocess.run([BENCH, "leaning_batch", str(n), str(steps)], capture_output=True, text=True, env=env, check=True)
+    p = subprocess.run([BENCH, "leaning_batch", f"n={n}", f"steps={steps}"], capture_output=True, text=True, env=env, check=True)
     return {**json.loads(p.stdout.strip().splitlines()[-1]), "process_wall_s": time.perf_counter() - t}
 
 
