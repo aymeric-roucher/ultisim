@@ -72,6 +72,7 @@ fn test_pocket_sdf_just_below_top_face_outside_mouth_is_shallow() {
         depth: 0.05,
         inradius: 0.0277,
         yaw: 0.0,
+        chamfer: 0.004,
     };
     let hole = ContactGeometry::ChamferedHole {
         center_xy: [0.0, 0.0],
@@ -600,7 +601,14 @@ fn test_pocket_sdf_continuous_across_chamfer_to_bore_junction() {
         depth: 0.010,
         inradius: 20.5 * mm,
         yaw: 0.0,
+        chamfer: 0.004,
     };
+    // The chamfer is an input: a point 1 mm outside the wall and 1 mm below the top is in the chamfer's free space,
+    // and 1 mm inside the solid of the same pocket with a sharp rim (nearest surfaces: the wall and the top face).
+    let sharp = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.115, depth: 0.010, inradius: 20.5 * mm, yaw: 0.0, chamfer: 0.0 };
+    let under_rim = Vec3::new(21.5 * mm, 0.0, 0.114);
+    assert!(hex.signed_distance_and_normal(under_rim).0 > 0.0);
+    assert!((sharp.signed_distance_and_normal(under_rim).0 + 1.0 * mm).abs() < 1e-12);
     // (geometry, wall radius, chamfer bottom z, top radius): lines through (wall radius, chamfer bottom z).
     for (g, r_wall, z_ch, r_top) in [
         (hole, 10.0 * mm, 0.107, 18.0 * mm),
@@ -1006,7 +1014,7 @@ fn test_world_ring_and_peg_benchmark_scenes_balance_contact_forces() {
     }
     // Hex peg case: a 12 mm wide hexagonal prism pressed into the socket by a constant commanded wrench.
     // Once it rests on the floor the reported contact force is minus the commanded force.
-    let pocket = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.03, depth: 0.02, inradius: 0.00688, yaw: 0.0 };
+    let pocket = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.03, depth: 0.02, inradius: 0.00688, yaw: 0.0, chamfer: 0.004 };
     let rc = 0.006 / std::f64::consts::FRAC_PI_6.cos();
     let mut pts = Vec::new();
     for k in 0..6 {
@@ -1043,7 +1051,7 @@ fn test_pocket_pieces_have_the_field_as_minimum_and_their_normals_as_gradients()
     use ultisim::ContactGeometry;
     let mm = 1e-3;
     let hole = ContactGeometry::ChamferedHole { center_xy: [0.0, 0.0], top_z: 0.04, depth: 0.035, hole_radius: 14.0 * mm, chamfer_depth: 8.0 * mm, chamfer_radius: 22.0 * mm };
-    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.04, depth: 0.025, inradius: 16.0 * mm, yaw: 0.2 };
+    let hex = ContactGeometry::HexPocket { center_xy: [0.0, 0.0], top_z: 0.04, depth: 0.025, inradius: 16.0 * mm, yaw: 0.2, chamfer: 0.004 };
     let pieces = |g: &ContactGeometry, p: V3| {
         let mut out = Vec::new();
         g.smooth_pieces(p, &mut |d, n| out.push((d, n)));

@@ -706,6 +706,10 @@ def peg_scene(model: dict, damp: dict) -> dict:
     angles = np.radians(np.arange(0.0, 360.0, 0.5))
     radii = np.array([mj.mj_ray(m, d, mid, np.array([math.cos(a), math.sin(a), 0.0]), None, 1, -1, gid) for a in angles])
     floor = top_z - mj.mj_ray(m, d, np.array([centre[0], centre[1], top_z + 0.01]), np.array([0, 0, -1.0]), None, 1, -1, gid) + 0.01
+    flat = np.array([math.cos(angles[radii.argmin()]), math.sin(angles[radii.argmin()]), 0.0])
+    # Mouth chamfer: how far past the wall, along a flat's normal, the surface under a vertical ray is below the top.
+    chamfer = 5e-5 * sum(mj.mj_ray(m, d, mid + flat * (radii.min() + k * 5e-5) + [0, 0, 0.03], np.array([0, 0, -1.0]), None, 1, -1, gid)
+                         > 0.01 + 1e-5 for k in range(1, 200))
     body = 1
     pts: list = []
     for g in range(m.ngeom):
@@ -730,7 +734,7 @@ def peg_scene(model: dict, damp: dict) -> dict:
         else:
             pts += vb[vb[:, 2] > vb[:, 2].max() - 1e-5].tolist()
     return {"centre": centre[:2], "top_z": top_z, "floor_z": float(floor), "depth": top_z - float(floor),
-            "inradius": float(radii.min()), "corner_radius": float(radii.max()),
+            "inradius": float(radii.min()), "chamfer": float(chamfer), "corner_radius": float(radii.max()),
             "yaw": float(angles[radii.argmin()]) % (math.pi / 3), "points": np.unique(np.round(np.asarray(pts), 7), axis=0),
             "mass": float(m.body_mass[body]), "inertia": m.body_inertia[body].copy()}
 
@@ -826,7 +830,7 @@ def peg_eval_ultisim(items: Items, meta: Meta, options: dict, f: Fitted) -> Metr
         sc = meta["scenes"][split]
         I = sc["inertia"]
         j = 0.5 * np.array([I[1] + I[2] - I[0], I[0] + I[2] - I[1], I[0] + I[1] - I[2]])
-        head = [*sc["centre"], sc["top_z"], sc["depth"], sc["inradius"], sc["yaw"], sc["floor_z"]]
+        head = [*sc["centre"], sc["top_z"], sc["depth"], sc["inradius"], sc["yaw"], sc["chamfer"], sc["floor_z"]]
         pts = sc["points"]
         lines, keys = [], []
         for e in (it for it in items if it["split"] == split):

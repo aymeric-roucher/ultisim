@@ -230,7 +230,7 @@ fn main() {
         "peg_rollout" => {
             // Hex peg case: open-loop window replay of an admittance-controlled peg (Zenodo 22802802) against
             // a hex pocket and the table plane; the start pose is projected out of contact to 0.5 d_hat.
-            // Stdin line: cx cy top_z depth inradius yaw table_z | p(3) R(9 row-major) v(3) w(3) (world, at the
+            // Stdin line: cx cy top_z depth inradius yaw chamfer table_z | p(3) R(9 row-major) v(3) w(3) (world, at the
             // centre of mass) | mass jx jy jz c_lin c_ang mu dt H | H x (fx fy fz tx ty tz) | N x (x y z) body-frame
             // points. Stdout line: wall_ms min_gap_m start_shift_m start_turn_deg p_final(3) A_final(9), then
             // H x contact force on the body (3, world), implied by the step's momentum balance.
@@ -669,10 +669,10 @@ struct PegLine {
 
 fn parse_peg_line(v: &[f64]) -> PegLine {
     let geoms = [
-        ContactGeometry::HexPocket { center_xy: [v[0], v[1]], top_z: v[2], depth: v[3], inradius: v[4], yaw: v[5] },
-        ContactGeometry::Plane { point: Vec3::new(0.0, 0.0, v[6]), normal: Vec3::new(0.0, 0.0, 1.0) },
+        ContactGeometry::HexPocket { center_xy: [v[0], v[1]], top_z: v[2], depth: v[3], inradius: v[4], yaw: v[5], chamfer: v[6] },
+        ContactGeometry::Plane { point: Vec3::new(0.0, 0.0, v[7]), normal: Vec3::new(0.0, 0.0, 1.0) },
     ];
-    let o = 7;
+    let o = 8;
     let rot = Mat3([[v[o + 3], v[o + 4], v[o + 5]], [v[o + 6], v[o + 7], v[o + 8]], [v[o + 9], v[o + 10], v[o + 11]]]);
     let vel = Vec3::new(v[o + 12], v[o + 13], v[o + 14]);
     let w = Vec3::new(v[o + 15], v[o + 16], v[o + 17]);
@@ -690,51 +690,50 @@ fn parse_peg_line(v: &[f64]) -> PegLine {
     PegLine { geoms, pos: Vec3::new(v[o], v[o + 1], v[o + 2]), rot, vel, w, mass, j, c_lin, c_ang, mu, dt, wrenches, pts }
 }
 
-/// A recorded start pose can sit inside ultisim's rigid analytic pocket by a fraction of a mm (sensor
-/// and geometry error; a tilted peg wedged between opposite walls). Project it out with small rigid
-/// moves (translation plus rotation about the centre of mass) until every point clears 0.5 d_hat.
-/// Returns the total translation and rotation (rad).
+/// A recorded start pose can sit inside ultisim's rigid pocket by up to a few mm (sensor and geometry error; a
+/// tilted peg wedged between the rim and the opposite wall). Project it out with the smallest rigid move
+/// (translation plus rotation about the body origin) that puts every point at 0.5 d_hat or more, found on the
+/// linearised gaps of all nearby points at once, so opposite walls are satisfied together instead of cancelling. Returns the translation and rotation (rad) made.
 fn project_out_of_contact(body_q: &mut [f64; 12], pts: &[Vec3], geoms: &[ContactGeometry], d_hat: f64) -> (Vec3, f64) {
-    let mut shift = Vec3::ZERO;
-    let mut turn = 0.0_f64;
-    for _ in 0..400 {
-        let q = *body_q;
-        let a = abd::mat_a(&q);
-        let mut dp = Vec3::ZERO;
-        let mut dth = Vec3::ZERO;
-        let mut n_bad = 0usize;
-        for &lp in pts {
-            let r = a.mul_vec(lp);
-            for g in geoms {
+    let (margin, reach) = (0.5 * d_hat, pts.iter().map(|p| p.norm()).fold(0.0, f64::max));
+    let (mut shift, mut turn) = (Vec3::ZERO, 0.0_f64);
+    for _ in 0..200 {
+        let (q, a) = (*body_q, abd::mat_a(body_q));
+        // One row per (point, geometry) within reach of a step: gap, and its derivative in (translation, reach * rotation).
+        let rows: Vec<(f64, [f64; 6])> = pts
+            .iter()
+            .flat_map(|&lp| geoms.iter().map(move |g| (lp, g)))
+            .filter_map(|(lp, g)| {
                 let (d, n) = g.signed_distance_and_normal(abd::world_point(&q, lp));
-                if d < 0.5 * d_hat {
-                    let push = n * (0.5 * d_hat - d);
-                    dp = dp + push;
-                    dth = dth + r.cross(push) * (1.0 / r.norm_sq().max(1e-12));
-                    n_bad += 1;
-                }
-            }
-        }
-        if n_bad == 0 {
+                let rn = a.mul_vec(lp).cross(n) * (1.0 / reach);
+                (d < margin + 1.0e-3).then_some((d, [n.0[0], n.0[1], n.0[2], rn.0[0], rn.0[1], rn.0[2]]))
+            })
+            .collect();
+        if rows.iter().all(|r| r.0 >= margin) {
             break;
         }
-        let k = 0.5 / n_bad as f64;
-        let (dp, dth) = (dp * k, dth * k);
-        let ang = dth.norm();
-        if ang > 1e-15 {
-            let u = dth * (1.0 / ang);
-            let ux = Mat3([[0.0, -u.0[2], u.0[1]], [u.0[2], 0.0, -u.0[0]], [-u.0[1], u.0[0], 0.0]]);
-            let rot = Mat3::IDENTITY + ux * ang.sin() + ux.mul_mat(ux) * (1.0 - ang.cos());
-            let a_new = rot.mul_mat(a);
-            for c in 0..3 {
-                body_q[3 + 3 * c..6 + 3 * c].copy_from_slice(&a_new.col(c).0);
+        // Smallest move x with gap + row . x >= margin on every row: Hildreth's sweeps on the multipliers, x = sum of
+        // multiplier * row, so a row pushes only while it is violated.
+        let mut lam = vec![0.0; rows.len()];
+        let mut x = [0.0; 6];
+        for _ in 0..200 {
+            for (l, (d, j)) in lam.iter_mut().zip(&rows) {
+                let jj: f64 = j.iter().map(|v| v * v).sum();
+                let new = (*l + (1.5 * margin - d - j.iter().zip(&x).map(|(a, b)| a * b).sum::<f64>()) / jj).max(0.0);
+                x.iter_mut().zip(j).for_each(|(xv, jv)| *xv += (new - *l) * jv);
+                *l = new;
             }
         }
-        for i in 0..3 {
-            body_q[i] += dp.0[i];
+        // The gaps are linear only over a short move.
+        let scale = (2.0e-4 / x.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-300)).min(1.0);
+        let (dp, dth) = (Vec3::new(x[0], x[1], x[2]) * scale, Vec3::new(x[3], x[4], x[5]) * (scale / reach));
+        let a_new = Mat3::exp_so3(dth).mul_mat(a);
+        for c in 0..3 {
+            body_q[3 + 3 * c..6 + 3 * c].copy_from_slice(&a_new.col(c).0);
+            body_q[c] += dp.0[c];
         }
         shift = shift + dp;
-        turn += ang;
+        turn += dth.norm();
     }
     (shift, turn)
 }
