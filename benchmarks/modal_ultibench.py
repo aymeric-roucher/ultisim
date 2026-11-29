@@ -163,7 +163,7 @@ def merge_gpu_part(report: dict, g: dict) -> None:
 
 @app.local_entrypoint()
 def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: bool = False, no_gpu: bool = False,
-         gpu_only: bool = False, gpu_part: str = "", isaac_cases: str = "",
+         gpu_only: bool = False, gpu_part: str = "", isaac_cases: str = "", isaac_rounds: int = 2,
          out: str = str(ROOT / "benchmarks" / "ultibench_results_modal.json")) -> None:
     """Default: CPU and GPU parts in one app. --gpu-only runs just the A10G part and saves OUT stem + _gpu_part.json;
     --no-gpu --gpu-part PATH runs the CPU part and merges a saved GPU part (two separate apps, same pack)."""
@@ -180,6 +180,7 @@ def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: b
         bench_args += ["--cases", cases]
     if isaac_cases:
         isaac_args += ["--cases", isaac_cases]
+    isaac_args += ["--tune-rounds", str(isaac_rounds)]
     t0 = time.time()
     if gpu_only:
         g = run_gpu.remote(isaac_args, not no_isaac)
