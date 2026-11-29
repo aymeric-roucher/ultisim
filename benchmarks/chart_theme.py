@@ -27,8 +27,6 @@ GRID = "#ECEAE6"
 ULTISIM = "#C8553D"    # terracotta
 MUJOCO = "#2F4B7C"     # deep blue
 ISAAC = "#3E7C66"      # sage green
-WIN_WASH = "#E3F0E7"
-LOSS_WASH = "#F8E1DB"
 
 CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     # key: (label, colour, marker). Okabe-Ito based, avoiding the simulators' terracotta, navy and sage.
@@ -45,7 +43,6 @@ SUBTITLE_SIZE = 14
 LABEL_SIZE = 13.5
 TICK_SIZE = 14
 ANNOT_SIZE = 12
-FOOTNOTE_SIZE = 13
 SPINE_WIDTH = 1.6
 
 plt.rcParams.update(
@@ -115,18 +112,6 @@ def ratio_label(r: float) -> str:
     if r >= 0.01:
         return f"{fmt_number(r)}x"
     return f"{fmt_number(r)}x"
-
-
-def footnote(fig: plt.Figure, text: str, x: float = 0.02) -> float:
-    """Grey note at the bottom left, each paragraph wrapped to the figure width.
-
-    Returns the axes `bottom` (figure fraction) that leaves room for the note plus x tick labels and x label.
-    """
-    width = int(fig.get_size_inches()[0] * (1 - 2 * x) * 72 / (FOOTNOTE_SIZE * 0.55))
-    lines = [line for para in text.split("\n") for line in textwrap.wrap(para, width=width)]
-    fig.text(x, 0.015, "\n".join(lines), fontsize=FOOTNOTE_SIZE, color=MUTED, ha="left", va="bottom")
-    fig_h = fig.get_size_inches()[1]
-    return 0.015 + (len(lines) * FOOTNOTE_SIZE * 1.2 / 72 + 1.0) / fig_h
 
 
 def round_sig(v: float, sig: int = 2) -> float:
