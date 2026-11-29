@@ -1,44 +1,39 @@
 # Results against real recordings
 
-Measured on main **65c5be9** (git tree of `src/` e16c31462179), 28-29 Nov 2026. Later commits are not in these numbers; "vanilla (with solver fixes)" is the legacy per-scene solvers of that commit, track/bughunt fixes included (since deleted except the planar push); "our branch" is the coupled World solver and the other new code. Every fit uses the train split only. Data: `benchmarks/results_full_eval.json`.
+## UltiBench, full test splits (`benchmarks/ultibench_results_modal.json`, 29 Nov 2026)
 
-Hardware: merged benchmark on Modal, one CPU container per case (8 CPUs, 16 GB, AMD family 25 model 1, no GPU); inside a case every simulator is timed one after the other on the same pinned core. World replay: one Modal container per episode (2 CPUs, 4 GB). Other replay columns and the spread: Apple M4 laptop at load average 12 to 100 (wall times indicative only). The same unit (leaning bolt) gives the same accuracy on laptop and Modal to 1e-10.
+ultisim and MuJoCo 4.0.1: main **c6c66e0**, one Modal CPU-only container (32 CPUs reserved, AMD family 25 model 1, no GPU), fits contended, every latency measured alone on one pinned core. Isaac Sim 6.2: `benchmarks/ultibench_isaac_part.json`, one Modal A10G container (8 CPUs), six cases on 6e58db5 with two tuning rounds, the gripper case rerun on 997efc4 with one. All fits on train only. Full tables: `benchmarks/ultibench_results_modal.md`; charts: `assets/ultibench_*.png`.
 
-## Merged benchmark, full test splits
+Test error (holdout in parentheses), lower is better, best test value in bold. "n/a": no coupled-solver scene for the case.
 
-Test (holdout), lower is better. Gap: minimum contact gap in mm, negative = penetration. Failed: test trials with no finite result. Isaac Sim: pending.
+| Case | ultisim, default solvers | ultisim, coupled solver (World) | MuJoCo default | MuJoCo tuned | Isaac default | Isaac tuned |
+|---|---:|---:|---:|---:|---:|---:|
+| mit_push (mm) | **1.51** (1.44) | **1.5** (1.35) | 2.04 (1.74) | 2.04 (1.74) | 1.94 (1.76) | 1.88 (13.7) |
+| copper_rings (mm) | 1.11 (1.8) | 1.11 (1.8) | 1.12 (1.42) | 1.75 (2.32) | 1.1 (1.21) | **0.977** (2.04) |
+| ur12e_gripper (normalised opening) | **0.016** (0.019) | n/a | 0.0494 (0.0526) | 0.0501 (0.0532) | 0.0487 (0.0519) | 0.0486 (0.0518) |
+| silicone_biaxial (force RMSE / RMS force) | **0.182** | n/a | 1.29 | 1.29 | 0.255 | 0.261 |
+| peg_hex_real (mm) | 2.14 (1.97) | 2.14 (1.97) | 2.51 (2.46) | 1.94 (1.82) | **1.87** (1.64) | **1.87** (1.64) |
+| leaning_bolt (deg over 60 s) | **3.46e-06** (2.24e-07) | **3.46e-06** (2.24e-07) | 54.3 (56.4) | 0.126 (2.25e-10) | 0.00568 (1.95e-05) | 0.00666 (9.34e-07) |
 
-| Case | Simulator | Error | Gap mm | Failed | ms per trial | Isaac |
-|---|---|---:|---:|---:|---:|---|
-| mit_push (pos_rmse_mm, mm) | vanilla (with solver fixes) | **1.51 (1.44)** | 0.0112 | 0 / 191 | 11.5 | pending |
-| mit_push (pos_rmse_mm, mm) | our branch (World) | 1.77 (1.34) | 0.000457 | 0 / 191 | 2.9e+03 | pending |
-| mit_push (pos_rmse_mm, mm) | MuJoCo default | 2.04 (1.74) | -0.999 | 0 / 191 | 10.2 | pending |
-| mit_push (pos_rmse_mm, mm) | MuJoCo tuned | 2.04 (1.74) | -0.999 | 0 / 191 | 10.6 | pending |
-| copper_rings (pos_rmse_mm, mm) | vanilla (with solver fixes) | 1.36 (2.36) | 0.497 | 0 / 120 | 0.107 | pending |
-| copper_rings (pos_rmse_mm, mm) | our branch (World) | **1.11 (1.8)** | 0.00018 | 0 / 120 | 2.09 | pending |
-| copper_rings (pos_rmse_mm, mm) | MuJoCo default | 1.12 (1.42) | -0.582 | 0 / 120 | 30.4 | pending |
-| copper_rings (pos_rmse_mm, mm) | MuJoCo tuned | 1.75 (2.32) | -0.387 | 0 / 120 | 97.1 | pending |
-| ur12e_gripper (opening_rmse, normalised opening) | vanilla (with solver fixes) | **0.057** | n/a | 0 / 36 | 13.2 | pending |
-| ur12e_gripper (opening_rmse, normalised opening) | MuJoCo default | 0.0729 | n/a | 0 / 36 | 74.7 | pending |
-| ur12e_gripper (opening_rmse, normalised opening) | MuJoCo tuned | 0.0719 | n/a | 0 / 36 | 122 | pending |
-| silicone_biaxial (force_rel_rmse, force RMSE / RMS force) | vanilla (with solver fixes) | **0.182** | n/a | 0 / 15 | 53 | pending |
-| silicone_biaxial (force_rel_rmse, force RMSE / RMS force) | MuJoCo default | 1.29 | n/a | 0 / 15 | 35.2 | pending |
-| silicone_biaxial (force_rel_rmse, force RMSE / RMS force) | MuJoCo tuned | 1.29 | n/a | 0 / 15 | 36.2 | pending |
-| peg_hex_real (pos_err_mm, mm after 10 records (~1 s)) | vanilla (with solver fixes) | 2.6 (2.36) | 0.000281 | 0 / 25 | 19.1 | pending |
-| peg_hex_real (pos_err_mm, mm after 10 records (~1 s)) | our branch (World) | 2.59 (2.36) | 1.64e-05 | 0 / 25 | 34.3 | pending |
-| peg_hex_real (pos_err_mm, mm after 10 records (~1 s)) | MuJoCo default | 2.51 (2.46) | -2.51 | 0 / 25 | 9.75 | pending |
-| peg_hex_real (pos_err_mm, mm after 10 records (~1 s)) | MuJoCo tuned | **1.94 (1.82)** | -1.34 | 0 / 25 | 18.6 | pending |
-| leaning_bolt (drift_deg, deg over 60 s, ANALYTIC) | vanilla (with solver fixes) | 0.0503 (0.0867) | 0.435 | 0 / 2 | 56.1 | pending |
-| leaning_bolt (drift_deg, deg over 60 s, ANALYTIC) | our branch (World) | **3.46e-06 (2.24e-07)** | 0.012 | 0 / 2 | 1.24e+03 | pending |
-| leaning_bolt (drift_deg, deg over 60 s, ANALYTIC) | MuJoCo default | 54.3 (56.4) | -0.363 | 0 / 2 | 407 | pending |
-| leaning_bolt (drift_deg, deg over 60 s, ANALYTIC) | MuJoCo tuned | 0.126 (2.25e-10) | -0.00246 | 0 / 2 | 2.03e+03 | pending |
+Median milliseconds per test trial, one pinned core (Isaac: one Kit server on the A10G host):
 
-- MuJoCo wins the hex peg (tuned 1.94 mm against 2.59) and the copper ring holdout (1.42 against 1.80); the copper ring test is a tie (1.114 against 1.116).
-- MuJoCo penetrates up to 2.5 mm; ours keep a positive gap everywhere.
-- The World is slow on MIT Push: 2.9 s per push against 11.5 ms (vanilla) and 10 ms (MuJoCo). Its friction fit (273 grid points) ran outside the case container, 10 container-hours.
-- The vanilla push fit sits on its grid edge at an unphysical table friction of 8.5; both MuJoCo push fits put the pusher friction on the lower edge.
-- Leaning bolt: before the solver fixes vanilla scored 0.034 (0.131) deg, an ARTIFACT of dropped Newton steps. After them it still ends 6 % (test), 65 % (holdout) of idle steps unconverged. The World has none.
-- No World scene for the UR12e gripper case and the silicone stretch.
+| Case | ultisim, default solvers | ultisim, coupled solver (World) | MuJoCo default | MuJoCo tuned | Isaac default | Isaac tuned |
+|---|---:|---:|---:|---:|---:|---:|
+| mit_push | 10.6 | 1.47e+03 | 9.28 | 9.84 | 136 | 431 |
+| copper_rings | 1.7 | 1.71 | 29.1 | 97.1 | 351 | 1.56e+03 |
+| ur12e_gripper | 13.1 | n/a | 75.3 | 110 | 2.16e+03 | 7.85e+03 |
+| silicone_biaxial | 51.8 | n/a | 34.7 | 37.1 | 17.5 | 53.3 |
+| peg_hex_real | 1.23e+03 | 1.25e+03 | 476 | 836 | 251 | 250 |
+| leaning_bolt | 160 | 161 | 407 | 1.97e+03 | 6.97e+03 | 1.39e+04 |
+
+- ultisim has the lowest test error on the push, the gripper, the silicone stretch and the leaning bolt (analytic truth). Isaac Sim is lowest on the hex peg (1.87 mm against our 2.14) and, tuned, on the copper ring test (0.977 against 1.11), where its holdout is worse than ours (2.04 against 1.80).
+- The coupled solver now matches the default push solver in accuracy (1.50 against 1.51 mm) but is about 140 times slower (1.47 s against 10.6 ms per push). Its friction fit needed 68 minutes on 32 cores: 15 of the 273 grid points (the last dispatched, so presumably the highest table frictions) took 35 to 45 minutes each for 40 pushes, a solver defect to investigate.
+- Hex peg: driving the peg at the controlled point instead of its centre of mass brought us from 2.60 to 2.14 mm; tuned MuJoCo (1.94, penetrating up to 1.3 mm) and Isaac (1.87) are still ahead. Our peg trials take 1.23 s each in this run against 19 to 34 ms in the 65c5be9 run: a slowdown to investigate.
+- Copper ring holdout: MuJoCo default (1.42) and Isaac default (1.21) beat ours (1.80).
+- Gripper: the case now covers the three Reality Check tasks with the part width given to every simulator (kit value for the tray bolt and nut, real stall for the undocumented fixture bolt and small parts); test = nuts, fixture bolts, small tray parts, holdout = 31 policy-rollout recordings. On the push holdout, Isaac tuned scores 13.7 mm: its tuned setting does not transfer.
+- Batched pushes on 8 pinned cores: ultisim default 133,600 control steps per second, MuJoCo 158,800, coupled solver 539. GPU, 1024 free boxes: mujoco-warp 3.17 million steps per second, Isaac PhysX 233,700.
+
+The sections below were measured earlier, on main 65c5be9 (`benchmarks/results_full_eval.json`), and are not refreshed by this run.
 
 ## Real UR12e + 2F-140 replay (`benchmarks/real_reality_check.py`)
 
