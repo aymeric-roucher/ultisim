@@ -586,7 +586,7 @@ struct StepCtx {
     free: Vec<bool>,
     kin_pose: Vec<Pose>,
     fric: Vec<FricTerm>,
-    /// Step-start distance and shape-local point of every pair (see `World::pair_refs`).
+    /// See `World::pair_refs`.
     far: Vec<(f64, Vec3)>,
 }
 
@@ -986,14 +986,13 @@ impl World {
         self.pair_eval(pi, s, x, kp).0
     }
 
-    /// Distance and shape-local point of every pair at (x, kp). A distance field is 1-Lipschitz in its local
-    /// coordinates, so later in the step d0 - |local - local0| bounds a pair's distance from below, and
-    /// |d0| + |local - local0| its magnitude from above, without querying the shape.
+    /// Distance and shape-local point of every pair. A distance field is 1-Lipschitz in local coordinates, so
+    /// d0 -+ |local - local0| bound a pair's later distance without querying the shape.
     fn pair_refs(&self, x: &[Vec3], kp: &[Pose]) -> Vec<(f64, Vec3)> {
         self.pairs.iter().map(|&(pi, s)| { let (d, _, local) = self.pair_eval(pi, s, x, kp); (d, local) }).collect()
     }
 
-    /// Shape-local point of a pair now and its distance bounds (lower, upper magnitude) from the step-start refs.
+    /// Bounds (lower, upper magnitude) on a pair's distance now, from the step-start refs.
     fn pair_bounds(&self, idx: usize, far: &[(f64, Vec3)], x: &[Vec3], kp: &[Pose]) -> (f64, f64) {
         let (pi, s) = self.pairs[idx];
         let local = self.to_shape_local(s, self.point_world(self.points[pi], x, kp), x, kp);
@@ -1326,7 +1325,6 @@ impl World {
         let mut xt = x.to_vec();
         for (idx, &(pi, s)) in self.pairs.iter().enumerate() {
             let pt = self.points[pi];
-            // Step motion bound of the pair, given the shape-local point and the distance magnitude.
             let motion = |local: Vec3, d_abs: f64| {
                 let mut m = match pt {
                     PointSrc::Body { b, local } => {
@@ -1341,7 +1339,6 @@ impl World {
                 }
                 m
             };
-            // A pair provably far enough needs no distance query: 0.9 d >= m holds if 0.9 lower >= m(upper).
             let (lower, upper) = self.pair_bounds(idx, far, x, kp);
             let local_now = self.to_shape_local(s, self.point_world(pt, x, kp), x, kp);
             if 0.9 * lower >= motion(local_now, upper) {
