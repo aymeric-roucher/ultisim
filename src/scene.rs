@@ -1090,6 +1090,7 @@ pub fn hole_insertion_world(use_hex: bool, offset_xy: [f64; 2], opts: SolverOpti
             depth: 0.025,
             inradius: 0.016,
             yaw: 0.0,
+            chamfer: 0.004,
         }
     } else {
         ContactGeometry::ChamferedHole {
@@ -1944,6 +1945,7 @@ pub fn fixture_seat_world(seat: FixtureSeat, analytic: bool, jitter_xy: [f64; 2]
             depth: 10.0 * mm,
             inradius: 20.5 * mm,
             yaw: std::f64::consts::FRAC_PI_6,
+            chamfer: 0.004,
         }),
     };
     let part = mesh_part(

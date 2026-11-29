@@ -426,7 +426,7 @@ def self_test() -> None:
     # (wall_ms, min gap, start shift and turn, final position and matrix, then one contact force).
     ring = "0 0 0.008 0.02 900 900 60 0.0012 0.0024 0.0045 0.25 3 0 0 0.008 0 0 0.0075 0 0 0.007\n"
     prism = [(0.005 * math.cos(a), 0.005 * math.sin(a), z) for a in (0.5, 1.5, 2.5, 3.5, 4.5, 5.5) for z in (-0.01, 0.01)]
-    peg = " ".join(f"{x:.9g}" for x in [0, 0, 0.03, 0.02, 0.007, 0, 0.01, 0, 0, 0.045, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+    peg = " ".join(f"{x:.9g}" for x in [0, 0, 0.03, 0.02, 0.007, 0, 0, 0.01, 0, 0, 0.045, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
                                          0, 0, 0, 0.4, 2e-5, 2e-5, 2e-5, 600, 6, 0.3, 0.1, 1, 0, 0, -2, 0, 0, 0,
                                          len(prism), *(c for pt in prism for c in pt)]) + "\n"
     assert len(uc.ultisim_bin("insertion_replay", ring, {}).split()) == 2 + 4 * 3

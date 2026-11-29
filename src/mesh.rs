@@ -1049,7 +1049,7 @@ mod tests {
             ),
             (
                 "hex_m24",
-                ContactGeometry::HexPocket { center_xy: [77.35 * mm, -82.5 * mm], top_z: 115.0 * mm, depth: 10.0 * mm, inradius: 20.5 * mm, yaw: std::f64::consts::FRAC_PI_6 },
+                ContactGeometry::HexPocket { center_xy: [77.35 * mm, -82.5 * mm], top_z: 115.0 * mm, depth: 10.0 * mm, inradius: 20.5 * mm, yaw: std::f64::consts::FRAC_PI_6, chamfer: 0.004 },
                 [77.35 * mm, -82.5 * mm],
                 20.4 * mm,
                 (105.1 * mm, 110.9 * mm),

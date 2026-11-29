@@ -98,6 +98,9 @@ fn pocket_profile_distance(s: f64, z: f64, wall: f64, top: f64, z_floor: f64, z_
     let mut best = ((s - s.max(top)).hypot(z - top_z), [s.max(top), top_z], [0.0, 1.0]);
     for (p0, p1) in segs {
         let (ex, ez) = (p1[0] - p0[0], p1[1] - p0[1]);
+        if ex == 0.0 && ez == 0.0 {
+            continue; // no chamfer: sharp rim
+        }
         let t = (((s - p0[0]) * ex + (z - p0[1]) * ez) / (ex * ex + ez * ez)).clamp(0.0, 1.0);
         let c = [p0[0] + t * ex, p0[1] + t * ez];
         let d = (s - c[0]).hypot(z - c[1]);
@@ -107,7 +110,7 @@ fn pocket_profile_distance(s: f64, z: f64, wall: f64, top: f64, z_floor: f64, z_
             best = (d, c, [-ez / len, ex / len]);
         }
     }
-    let r_mouth = if z <= z_chamfer { wall } else { wall + (z - z_chamfer) * (top - wall) / (top_z - z_chamfer) };
+    let r_mouth = if z <= z_chamfer || top == wall { wall } else { wall + (z - z_chamfer) * (top - wall) / (top_z - z_chamfer) };
     let free = z > top_z || (z > z_floor && s < r_mouth);
     let sign = if free { 1.0 } else { -1.0 };
     let (d, c, seg_n) = best;
@@ -130,13 +133,15 @@ pub enum ContactGeometry {
         chamfer_depth: f64,
         chamfer_radius: f64,
     },
-    /// Exact 6-flat hexagonal pocket cavity rotated by `yaw` (no convex decomposition).
+    /// Exact 6-flat hexagonal pocket cavity rotated by `yaw` (no convex decomposition), with a 45-deg mouth
+    /// chamfer of size `chamfer` (0 = sharp rim).
     HexPocket {
         center_xy: [f64; 2],
         top_z: f64,
         depth: f64,
         inradius: f64,
         yaw: f64,
+        chamfer: f64,
     },
     /// Exact exterior of an infinite vertical cylinder (e.g., planar pushing rod).
     VerticalCylinder {
@@ -162,6 +167,9 @@ fn wall_chamfer_distance(s: f64, z: f64, wall: f64, top: f64, z_chamfer: f64, to
     let mut best = (f64::INFINITY, [0.0, 0.0]);
     for (p0, p1) in segs {
         let (ex, ez) = (p1[0] - p0[0], p1[1] - p0[1]);
+        if ex == 0.0 && ez == 0.0 {
+            continue; // no chamfer: sharp rim
+        }
         let t = (((s - p0[0]) * ex + (z - p0[1]) * ez) / (ex * ex + ez * ez)).clamp(0.0, 1.0);
         let c = [p0[0] + t * ex, p0[1] + t * ez];
         let d = (s - c[0]).hypot(z - c[1]);
@@ -210,9 +218,9 @@ impl ContactGeometry {
                 let (d, g) = pocket_profile_distance(r, z, hole_radius, chamfer_radius, z.min(z_floor) - 1.0, top_z - chamfer_depth, top_z);
                 f(d, Vec3::new(g[0] * ux, g[0] * uy, g[1]));
             }
-            ContactGeometry::HexPocket { center_xy, top_z, depth, inradius, yaw } => {
+            ContactGeometry::HexPocket { center_xy, top_z, depth, inradius, yaw, chamfer } => {
                 let (dx, dy) = (p.0[0] - center_xy[0], p.0[1] - center_xy[1]);
-                let (z_floor, z_chamfer, rim) = (top_z - depth, top_z - 0.004, inradius + 0.004);
+                let (z_floor, z_chamfer, rim) = (top_z - depth, top_z - chamfer, inradius + chamfer);
                 f(z - z_floor, up);
                 let (_, worst_dir) = hex_worst_face(dx, dy, yaw);
                 for k in 0..6 {
@@ -262,20 +270,19 @@ impl ContactGeometry {
                 depth,
                 inradius,
                 yaw,
+                chamfer,
             } => {
                 let dx = p.0[0] - center_xy[0];
                 let dy = p.0[1] - center_xy[1];
                 let z = p.0[2];
                 let z_floor = top_z - depth;
-                let chamfer_depth = 0.004;
-                let chamfer_extra = 0.004;
-                let z_chamfer = top_z - chamfer_depth;
+                let z_chamfer = top_z - chamfer;
 
                 let (worst_proj, worst_dir) = hex_worst_face(dx, dy, yaw);
 
                 // Exact in the (largest face projection, z) profile: Euclidean inside the hexagon, the max-of-planes
                 // metric outside its corners.
-                let (d, g) = pocket_profile_distance(worst_proj, z, inradius, inradius + chamfer_extra, z_floor, z_chamfer, top_z);
+                let (d, g) = pocket_profile_distance(worst_proj, z, inradius, inradius + chamfer, z_floor, z_chamfer, top_z);
                 (d, Vec3::new(g[0] * worst_dir.0, g[0] * worst_dir.1, g[1]))
             }
             ContactGeometry::Mesh(ref sdf) => sdf.signed_distance_and_normal(p),
