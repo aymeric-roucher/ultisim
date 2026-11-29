@@ -9,6 +9,7 @@ Outputs in assets/ (.png and .svg):
      and Isaac default: X = duration ratio (ultisim time / baseline time, log), Y = share of the baseline's error
      removed (%); better is the top left.
   4. ultibench_effort: per regime, test error at default and at tuned solver settings, one line per simulator.
+  5. ultibench_price: per regime, test error vs Modal price of the compute per million steps, one point per simulator.
 Every subtitle carries a hardware tag; an Isaac series is drawn when the results have one.
 """
 from __future__ import annotations
@@ -111,6 +112,41 @@ def chart_pareto(report: dict) -> None:
     th.save(fig, "ultibench_pareto")
 
 
+# Modal list prices in dollars per second (https://modal.com/pricing, 29 Nov 2026): one physical core, one Nvidia A10.
+PRICE_CORE, PRICE_A10 = 0.0000131, 0.000306
+
+
+def chart_price(report: dict) -> None:
+    """Per regime: test error against the Modal price of the compute, one point per simulator (best is bottom left)."""
+    cases = report["cases"]
+    fig, axes = grid(len(cases))
+    top = th.add_title(fig, "Accuracy against price of compute",
+                       "Test error vs dollars per million steps at Modal list prices (log): one core for ultisim and MuJoCo, "
+                       f"one A10 plus one core for Isaac Sim, memory not counted. Best is bottom left. {hw_tag(report)}")
+    for ax, (name, r) in zip(axes, cases.items()):
+        th.style_axes(ax)
+        m, sk = r["metric"], r["speed_key"]
+        pts = [(s, v["test"][m], 1e6 * (PRICE_CORE + PRICE_A10 * s.startswith("isaac")) / v["latency"][sk])
+               for s, v in r["sims"].items() if "test" in v and finite(v.get("latency", {}).get(sk)) and finite(v["test"][m])]
+        ul = [p for p in pts if p[0].startswith("ultisim:")]
+        if len(ul) > 1 and all(math.isclose(p[1], ul[0][1], rel_tol=1e-6) for p in ul):  # one solver behind every variant
+            pts = [p for p in pts if p not in ul[1:]]
+        for s, x, y in pts:
+            col, mk = style(s)
+            ax.plot(x, y, mk, color=col, ms=12, mec=th.INK, mew=0.8, zorder=4)
+            ax.annotate(s.replace("ultisim:default", "ultisim").replace("ultisim:world", "ultisim, coupled solver"), (x, y),
+                        xytext=(8, -16 if "tuned" in s else 6), textcoords="offset points", fontsize=11, color=th.INK)
+        xs = [p[1] for p in pts]
+        wide = max(xs) / min(xs) > 30
+        th.clean_axis(ax, "x", xs if wide else [0.0, max(xs) * 1.25], scale="log" if wide else "linear", max_intervals=5)
+        th.clean_axis(ax, "y", [p[2] for p in pts], scale="log", unit=" $", max_intervals=4)
+        ax.set_title(f"{name}: {m}", fontsize=th.LABEL_SIZE, color=th.INK, loc="left")
+        ax.set_xlabel("Test error" + (" (log)" if wide else ""))
+        ax.set_ylabel(f"Dollars per million {sk.replace('sim_s_per_wall_s', 'simulated seconds').replace('_per_s', '').replace('ctrl', 'control').replace('_', ' ')}")
+    fig.tight_layout(rect=(0, 0, 1, top))
+    th.save(fig, "ultibench_price")
+
+
 def chart_effort(report: dict) -> None:
     """One line per simulator from default solver settings to settings tuned on train; ultisim has none to tune."""
     cases = report["cases"]
@@ -165,6 +201,7 @@ def main() -> None:
     chart_regimes(report)
     chart_pareto(report)
     chart_effort(report)
+    chart_price(report)
     first = next(s for s in next(iter(report["cases"].values()))["sims"] if s.startswith("ultisim:"))
     for baseline in ("mujoco_tuned", "isaac_default"):
         chart_paired(report, first, baseline, f"ultibench_vs_{baseline}_scatter")
