@@ -50,7 +50,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
-BIN = ROOT / "target" / "release" / "ultisim_bench"
+BIN = Path(os.environ.get("ULTISIM_BENCH", ROOT / "target" / "release" / "ultisim_bench"))
 
 Items = list[dict]
 Meta = dict
@@ -140,24 +140,28 @@ MJ_TUNE_SPACE: dict[str, list[object]] = {
 }
 
 
-def fit_log_grid(score: Callable[[dict], float], names: list[str], grid: list[float]) -> dict:
+def fit_log_grid(score: Callable[[dict], float], names: list[str], grid: list[float], pmap: Callable = map) -> dict:
     """Minimise score over the grid in every dimension, then refine twice with a 5-point local grid per dimension
-    in log space. Reports whether the optimum sits on the coarse grid's edge."""
-    best = min((score(dict(zip(names, m))), m) for m in itertools.product(grid, repeat=len(names)))
+    in log space. Reports whether the optimum sits on the coarse grid's edge. `pmap` evaluates one stage's
+    candidates (a parallel map gives the same result: every stage is a plain minimum)."""
+    scored = lambda cands: list(zip(pmap(lambda m: score(dict(zip(names, m))), cands), cands))
+    best = min(scored(list(itertools.product(grid, repeat=len(names)))))
     step = math.log(grid[1] / grid[0])
     for _ in range(2):
         step *= 0.5
         cands = [tuple(best[1][d] * math.exp(o[d] * step) for d in range(len(names)))
                  for o in itertools.product((-2, -1, 0, 1, 2), repeat=len(names)) if any(o)]
-        best = min([best] + [(score(dict(zip(names, m))), m) for m in cands])
+        best = min([best] + scored(cands))
     return {"params": dict(zip(names, best[1])), "train_score": best[0],
             "on_grid_edge": {n: not (grid[0] < v < grid[-1]) for n, v in zip(names, best[1])}}
 
 
 def fit_cd(score: Callable[[dict], dict], grid: dict[str, list], start: dict, speed_key: str,
-           settings_keys: tuple[str, ...] = (), rounds: int = 2) -> dict:
+           settings_keys: tuple[str, ...] = (), rounds: int = 2, pmap: Callable = map) -> dict:
     """Coordinate descent over named grids (physical parameters, plus solver settings for a tuned fit), train
-    only. Every point tried is logged with its train score and speed (the matched-accuracy speed log)."""
+    only. Every point tried is logged with its train score and speed (the matched-accuracy speed log). `pmap`
+    evaluates one coordinate's values (they differ only in that coordinate, so a parallel map gives the same
+    descent)."""
     cur = dict(start)
     tried: list[dict] = []
 
@@ -165,19 +169,19 @@ def fit_cd(score: Callable[[dict], dict], grid: dict[str, list], start: dict, sp
         return {"params": {k: v for k, v in p.items() if k not in settings_keys},
                 "settings": {k: v for k, v in p.items() if k in settings_keys} or None}
 
-    def run(p: dict) -> float:
-        r = score(p)
-        tried.append({"fitted": split(p), "train_score": r["score"], speed_key: r.get(speed_key)})
-        return r["score"]
+    def run_all(points: list[dict]) -> list[float]:
+        results = list(pmap(score, points))
+        tried.extend({"fitted": split(p), "train_score": r["score"], speed_key: r.get(speed_key)}
+                     for p, r in zip(points, results))
+        return [r["score"] for r in results]
 
-    best = run(cur)
+    best = run_all([cur])[0]
     for _ in range(rounds):
         for key, values in grid.items():
-            for v in values:
-                if v != cur[key]:
-                    sc = run({**cur, key: v})
-                    if sc < best:
-                        best, cur = sc, {**cur, key: v}
+            cands = [v for v in values if v != cur[key]]
+            for v, sc in zip(cands, run_all([{**cur, key: v} for v in cands])):
+                if sc < best:
+                    best, cur = sc, {**cur, key: v}
     edge = {k: cur[k] in (vals[0], vals[-1]) for k, vals in grid.items()
             if k not in settings_keys and isinstance(vals[0], (int, float))}
     return {**split(cur), "train_score": best, "on_grid_edge": edge, "tried": tried}
@@ -194,28 +198,31 @@ def guarded(score: Callable[..., dict]) -> Callable[..., dict]:
 
 
 def tune_mujoco(score: Callable[[dict, dict], dict], speed_key: str, params0: dict, refit: Callable[[dict], dict] | None,
-                rounds: int = 2) -> dict:
+                rounds: int = 2, space: dict[str, list] | None = None, default: dict | None = None,
+                pmap: Callable = map) -> dict:
     """Coordinate descent over MJ_TUNE_SPACE from MJ_DEFAULT with the physical parameters params0, train only;
-    with `refit` the physical parameters are refit after every round (kept only if they improve)."""
-    s = dict(MJ_DEFAULT)
+    with `refit` the physical parameters are refit after every round (kept only if they improve). `space` and
+    `default` give another simulator's solver settings the same descent (Isaac); `pmap` evaluates one
+    coordinate's values (they differ only in that coordinate, so a parallel map gives the same descent)."""
+    space = MJ_TUNE_SPACE if space is None else space
+    s = dict(MJ_DEFAULT if default is None else default)
     params = dict(params0)
     tried: list[dict] = []
 
-    def run(settings: dict) -> float:
-        r = score(settings, params)
-        tried.append({"fitted": {"settings": settings, "params": dict(params)}, "train_score": r["score"],
-                      speed_key: r.get(speed_key)})
-        return r["score"]
+    def run_all(points: list[dict]) -> list[float]:
+        results = list(pmap(lambda settings: score(settings, params), points))
+        tried.extend({"fitted": {"settings": p, "params": dict(params)}, "train_score": r["score"],
+                      speed_key: r.get(speed_key)} for p, r in zip(points, results))
+        return [r["score"] for r in results]
 
-    best = run(s)
+    best = run_all([s])[0]
     edge: dict = {}
     for _ in range(rounds):
-        for key, values in MJ_TUNE_SPACE.items():
-            for v in values:
-                if v != s[key]:
-                    sc = run({**s, key: v})
-                    if sc < best:
-                        best, s = sc, {**s, key: v}
+        for key, values in space.items():
+            cands = [v for v in values if v != s[key]]
+            for v, sc in zip(cands, run_all([{**s, key: v} for v in cands])):
+                if sc < best:
+                    best, s = sc, {**s, key: v}
         if refit is not None:
             r = refit(s)
             if r["train_score"] < best:

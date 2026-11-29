@@ -94,7 +94,7 @@ METRICS: list[tuple[str, str, tuple, object]] = [
 
 @pytest.fixture(scope="session")
 def pack() -> dict:
-    assert uc.BIN.is_file(), f"build first: cargo build --release --bin ultisim_bench ({uc.BIN})"
+    assert uc.BIN.is_file(), f"build first (cargo build --release --bin ultisim_bench) or set ULTISIM_BENCH: {uc.BIN}"
     if not ub.PACK_PATH.exists():
         ub.make_pack(ub.PACK_PATH)
     return ub.load_pack(ub.PACK_PATH, None)
@@ -140,14 +140,35 @@ def test_case_smoke(name: str, pack: dict) -> None:
     assert got == pytest.approx((want_ultisim, want_mujoco), rel=1e-6)
 
 
+@pytest.mark.parametrize(("variant", "want", "tolerance"), [("legacy", SMOKE["leaning_bolt"][2], 1e-7), ("full", 3.46e-6, 1e-6)])
+def test_ablation_leaning_bolt(variant: str, want: float, tolerance: float, pack: dict) -> None:
+    """The ablation runs on the registry's pack: its legacy unit gives the leaning_bolt case's number, its World
+    unit holds the bolt (drift in degrees over 60 s, mean of the two test angles)."""
+    import ablation
+
+    assert ablation.lean(ablation.VARIANTS[variant])["test"]["drift_deg"] == pytest.approx(want, abs=tolerance)
+
+
+def test_solver_ablation_reads_world_push(pack: dict) -> None:
+    """solver_ablation.py parses the World push line itself: one train push must come back scored."""
+    import solver_ablation
+
+    (row,) = solver_ablation.run_push(pack["mit_push"]["items"]["train"][:1], (0.3, 0.15), ["base=fast"])
+    assert 0.0 <= row["sim"] <= 100.0 and row["steps"] > 0 and row["wall_ms"] > 0
+
+
 def test_ultisim_options_interface() -> None:
     ub.self_test()
 
 
 def test_hardware_block() -> None:
-    hw = ub.hardware()
-    assert {"os", "arch", "cpu", "logical_cpus", "usable_cpus", "gpu", "compute", "python", "mujoco", "load_avg_start"} <= set(hw)
-    assert hw["cpu"] and 1 <= hw["usable_cpus"] <= hw["logical_cpus"] and len(hw["load_avg_start"]) == 3
+    from hardware import hardware
+
+    hw = hardware(cores_used=3)
+    assert {"machine", "os", "arch", "cpu", "logical_cpus", "usable_cpus", "cpu_quota", "gpu", "compute", "python",
+            "load_avg_start", "cores_used"} <= set(hw)
+    assert hw["cpu"] in hw["machine"] and hardware("Modal A10G")["machine"] == "Modal A10G"
+    assert 1 <= hw["usable_cpus"] <= hw["logical_cpus"] and len(hw["load_avg_start"]) == 3 and hw["cores_used"] == 3
     json.dumps(hw)
 
 
@@ -159,7 +180,6 @@ def test_size_budget(budget: int | None, over: bool, tmp_path: Path, monkeypatch
     sizes = size_report.working_tree()
     assert sizes["benchmarks/test_benchmarks.py"] == len(Path(__file__).read_text())
     assert all(Path(p).suffix in size_report.LANGUAGES for p in sizes)
-    monkeypatch.setattr(size_report, "chart", lambda points, limit: None)
     if budget is not None:
         monkeypatch.setattr(size_report, "BUDGET", tmp_path / "budget.json")
         size_report.BUDGET.write_text(json.dumps({"max_total_characters": budget}))

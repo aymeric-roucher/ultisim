@@ -21,8 +21,8 @@ MuJoCo is reported both with its default solver settings and tuned on train; Isa
 train-only tune (`benchmarks/isaac_merged_worker.py`). ultisim variants are labelled options dicts
 (`--ultisim LABEL=JSON`, e.g. `{"solver": "world"}`); the interface is documented in `benchmarks/ultibench_merged.py`.
 Modal: `benchmarks/modal_ultibench_merged.py` (ultisim and MuJoCo on a CPU-only container, Isaac and mujoco-warp on
-one A10G). Charts: `benchmarks/render_merged_charts.py`. Ablation tools (with the World UltiBench runners of
-track/integration): `benchmarks/ablation/`.
+one A10G). Charts: `benchmarks/render_merged_charts.py`. Ablation of the solver options on the same cases and pack:
+`benchmarks/ablation.py` (on Modal: `modal_ultibench_merged.py::ablation`).
 
 ## Implemented physics core (`tests/physics_suite.rs`, 6/6 passing)
 
@@ -35,7 +35,7 @@ track/integration): `benchmarks/ablation/`.
 
 ```bash
 cargo test --release -- --nocapture
-cargo build --release --bin ultisim_bench
+cargo build --release --bin ultisim_bench   # the benchmarks run this binary; ULTISIM_BENCH=PATH points at another build
 env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --make-pack   # pack from data/ (once)
 env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --self-test   # ultisim options interface
 env -u PYTHONPATH .venv/bin/python -m pytest benchmarks/test_benchmarks.py -q   # Python benchmark tests, under a minute
@@ -48,8 +48,8 @@ env -u PYTHONPATH .venv/bin/python benchmarks/render_merged_charts.py FILE   # m
 ## Source size budget (`tools/size_report.py`)
 
 `env -u PYTHONPATH .venv/bin/python tools/size_report.py` prints the characters of tracked source (.rs, .py, .wgsl,
-.toml, .md) per top-level area, redraws `assets/size_over_time.png` (every commit on main) and fails when the total
-is over `tools/size_budget.json`. The budget only goes down: lower it in every commit that removes source.
+.toml, .md) per top-level area and fails when the total
+is over `tools/size_budget.json`. The budget only goes down: lower it in every commit that removes source. `--chart` redraws the chart below.
 
 ![Tracked source size at every commit on main](assets/size_over_time.png)
 
