@@ -159,7 +159,7 @@ UR_KEYS = R.ULTI_KEYS
 
 
 def ur_split() -> dict[str, list[int]]:
-    return R.make_split(UR_TRAIN_RECORDINGS)
+    return R.make_split()
 
 
 def ur_replay(entries: list[tuple[int, dict, float]], substeps: int = 50) -> list[tuple[np.ndarray, list[bool]]]:

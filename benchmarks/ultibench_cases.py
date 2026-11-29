@@ -1024,7 +1024,7 @@ def ring_fit_mujoco(train: Items, meta: Meta, tuned: bool) -> Fitted:
 
 
 # ----------------------------------------------------------------------------------------------------------
-# Case: real UR12e + Robotiq 2F-140 gripper opening under the recorded command (Reality Check bolt_to_tray,
+# Case: real UR12e + Robotiq 2F-140 gripper opening under the recorded command (Reality Check, all three tasks,
 # https://huggingface.co/datasets/w3joe/reality-check-dataset). ultisim: its 8-DOF four-bar linkage drive
 # (gripper_replay) with a fitted drive rate, part stop, pad compliance and bus lag; MuJoCo: the cell's 2f140.xml
 # tendon linkage with a fitted part-stop opening (and, tuned, its solver settings).
@@ -1037,14 +1037,75 @@ GRIP_UL_START = {"vc": 1.0, "vo": 0.8, "ps": 0.22, "pc": 0.1, "lag": 2}
 GRIP_MJ_GRID: dict[str, list] = {"stop": [0.05, 0.12, 0.15, 0.18, 0.20, 0.21, 0.22, 0.23, 0.26, 0.30, 0.35]}
 
 
+GRIP_RC = DATA / "reality_check_real"
+STROKE = 0.140  # m of pad gap per unit of opening (Robotiq 2F-140 datasheet)
+# Kit width between the pads (m) where the part is documented: the M30 shank of the tray bolt and the M30 nut across
+# flats. The fixture bolt (gripped by its head, M24 or M30, flats or corners) and the small tray parts are not.
+GRIP_KIT_WIDTH = {"tray_bolt": 0.030, "nut": 0.046}
+
+
+def grip_part(task: str, observed: str) -> str:
+    if task == "bolt_to_tray":
+        return "tray_bolt" if observed == "bolt" else "tray_small_part"
+    return "nut" if task == "nut_to_fixture" else "fixture_bolt"
+
+
+def grip_plateau(meas: np.ndarray, cmds: np.ndarray) -> float | None:
+    """Median opening while the gripper is commanded further closed and has stopped on a part; None without a stall."""
+    k = np.flatnonzero((cmds[1:-1] < meas[1:-1] - 0.02) & (meas[1:-1] > 0.05) & (np.abs(meas[2:] - meas[:-2]) < 2 / 227))
+    return float(np.median(meas[1:-1][k])) if len(k) >= 4 else None
+
+
+@functools.cache
+def rc_annotations() -> dict[str, dict]:
+    """Recording path -> the dataset's audit of it (task, observed object and outcome), plus our part label."""
+    return {r["path"]: {**r, "part": grip_part(r["task_id"], r["observed_object"])}
+            for t in ("bolt_to_tray", "bolt_to_fixture", "nut_to_fixture")
+            for r in json.loads((GRIP_RC / "annotations" / "tasks" / f"{t}.json").read_text())["recordings"]}
+
+
+@functools.cache
+def rc_episodes() -> dict[int, dict]:
+    """The dataset's LeRobot episodes: source recording, part, and the state and action rows in frame order."""
+    import pyarrow.parquet as pq  # needed where the data is read (pack building, the real replay), not in the containers
+
+    t = pq.ParquetDataset(GRIP_RC / "data" / "chunk-000").read()
+    ep, frame = np.asarray(t["episode_index"]), np.asarray(t["frame_index"])
+    st, ac = (np.stack(t[k].to_numpy(zero_copy_only=False)).astype(float) for k in ("observation.state", "action"))
+    out = {}
+    for p in json.loads((GRIP_RC / "conversion_provenance.json").read_text()):
+        m = np.flatnonzero(ep == p["episode_index"])
+        m = m[np.argsort(frame[m])]
+        assert np.all(np.diff(frame[m]) == 1), f"episode {p['episode_index']}: frames not contiguous"
+        a = rc_annotations()[p["source_path"]]
+        out[p["episode_index"]] = {"source": p["source_path"], "part": a["part"], "outcome": a["observed_outcome"],
+                                   "state": st[m], "action": ac[m]}
+    return out
+
+
 def grip_pack(split: dict[str, list]) -> dict:
+    """Ids: a JSON recording name (train, test), or episode_<n> of the LeRobot parquet (holdout: the policy-rollout
+    recordings, which exist only as MCAP). Each episode carries its part and `shift`, the part stop relative to the
+    train part (the tray bolt) in opening units: from the kit widths where the part is documented, read from the
+    real stall where it is not."""
     def episode(name: str) -> dict:
+        if name.startswith("episode_"):
+            r = rc_episodes()[int(name.removeprefix("episode_"))]
+            return {"id": name, "dt": 0.05, "cmds": r["action"][:, 6], "meas": r["state"][:, 6], "part": r["part"]}
         d = json.loads((GRIP_DIR / name).read_text())
-        st = d["steps"]
-        return {"id": name, "dt": float(d.get("step_s", 0.05)),
-                "cmds": np.array([x["gripper_command"] for x in st], dtype=np.float64),
-                "meas": np.array([x["proprio"]["gripper"] for x in st], dtype=np.float64)}
-    return {"items": {part: [episode(n) for n in names] for part, names in split.items()}, "meta": {}}
+        return {"id": name, "dt": float(d.get("step_s", 0.05)), "part": rc_annotations()[f"bolt_to_tray/{name}"]["part"],
+                "cmds": np.array([x["gripper_command"] for x in d["steps"]], dtype=np.float64),
+                "meas": np.array([x["proprio"]["gripper"] for x in d["steps"]], dtype=np.float64)}
+
+    items = {part: [episode(n) for n in names] for part, names in split.items()}
+    stalls = {e["id"]: grip_plateau(e["meas"], e["cmds"]) for eps in items.values() for e in eps}
+    train_stall = float(np.median([stalls[e["id"]] for e in items["train"] if e["part"] == "tray_bolt"]))
+    for e in (e for eps in items.values() for e in eps):
+        if e["part"] in GRIP_KIT_WIDTH:
+            e["shift"] = (GRIP_KIT_WIDTH[e["part"]] - GRIP_KIT_WIDTH["tray_bolt"]) / STROKE
+        else:  # no stall: nothing stops the pads
+            e["shift"] = -1.0 if stalls[e["id"]] is None else stalls[e["id"]] - train_stall
+    return {"items": items, "meta": {}}
 
 
 def grip_scores(eps: Items, preds: list[np.ndarray], trial_ms: list[float]) -> Metrics:
@@ -1054,13 +1115,15 @@ def grip_scores(eps: Items, preds: list[np.ndarray], trial_ms: list[float]) -> M
         ref = float(np.sqrt(np.mean((ep["meas"] - ep["meas"][0]) ** 2)))
         rm.append(r)
         sims.append(100.0 * max(0.0, 1.0 - r / max(ref, 0.15)))
+    by_part = {f"rmse_{p}": float(np.mean([r for e, r in zip(eps, rm) if e["part"] == p])) for p in {e["part"] for e in eps}}
     return {"opening_rmse": sum(rm) / len(rm), "similarity_pct": sum(sims) / len(sims), "score": sum(rm) / len(rm),
-            "ctrl_steps_per_s": sum(len(e["cmds"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms, "trial_err": rm}
+            "ctrl_steps_per_s": sum(len(e["cmds"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
+            "trial_err": rm, **by_part}
 
 
 def grip_eval_ultisim(eps: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
     p = f["params"]
-    lines = [f"{ep['meas'][0]:.6f} {ep['dt']:.6f} {p['vc']:.4f} {p['vo']:.4f} {p['ps']:.4f} {p['pc']:.4f} {p['lag']} "
+    lines = [f"{ep['meas'][0]:.6f} {ep['dt']:.6f} {p['vc']:.4f} {p['vo']:.4f} {p['ps'] + ep['shift']:.4f} {p['pc']:.4f} {p['lag']} "
              f"{len(ep['cmds'])} " + " ".join(f"{c:.6f}" for c in ep["cmds"]) for ep in eps]
     rows = [parse_row(ln, 2, tail=slice(1, None)) for ln in run_rows("gripper_replay", lines, options)]
     return grip_scores(eps, [np.asarray(r.tail) for r in rows], [r.wall_ms for r in rows])
@@ -1085,7 +1148,7 @@ def grip_eval_mujoco(eps: Items, meta: Meta, f: Fitted) -> Metrics:
             data.ctrl[0] = 255.0 * min(1.0, max(0.0, 1.0 - float(c)))
             for _ in range(sub):
                 mj.mj_step(model, data)
-            pr[k] = max(f["params"]["stop"], min(1.0, 1.0 - float(data.ten_length[0]) / 0.8))
+            pr[k] = max(f["params"]["stop"] + ep["shift"], min(1.0, 1.0 - float(data.ten_length[0]) / 0.8))
         trial_ms.append((now() - t0) * 1e3)
         check_mujoco_stable(data, ep["id"], s)
         preds.append(pr)
@@ -1127,13 +1190,6 @@ MJ_FLEX_SPACE: dict[str, list] = {"n_xy": [3, 4, 5, 6], "relax_steps": [4, 10, 2
 
 def elasto_material(name: str) -> str:
     return next(m for m in ELASTO_THICKNESS if name.startswith(m + "_"))
-
-
-def elasto_split() -> dict[str, list]:
-    with zipfile.ZipFile(ELASTO_ZIP) as z:
-        names = sorted(n for n in z.namelist() if n.endswith(".csv"))
-    by_mat = {m: [n for n in names if elasto_material(n) == m] for m in ELASTO_THICKNESS}
-    return {"train": [v[0] for v in by_mat.values()], "test": [n for v in by_mat.values() for n in v[1:]], "holdout": []}
 
 
 def elasto_pack(split: dict[str, list]) -> dict:
@@ -1259,12 +1315,15 @@ CASES: list[Case] = [
          eval_mujoco=ring_eval_mujoco, pack=ring_pack, world=True, gap_keys=("min_gap_mm",),
          notes="point ring under fitted impedance in a fitted chamfered hole; test = hard offsets of slots 2-4"),
     Case(name="ur12e_gripper",
-         source="real UR12e + Robotiq 2F-140, Reality Check bolt_to_tray (https://huggingface.co/datasets/w3joe/reality-check-dataset)",
-         metric="opening_rmse", unit="normalised opening", speed_key="ctrl_steps_per_s", extra=("similarity_pct",),
+         source="real UR12e + Robotiq 2F-140, the three Reality Check tasks (https://huggingface.co/datasets/w3joe/reality-check-dataset)",
+         metric="opening_rmse", unit="normalised opening", speed_key="ctrl_steps_per_s",
+         extra=("similarity_pct", "rmse_tray_bolt", "rmse_nut", "rmse_fixture_bolt", "rmse_tray_small_part"),
          fit_ultisim=grip_fit_ultisim, eval_ultisim=grip_eval_ultisim, fit_mujoco=grip_fit_mujoco,
          eval_mujoco=grip_eval_mujoco, pack=grip_pack,
          notes="ultisim: 8-DOF linkage drive with fitted rate, part stop, pad compliance and lag; MuJoCo: the cell's "
-               "2f140.xml with a fitted stop; no holdout"),
+               "2f140.xml with a fitted stop. Train = tray bolts; test = nuts, fixture bolts, small tray parts; holdout = "
+               "the policy-rollout recordings, all three tasks. Every simulator gets the same part width: kit value "
+               "(tray bolt, nut) or the real stall (fixture bolt, small parts: part undocumented)"),
     Case(name="silicone_biaxial", source="real silicone biaxial stretch, 5 materials (https://zenodo.org/records/15187640)",
          metric="force_rel_rmse", unit="force RMSE / RMS force", speed_key="points_per_s",
          extra=("similarity_pct", "n_diverged"),

@@ -30,7 +30,7 @@ V1, V2 = "1d", "n x 2"  # array shapes of a pack item field; other fields are na
 PACK_SHAPE: dict[str, tuple[tuple[int, int, int], dict[str, str], list[str]]] = {
     "mit_push": ((40, 191, 40), {"id": "str", "dt": "float", "obj_init": V1, "obj_final": V1, "tip_xy": V2}, []),
     "copper_rings": ((24, 120, 72), {"id": "str", "dt": "float", "x_real": "n x 3", "x_ref": "n x 3", "fz_real": V1}, []),
-    "ur12e_gripper": ((25, 36, 0), {"id": "str", "dt": "float", "cmds": V1, "meas": V1}, []),
+    "ur12e_gripper": ((25, 36, 31), {"id": "str", "dt": "float", "cmds": V1, "meas": V1, "part": "str", "shift": "float"}, []),
     "silicone_biaxial": ((5, 15, 0), {"id": "str", "material": "str", "length_m": "float", "thickness_m": "float",
                                       "dx_m": V1, "fx_n": V1, "dy_m": V1, "fy_n": V1}, []),
     "peg_hex_real": ((8, 25, 25), {"id": "str", "split": "str", "qpos": "n x 7", "qvel": "n x 6", "ft": "n x 6",
@@ -44,7 +44,7 @@ ELASTO_E = dict.fromkeys(uc.ELASTO_THICKNESS, 2.0e5)
 SMOKE: dict[str, tuple[dict, dict, float, float]] = {
     "mit_push": ({"mu_table": 0.27, "mu_pusher": 0.27}, {"settings": uc.MJ_DEFAULT}, 0.8651999243952322, 2.5980966118541433),
     "copper_rings": (uc.RING_START, {"settings": uc.MJ_DEFAULT}, 0.9558523453544516, 0.7534098657286896),
-    "ur12e_gripper": (uc.GRIP_UL_START, {"settings": None, "params": {"stop": 0.21}}, 0.014447286222963256, 0.03680950470374526),
+    "ur12e_gripper": (uc.GRIP_UL_START, {"settings": None, "params": {"stop": 0.21}}, 0.012978255841440755, 0.03591800111072701),
     "silicone_biaxial": (ELASTO_E, {"settings": uc.MJ_FLEX_DEFAULT}, 0.07486559336162665, 16.708939010801146),
     "peg_hex_real": ({"mu": 0.27}, {"settings": uc.MJ_DEFAULT}, 2.948055393879516, 2.8519063129684303),
     "leaning_bolt": ({}, {"settings": uc.MJ_DEFAULT}, 3.4631224750114598e-06, 54.29519426399861),
@@ -56,7 +56,7 @@ PUSH = [{"obj_init": A([0.0, 0.0, 0.0]), "obj_final": A([0.1, 0.0, 0.0])}]
 RING = [{"x_real": A([[0.0, 0.0, 0.0], [0.0, 0.0, -0.01]]), "x_ref": np.zeros((2, 3)), "fz_real": A([2.0, 2.0])}]
 RING_PRED = (RING[0]["x_real"] + [0.001, 0.0, 0.0], A([1.0, -1.0]))
 RING_SIM = 60.0 * (1.0 - 0.001 / np.sqrt(0.5e-4)) + 20.0
-GRIP = [{"meas": A([0.0, 1.0, 1.0, 0.0]), "cmds": np.zeros(4)}]
+GRIP = [{"meas": A([0.0, 1.0, 1.0, 0.0]), "cmds": np.zeros(4), "part": "nut"}]
 ELASTO = [{"fx_n": A([3.0, 4.0]), "fy_n": A([0.0, 0.0]), "dx_m": np.zeros(2)}]
 ELASTO_REL = np.sqrt(0.5) / 2.5
 PEG = [{"key": "a", "skipped": False, "f_sim": A([[0.0, 0.0, 1.0], [0.0, 0.0, 0.0]]),
@@ -72,7 +72,8 @@ METRICS: list[tuple[str, str, tuple, object]] = [
      {"pos_rmse_mm": 1.0, "fz_rmse_N": 1.0, "similarity_pct": RING_SIM, "score": 100.0 - RING_SIM, "min_gap_mm": 0.5,
       "ctrl_steps_per_s": 1000.0}),
     ("ultibench_cases", "grip_scores", (GRIP, [GRIP[0]["meas"] + 0.1], [2.0]),
-     {"opening_rmse": 0.1, "similarity_pct": 100.0 * (1.0 - 0.1 / np.sqrt(0.5)), "ctrl_steps_per_s": 2000.0}),
+     {"opening_rmse": 0.1, "similarity_pct": 100.0 * (1.0 - 0.1 / np.sqrt(0.5)), "ctrl_steps_per_s": 2000.0,
+      "rmse_nut": 0.1}),
     ("ultibench_cases", "elasto_scores", (ELASTO, [(A([3.0, 4.0]), A([1.0, 1.0]))], [1.0]),
      {"force_rel_rmse": ELASTO_REL, "n_diverged": 0, "similarity_pct": 100.0 * (1.0 - ELASTO_REL), "points_per_s": 2000.0}),
     ("ultibench_cases", "peg_metrics", (PEG, [0.001]),

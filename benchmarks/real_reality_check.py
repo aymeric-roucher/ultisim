@@ -36,7 +36,6 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
-import pyarrow.parquet as pq
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "release" / "ultisim_bench"
@@ -47,7 +46,7 @@ ENGINE = (Path(os.environ["RC_ENGINE"]) if "RC_ENGINE" in os.environ else
                if (p / "reality-check-contestant-pack").is_dir()) / "reality-check-practice" / "engine")
 sys.path[:0] = [str(ENGINE), str(ROOT / "benchmarks")]
 from hardware import hardware  # noqa: E402
-from ultibench_cases import parse_row  # noqa: E402
+from ultibench_cases import STROKE, parse_row, rc_episodes  # noqa: E402
 
 
 from rc_engine import cell as CELL  # noqa: E402
@@ -60,7 +59,6 @@ SPLITS = ROOT / "benchmarks" / "real_reality_check_splits.json"
 CASE_NAME = "reality_check_gripper_replay"
 FPS = 20.0
 COUNT = 1.0 / 227.0  # the real opening register quantum (observed in the data)
-STROKE = 0.140  # Robotiq 2F-140 datasheet stroke: register 1.0 = 140 mm pad gap
 # src/gripper.rs PAD_OUTSET: the URDF pads sit this far inside Robotiq's drawing (128.67 mm open, not 140).
 PAD_OUTSET = 0.0056668
 # Part per task group (ASSUMED from rc_engine/assets/tasks: P1 tray bolt M30x100, P2 nut M30), with the
@@ -81,8 +79,8 @@ EXCLUDED_GROUPS = {
 }
 IDENTITY_TOL = 0.006  # m, real stall gap (datasheet map) vs the assumed grasp width
 ARM_KV_OVER_KP = np.array(E.ARM_KV) / np.array(E.ARM_KP)
-MJ_TRACKING_ERR: dict[int, float] = {}
-WALL_MS: dict[tuple[str, int], float] = {}  # (simulator, episode) -> wall time of the last replay  # largest MuJoCo arm joint error vs the measured joints, rad
+MJ_TRACKING_ERR: dict[int, float] = {}  # largest MuJoCo arm joint error vs the measured joints, rad
+WALL_MS: dict[int, float] = {}  # episode -> wall time of its last ultisim replay
 STOCK_SPLIT_DAMPING = 4.0  # 2f140.xml tendon "split" damping (checked in mj_model)
 STOCK_PAD_Z = -0.0272203  # 2f140.xml pad_box1 pos z in the follower frame (checked in mj_model)
 ULTISIM_MU = 0.5  # PLA on silicone, assumed
@@ -222,36 +220,15 @@ def detect_events(g: np.ndarray, c: np.ndarray) -> list[Event]:
     return out
 
 
-def group_of(prov: dict, ann: dict) -> str:
-    obj, task = ann["observed_object"], prov["task_id"]
-    if task == "bolt_to_tray":
-        return "tray_bolt" if obj == "bolt" else "tray_small_part"
-    return "nut" if task == "nut_to_fixture" else "fixture_bolt"
-
-
 @functools.cache
 def load_episodes() -> dict[int, Episode]:
-    tables = [pq.read_table(f) for f in sorted((DATA / "data" / "chunk-000").glob("*.parquet"))]
-    ep = np.concatenate([np.asarray(t["episode_index"]) for t in tables])
-    st = np.concatenate([np.stack(np.asarray(t["observation.state"])) for t in tables]).astype(float)
-    ac = np.concatenate([np.stack(np.asarray(t["action"])) for t in tables]).astype(float)
-    frame = np.concatenate([np.asarray(t["frame_index"]) for t in tables])
-    prov = {p["episode_index"]: p for p in json.loads((DATA / "conversion_provenance.json").read_text())}
-    ann = {}
-    for task in ("bolt_to_tray", "bolt_to_fixture", "nut_to_fixture"):
-        for r in json.loads((DATA / "annotations" / "tasks" / f"{task}.json").read_text())["recordings"]:
-            ann[r["path"]] = r
     out = {}
-    for e in np.unique(ep):
-        m = ep == e
-        order = np.argsort(frame[m])
-        assert np.all(np.diff(frame[m][order]) == 1), f"episode {e}: frames not contiguous"
-        g, c = st[m][order, 6], ac[m][order, 6]
-        p = prov[int(e)]
-        group, events = group_of(p, ann[p["source_path"]]), detect_events(g, c)
+    for e, r in rc_episodes().items():
+        g, c = r["state"][:, 6], r["action"][:, 6]
+        group, events = r["part"], detect_events(g, c)
         if group in PARTS and any(abs(ev.plateau * STROKE - PARTS[group]["width"]) > IDENTITY_TOL for ev in events):
             group += "_inconsistent"
-        out[int(e)] = Episode(int(e), group, st[m][order, :6], g, c, events)
+        out[e] = Episode(e, group, r["state"][:, :6], g, c, events)
     return out
 
 
@@ -265,20 +242,6 @@ def pad_tip_min_above_table_mm() -> float:
             mid = linkage_at_gap(round(max(e.opening[k] * STROKE, 0.0) * 1e5))
             lowest = min(lowest, float((pos + rot @ (mid + [0.0, 0.0, 0.0325]))[2] - TABLE_Z))
     return lowest * 1e3
-
-
-def ultibench_split(n_train: int = 25) -> tuple[list[str], list[str]]:
-    """The ur12e_gripper case's recordings (benchmarks/ultibench_cases.py): bolt_to_tray JSON recordings over 1 KB whose
-    command and measured opening both span 0.2, sorted; train = the first n_train (25: main f796890), test = all the
-    others."""
-    names = []
-    for f in sorted(f for f in (DATA / "bolt_to_tray").glob("*.json") if f.stat().st_size > 1024):
-        steps = json.loads(f.read_text())["steps"]
-        cmd = np.array([st["gripper_command"] for st in steps], float)
-        meas = np.array([st["proprio"]["gripper"] for st in steps], float)
-        if cmd.max() - cmd.min() >= 0.2 and meas.max() - meas.min() >= 0.2:
-            names.append(f.name)
-    return names[:n_train], names[n_train:]
 
 
 def recording_spans() -> dict[int, tuple[str, float, float]]:
@@ -295,11 +258,12 @@ def recording_spans() -> dict[int, tuple[str, float, float]]:
     return out
 
 
-def make_split(n_train: int = 25) -> dict[str, list[int]]:
+def make_split() -> dict[str, list[int]]:
     """train: episodes of UltiBench's 25 train recordings (the only ones anything is fitted on); test:
     episodes of UltiBench's test recordings; holdout: the rest (policy-rollout MCAPs and JSONs UltiBench
     skips), minus any whose time span overlaps a train recording. Restricted to the PARTS groups."""
-    ub_train, ub_test = ultibench_split(n_train)
+    ub = json.loads((ROOT / "benchmarks" / "ultibench_splits.json").read_text())["ur12e_gripper"]
+    ub_train, ub_test = ub["train"], ub["test"]
     spans = recording_spans()
     eps = load_episodes()
     ids = sorted(i for i, e in eps.items() if e.group in PARTS)
@@ -467,7 +431,7 @@ def run_ultisim(ids: list[int], prm: dict, substeps: int = 50) -> dict[int, tupl
     res = {}
     for i, line in zip(ids, out):
         r, op, held = decode_replay(line, eps[i])
-        WALL_MS[("ultisim", i)], res[i] = r.wall_ms, (op, held)
+        WALL_MS[i], res[i] = r.wall_ms, (op, held)
     return res
 
 
@@ -533,7 +497,7 @@ def run_ultisim_world(ids: list[int], prm: dict, pad_e: float, jobs: int) -> dic
     res = {}
     for i in ids:
         r, op, held = decode_replay(outs[i], eps[i], 4)
-        WALL_MS[("ultisim_world", i)], res[i] = r.wall_ms, (op, held)
+        res[i] = (op, held)
         WORLD_STATS[i] = {"world_s": r.head[0], "world_frames": int(r.head[1]), "world_steps": int(r.head[2]), "frames": len(op)}
     return res
 
@@ -650,7 +614,6 @@ def run_mujoco(i: int, tuned: dict | None) -> tuple[np.ndarray, list[bool]]:
                     touching.add(b)
         return len(touching) == 2
 
-    t_start = time.perf_counter()
     n = len(e.opening)
     parked = (np.array([5.0, 5.0, TABLE_Z + 0.1]), np.eye(3))  # off the table's reach of the arm
     put(*(window_start(0) or parked))
@@ -680,7 +643,6 @@ def run_mujoco(i: int, tuned: dict | None) -> tuple[np.ndarray, list[bool]]:
         readings[k] = reading()
         held_at[k] = pinched()
     MJ_TRACKING_ERR[i] = track_err
-    WALL_MS[("mujoco", i)] = (time.perf_counter() - t_start) * 1e3
     return readings, [held_at[ev.release_cmd] for ev in e.events]
 
 
@@ -756,53 +718,6 @@ def mujoco_tuned_case(split: dict[str, list[int]]) -> dict:
     return out
 
 
-# ----------------------------------------------------------------------------- UltiBench plug-in
-
-UB_CATEGORY = "rc_cell_replay"
-
-
-def ultibench_similarity_pct(pred: np.ndarray, real: np.ndarray) -> float:
-    """UltiBench regime 3's trajectory score: 100 (1 - rmse / max(rms excursion from the start, 0.15))."""
-    rmse = float(np.sqrt(np.mean((pred - real) ** 2)))
-    ref = float(np.sqrt(np.mean((real - real[0]) ** 2)))
-    return 100.0 * max(0.0, 1.0 - rmse / max(ref, 0.15))
-
-
-def ultibench_points(sim: str, ids: list[int], runs: dict[int, tuple[np.ndarray, list[bool]]]) -> list[dict]:
-    eps, spans = load_episodes(), recording_spans()
-    pts = []
-    for i in ids:
-        e, (opening, held) = eps[i], runs[i]
-        mt = episode_metrics(e, opening, held)
-        pts.append({
-            "category": UB_CATEGORY, "id": spans[i][0], "episode_index": i, "group": e.group,
-            "wall_ms": WALL_MS[(sim, i)], "similarity_pct": ultibench_similarity_pct(opening, e.opening),
-            "opening_rmse_mm": float(np.sqrt(mt["sq_err"] / mt["n"]) * STROKE * 1e3),
-            "stop_err_mm": [x * STROKE * 1e3 for x in mt["stop_err"]],
-            "close_err_ms": [x * 1e3 for x in mt["close_err"]], "open_err_ms": [x * 1e3 for x in mt["open_err"]],
-            "grasp_held_agree": mt["held_agree"],
-        })
-    return pts
-
-
-def load_reality_check_cell() -> tuple[list[int], list[int]]:
-    """UltiBench-style loader: (train, test) parquet episode ids, mapped from UltiBench's recording split."""
-    split = make_split()
-    return split["train"], split["test"]
-
-
-def eval_reality_check_cell(train: list[int], test: list[int]) -> tuple[list[dict], list[dict], dict]:
-    """UltiBench regime: full cell replay (measured arm, real gripper command, part on the scanned table).
-    Fits on `train` only. MuJoCo points are the tuned rc_engine cell (delay and drive damping fitted on train);
-    the stock convention's test numbers are in the fit dict."""
-    prm = fitted_ultisim(tuple(train))
-    mj = fitted_mujoco(tuple(train))
-    ul_pts = ultibench_points("ultisim", test, run_ultisim(test, prm))
-    mj_pts = ultibench_points("mujoco", test, run_mujoco_set(test, mj))
-    stock = score(test, run_mujoco_set(test, None))
-    return ul_pts, mj_pts, {"ultisim_params": prm, "mujoco_params": mj, "mujoco_stock_test": stock}
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--write-fixtures", action="store_true")
@@ -824,7 +739,6 @@ def main() -> None:
     split = make_split()
     SPLITS.write_text(json.dumps({CASE_NAME: split}, indent=1) + "\n")
     print(f"split sizes: { {k: len(v) for k, v in split.items()} }", flush=True)
-    ub_train, ub_test = ultibench_split()
     results = {}
     for name, fn in (("ultisim", lambda: ultisim_case(split, {})), ("mujoco_default", lambda: mujoco_default_case(split)),
                      ("mujoco_tuned", lambda: mujoco_tuned_case(split))):
@@ -832,10 +746,6 @@ def main() -> None:
         results[name] = fn()
         results[name]["wall_s_fit_and_eval"] = time.perf_counter() - t0
         print(name, "fitted", results[name].get("fitted"), flush=True)
-    ul_pts, mj_pts, _ = eval_reality_check_cell(split["train"], split["test"])
-    ultibench = {sim: {"mean_similarity_pct": float(np.mean([p["similarity_pct"] for p in pts])),
-                       "median_wall_ms": float(np.median([p["wall_ms"] for p in pts])), "points": pts}
-                 for sim, pts in (("ultisim", ul_pts), ("mujoco_tuned", mj_pts))}
     pls = placements()
     heights = {g: [h for i, p in pls.items() if eps[i].group == g for h in p.centre_above_table_mm] for g in PARTS}
     report = {
@@ -844,9 +754,7 @@ def main() -> None:
         "split": split,
         "split_rule": "train = episodes of UltiBench regime 3's 25 train recordings; test = its test recordings; "
                       "holdout = remaining episodes (policy MCAPs, JSONs UltiBench skips) not overlapping train in time",
-        "ultibench_recordings": {"train": ub_train, "test": ub_test},
         "results": results,
-        "ultibench_regime": ultibench,
         "estimated_not_measured": [
             "part identity per task group (rc_engine task files: tray bolt M30x100 shank 30 mm, nut M30 across flats 46 mm)",
             "part pose: pad midpoint from forward kinematics at the real stop frame",
@@ -870,8 +778,6 @@ def main() -> None:
     RESULTS.write_text(json.dumps(report, indent=1) + "\n")
     for name, r in results.items():
         print(name, json.dumps(r["test"]))
-    for sim, r in ultibench.items():
-        print(f"UltiBench {UB_CATEGORY} {sim}: {r['mean_similarity_pct']:.1f} %, median {r['median_wall_ms']:.2f} ms")
     print(f"wrote {RESULTS}")
 
 

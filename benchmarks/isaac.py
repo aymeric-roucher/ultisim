@@ -168,7 +168,7 @@ class Runner:
                                                        "fitted": {"settings": fitted["settings"]}})
             preds, trial_ms = self.grip_cache[key]
             eps = self.pack[case]["items"][part]
-            return uc.grip_scores(eps, [np.maximum(fitted["params"]["stop"], pr) for pr in preds], trial_ms)
+            return uc.grip_scores(eps, [np.maximum(fitted["params"]["stop"] + e["shift"], pr) for e, pr in zip(eps, preds)], trial_ms)
         return copy.deepcopy(self.call({"cmd": "eval", "case": case, "part": part, "fitted": fitted, "ids": ids}))
 
     def train(self, case: str, settings: dict, params: dict, ids: list[str] | None = None) -> dict:

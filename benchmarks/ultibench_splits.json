@@ -568,7 +568,39 @@
    "ep_20261128_090645.json",
    "ep_20261128_090756.json"
   ],
-  "holdout": []
+  "holdout": [
+   "episode_59",
+   "episode_60",
+   "episode_61",
+   "episode_62",
+   "episode_63",
+   "episode_64",
+   "episode_65",
+   "episode_66",
+   "episode_67",
+   "episode_68",
+   "episode_69",
+   "episode_70",
+   "episode_71",
+   "episode_72",
+   "episode_73",
+   "episode_74",
+   "episode_75",
+   "episode_76",
+   "episode_77",
+   "episode_78",
+   "episode_79",
+   "episode_80",
+   "episode_81",
+   "episode_82",
+   "episode_83",
+   "episode_84",
+   "episode_85",
+   "episode_86",
+   "episode_87",
+   "episode_88",
+   "episode_89"
+  ]
  },
  "silicone_biaxial": {
   "train": [

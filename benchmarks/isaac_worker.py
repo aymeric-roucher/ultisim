@@ -462,10 +462,6 @@ def gripper_isaac_raw(eps: list[dict], f: dict) -> tuple[list[np.ndarray], list[
     return preds, trial_ms
 
 
-def gripper_score(eps: list[dict], raw: tuple[list[np.ndarray], list[float]], stop: float) -> dict:
-    return uc.grip_scores(eps, [np.maximum(stop, pr) for pr in raw[0]], raw[1])
-
-
 # ----------------------------------------------------------------------------------------------------------
 # silicone_biaxial (Warp, not PhysX)
 # ----------------------------------------------------------------------------------------------------------

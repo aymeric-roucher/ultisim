@@ -307,7 +307,7 @@ def ur12e_legacy(fits: dict, quick: bool) -> dict:
     for part in ("train", "test", "holdout"):
         ids = split[part][:3] if quick else split[part]
         sc = R.score(ids, R.run_ultisim(ids, fits["ur12e"]["drive"]))
-        sc["per_episode_ms"] = float(np.mean([R.WALL_MS[("ultisim", i)] for i in ids]))
+        sc["per_episode_ms"] = float(np.mean([R.WALL_MS[i] for i in ids]))
         out[part] = sc
     return out
 
@@ -377,7 +377,7 @@ def speed_suite(fits: dict, quick: bool) -> dict:
             row["push_latency_ms"] = r["per_trial_ms"]
             row["lean_60s_ms"] = timed(lambda: UC.bolt_ultisim_one({}, pack()["leaning_bolt"]["meta"]["bolt"], 3.0))[1] * 1e3
             r = R.score(rc_test[:1], R.run_ultisim(rc_test[:1], fits["ur12e"]["drive"]))
-            row["ur12e_latency_ms_per_episode"] = R.WALL_MS[("ultisim", rc_test[0])]
+            row["ur12e_latency_ms_per_episode"] = R.WALL_MS[rc_test[0]]
         out["variants"][name] = row
         JOBS = batch_jobs
         print(name, row, flush=True)
