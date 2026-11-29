@@ -37,7 +37,6 @@ CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
     "ur12e_gripper": ("UR12e gripper 8-DOF", "#7A4FA0", "^"),
     "silicone_biaxial": ("Silicone biaxial FEM", "#0072B2", "D"),
     "leaning_bolt": ("Leaning bolt 60 s creep (analytic)", "#009E73", "v"),
-    "parallel_pinch": ("2F-140 FEM pad pinch (analytic)", "#B5478F", "P"),
     "peg_hex_real": ("Hex peg insertion", "#B5478F", "P"),
 }
 

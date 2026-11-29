@@ -20,7 +20,7 @@ Isaac's models, case by case:
                     (spherical joints outside the articulation), the joint couplings (PhysX mimic joints), the pad
                     boxes, and the tendon position drive with its force clamp applied as joint efforts every physics
                     step. Link collision meshes other than the pads are left out (the pads meet first).
-  silicone_biaxial  a hand-written Warp Neo-Hookean relaxation (NOT a PhysX solver; unchanged from v0.3).
+  silicone_biaxial  a hand-written Warp Neo-Hookean relaxation (NOT a PhysX solver).
   peg_hex_real      the socket and tool collision meshes of the pack's MuJoCo model as PhysX convex hulls. The
                     fitted damper F = c v (c dt / m = 62 at 2 ms, far outside what PhysX's own damping can
                     integrate) is integrated implicitly around the contact solve: the PhysX body carries the
