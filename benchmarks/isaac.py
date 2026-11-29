@@ -14,8 +14,11 @@ Fairness (same rules as ultibench_cases for MuJoCo, train split only):
     1/60 s is coarser than the 4 ms push records);
   - isaac_tuned: the same descent as MuJoCo tuned over ISAAC_TUNE_SPACE (timestep, solver type, position and
     velocity iterations, contact and rest offsets): ultibench_cases.tune_mujoco with a refit of the physical
-    parameters after each of its two rounds (mit_push, peg_hex_real, leaning_bolt), or one joint coordinate
-    descent over settings and physical parameters (copper_rings, ur12e_gripper), as each MuJoCo case does.
+    parameters after each of its two rounds (mit_push, leaning_bolt), or one joint coordinate descent over
+    settings and physical parameters (copper_rings, ur12e_gripper), as each MuJoCo case does.
+    GAP, peg_hex_real: one round over the settings and no friction refit (MuJoCo tuned gets two rounds with
+    refits). One peg train evaluation costs minutes of a Kit server (Python-stepped PhysX with five tensor
+    calls per 2 ms step) and the full descent did not fit the 10 dollar run budget.
 The searches run their candidates in parallel over the servers (same result as sequentially, see fit_log_grid).
 A diverged run scores +inf and is logged in "tried".
 
@@ -203,11 +206,16 @@ class Runner:
     def fit_tuned(self, case: str, default: dict) -> dict:
         pm, space = self.pool.map, ISAAC_TUNE_SPACE
         joint = lambda p: self.train(case, {k: p[k] for k in space}, {k: v for k, v in p.items() if k not in space})
-        if case in ("mit_push", "peg_hex_real"):
-            names = ["mu_table", "mu_pusher"] if case == "mit_push" else ["mu"]
+        if case == "mit_push":
+            names = ["mu_table", "mu_pusher"]
             refit = lambda s: uc.fit_log_grid(lambda p: self.train(case, s, p)["score"], names, uc.MU_GRID, pmap=pm)
             return uc.tune_mujoco(lambda s, p: self.train(case, s, p), SPEED[case], default["params"], refit,
                                   space=space, default=ISAAC_DEFAULT, pmap=pm)
+        if case == "peg_hex_real":  # BUDGET GAP: one round, friction kept from the default fit (see the docstring)
+            fit = uc.tune_mujoco(lambda s, p: self.train(case, s, p), SPEED[case], default["params"], None, rounds=1,
+                                 space=space, default=ISAAC_DEFAULT, pmap=pm)
+            return {**fit, "on_grid_edge": default["on_grid_edge"],
+                    "note": "reduced tune (budget): one round over the settings, no friction refit"}
         if case == "leaning_bolt":
             return uc.tune_mujoco(lambda s, p: self.train(case, s, p), SPEED[case], {}, None, space=space,
                                   default=ISAAC_DEFAULT, pmap=pm)
