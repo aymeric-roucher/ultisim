@@ -43,10 +43,10 @@ PACK_SHAPE: dict[str, tuple[tuple[int, int, int], dict[str, str], list[str]]] = 
 ELASTO_E = dict.fromkeys(uc.ELASTO_THICKNESS, 2.0e5)
 SMOKE: dict[str, tuple[dict, dict, float, float]] = {
     "mit_push": ({"mu_table": 0.27, "mu_pusher": 0.27}, {"settings": uc.MJ_DEFAULT}, 0.8651999243952322, 2.5980966118541433),
-    "copper_rings": (uc.RING_START, {"settings": uc.MJ_DEFAULT}, 0.9558523453544516, 0.7534098657286896),
+    "copper_rings": (uc.RING_START, {"settings": uc.MJ_DEFAULT}, 0.9558655007565573, 0.7534098657286896),
     "ur12e_gripper": (uc.GRIP_UL_START, {"settings": None, "params": {"stop": 0.21}}, 0.012978255841440755, 0.03591800111072701),
     "silicone_biaxial": (ELASTO_E, {"settings": uc.MJ_FLEX_DEFAULT}, 0.07486559336162665, 16.708939010801146),
-    "peg_hex_real": ({"mu": 0.27}, {"settings": uc.MJ_DEFAULT}, 2.948055393879516, 2.8519063129684303),
+    "peg_hex_real": ({"mu": 0.27}, {"settings": uc.MJ_DEFAULT}, 2.949500546510848, 2.8519063129684303),
     "leaning_bolt": ({}, {"settings": uc.MJ_DEFAULT}, 3.4631224750114598e-06, 54.29519426399861),
 }
 

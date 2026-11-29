@@ -304,7 +304,7 @@ pub enum LinearSolver {
 pub enum NewtonStart {
     /// The previous state x_n.
     Previous,
-    /// The inertial predictor x_n + h v_n + h^2 g, cut back by continuous collision to stay feasible.
+    /// x_n + h v_n, cut back to keep half of every gap: a pushed body starts moving with its pusher.
     Predictor,
     /// Half the predictor plus a fixed horizontal offset per block (test of start independence).
     Perturbed,
@@ -355,7 +355,7 @@ impl SolverOptions {
             },
             friction_passes: 1,
             multi_fidelity: Some(5.0e-3),
-            newton_start: NewtonStart::Previous,
+            newton_start: NewtonStart::Predictor,
             adaptive_kappa: true,
             max_kin_rounds: 32,
         }
@@ -374,7 +374,7 @@ impl SolverOptions {
             linear: LinearSolver::Dense,
             friction_passes: 3,
             multi_fidelity: None,
-            newton_start: NewtonStart::Previous,
+            newton_start: NewtonStart::Predictor,
             adaptive_kappa: true,
             max_kin_rounds: 32,
         }
@@ -1317,9 +1317,9 @@ impl World {
     }
 
     /// Conservative advancement along x + t p for t in [0, 1]: largest t keeping every pair at
-    /// distance >= 0.1 * its starting distance, using a Lipschitz bound on the relative motion.
+    /// distance >= keep * its starting distance, using a Lipschitz bound on the relative motion.
     /// Also returns whether the limiting pair was outside the barrier zone (a newly approaching contact).
-    fn ccd_alpha(&self, x: &[Vec3], p: &[Vec3], kp: &[Pose], far: &[(f64, Vec3)]) -> (f64, bool) {
+    fn ccd_alpha(&self, x: &[Vec3], p: &[Vec3], kp: &[Pose], far: &[(f64, Vec3)], keep: f64) -> (f64, bool) {
         let mut alpha = 1.0_f64;
         let mut limiter_inactive = false;
         let mut xt = x.to_vec();
@@ -1346,7 +1346,7 @@ impl World {
             }
             let (d0, _, local) = self.pair_eval(pi, s, x, kp);
             let m = motion(local, d0.abs());
-            let target = 0.1 * d0;
+            let target = keep * d0;
             if d0 - m >= target || m == 0.0 {
                 continue;
             }
@@ -1408,7 +1408,7 @@ impl World {
                 }
                 return Err(StepError::NonDescent { dir_deriv });
             }
-            let (a_ccd, new_contact) = self.ccd_alpha(x, &p, &ctx.kin_pose, &ctx.far);
+            let (a_ccd, new_contact) = self.ccd_alpha(x, &p, &ctx.kin_pose, &ctx.far, 0.1);
             // A contact not yet in the barrier zone cut the first Newton step below half: the
             // approach (impact) is too fast for h, so the next step is shortened.
             if it == 0 && a_ccd < 0.5 && new_contact {
@@ -1591,12 +1591,11 @@ impl World {
         rec.iter().zip(anchors).map(|(ft, &a)| self.lag_term(ft, a, x_n, &x_back, kp0, h, mode)).collect()
     }
 
-    /// Move the free DOFs of `x` (the previous state) to the configured Newton start, cut back by
-    /// continuous collision so the start stays feasible.
+    /// Move the free DOFs of `x` (the previous state) to the configured Newton start, kept feasible.
     fn newton_start_point(&self, ctx: &StepCtx, x: &mut [Vec3]) {
         let dir: Vec<Vec3> = match self.opts.newton_start {
             NewtonStart::Previous => return,
-            NewtonStart::Predictor => (0..x.len()).map(|i| ctx.x_tilde[i] - x[i]).collect(),
+            NewtonStart::Predictor => (0..x.len()).map(|i| self.v[i] * ctx.h).collect(),
             NewtonStart::Perturbed => (0..x.len())
                 .map(|i| {
                     let k = i as f64;
@@ -1606,7 +1605,7 @@ impl World {
                 .collect(),
         };
         let dir: Vec<Vec3> = (0..x.len()).map(|i| if ctx.free[i] { dir[i] } else { Vec3::ZERO }).collect();
-        let (alpha, _) = self.ccd_alpha(x, &dir, &ctx.kin_pose, &ctx.far);
+        let (alpha, _) = self.ccd_alpha(x, &dir, &ctx.kin_pose, &ctx.far, 0.5);
         for i in 0..x.len() {
             x[i] += dir[i] * alpha;
         }
