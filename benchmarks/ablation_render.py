@@ -1,7 +1,7 @@
 """Item 7 of the ablation: ultisim-render (track/throughput2, with shadow maps) against MuJoCo's Renderer on the
 rc_engine scene, in one container: image error against MuJoCo renders and the real Reality Check frames, and speed.
 
-    python benchmarks/ablation/ablation_render.py <throughput2 checkout> <out.json>
+    python benchmarks/ablation_render.py <throughput2 checkout> <out.json>
 
 The checkout must hold tmp/render_scene (export_render_scene.py output, with real frames) and a built
 render/target/release/ultisim_render. Uses that checkout's render_mujoco_bench.py and compare_render_images.py.

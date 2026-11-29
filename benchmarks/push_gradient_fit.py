@@ -29,7 +29,8 @@ from pathlib import Path
 
 import numpy as np
 
-from solver_ablation import BIN, N_PROC, hardware, run_push
+from hardware import hardware
+from solver_ablation import BIN, N_PROC, run_push
 from ultibench_v3 import load_mit_push_unsubsampled, wrap_angle
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,7 +79,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--iters", type=int, default=12)
     args = ap.parse_args()
-    hw_start = hardware(N_PROC)
+    hw_start = hardware(cores_used=N_PROC)
     train, test = load_mit_push_unsubsampled()
     assert all("rep=0000" in t["name"] for t in train) and not any("rep=0000" in t["name"] for t in test)
     print(f"MIT Push: {len(train)} train, {len(test)} held-out", flush=True)
@@ -147,7 +148,7 @@ def main() -> None:
                        "heldout_pos_rmse_mm": float(np.sqrt(np.mean([p["pos_mm"] ** 2 for p in te_res]))),
                        "heldout_yaw_rmse_deg": float(np.sqrt(np.mean([p["yaw_deg"] ** 2 for p in te_res])))}
         print(f"  {name}: mu {mu} train sim {evals[name]['train_similarity_pct']:.2f}% held-out sim {evals[name]['heldout_similarity_pct']:.2f}%", flush=True)
-    OUT.write_text(json.dumps({"description": __doc__, "hardware": {**hw_start, "load_avg_at_end": hardware(N_PROC)["load_avg_1_5_15"]}, "diff_opts": DIFF_OPTS, "kappa": KAPPA, "check": check,
+    OUT.write_text(json.dumps({"description": __doc__, "hardware": {**hw_start, "load_avg_end": list(os.getloadavg())}, "diff_opts": DIFF_OPTS, "kappa": KAPPA, "check": check,
                                "start": list(start), "path": path, "fit_wall_s": fit_s, "fit_newton_iters": float(newton_fit),
                                "eval_fast_config": evals}, indent=1))
     print(f"wrote {OUT}")

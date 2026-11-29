@@ -26,10 +26,6 @@ import chart_theme as th  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 SIM_STYLE = {"ultisim": (th.ULTISIM, "o"), "mujoco_default": ("#8A9BBF", "s"), "mujoco_tuned": (th.MUJOCO, "s"),
              "isaac_default": (th.ISAAC, "^"), "isaac_tuned": ("#8FBFAE", "^")}
-CAT_COLOURS = {"mit_push": "#2B2B2B", "copper_rings": "#9C7F00", "ur12e_gripper": "#7A4FA0",
-               "silicone_biaxial": "#0072B2", "peg_hex_real": "#B5478F", "leaning_bolt": "#009E73"}
-CAT_MARKERS = {"mit_push": "o", "copper_rings": "s", "ur12e_gripper": "^", "silicone_biaxial": "D",
-               "peg_hex_real": "P", "leaning_bolt": "v"}
 
 
 def style(sim: str) -> tuple[str, str]:
@@ -112,40 +108,17 @@ def chart_pareto(report: dict) -> None:
 
 
 def chart_paired(report: dict, ultisim: str, baseline: str, stem: str) -> None:
-    """Per trial: X = ultisim time / baseline time (log), Y = % of the baseline's error removed. Better: top left."""
-    fig, ax = plt.subplots(figsize=(13, 9))
-    fig.patch.set_facecolor(th.BG)
-    th.style_axes(ax)
-    xs, ys = [], []
+    """Per test trial: ultisim time / baseline time against the share of the baseline's error removed."""
+    points: dict[str, list[tuple[float, float]]] = {}
     for name, r in report["cases"].items():
         u, b = r["sims"].get(ultisim, {}), r["sims"].get(baseline, {})
         if "test_trial_err" not in u or "test_trial_err" not in b:
             continue
-        ru = [tu / tb for tu, tb in zip(u["latency"]["trial_ms"], b["latency"]["trial_ms"])]
-        red = [100.0 * (eb - eu) / eb if eb > 0 else 0.0 for eu, eb in zip(u["test_trial_err"], b["test_trial_err"])]
-        keep = [(x, max(-100.0, y)) for x, y in zip(ru, red) if finite(x) and x > 0 and finite(y)]
-        ax.scatter([k[0] for k in keep], [k[1] for k in keep], s=46, c=CAT_COLOURS[name], marker=CAT_MARKERS[name],
-                   alpha=0.75, edgecolors="none", zorder=3, label=f"{name} (n={len(keep)})")
-        xs += [k[0] for k in keep]
-        ys += [k[1] for k in keep]
-    if not xs:
-        plt.close(fig)
-        return
-    th.clean_axis(ax, "x", xs + [1.0], scale="log")
-    th.clean_axis(ax, "y", [min(ys + [-10.0]), 100.0], unit="%")
-    ax.axvline(1.0, color=th.INK, lw=1.2, ls="--", zorder=2)
-    ax.axhline(0.0, color=th.INK, lw=1.2, ls="--", zorder=2)
-    ax.set_xlabel(f"duration ratio: {ultisim} time / {baseline} time (log, < 1 means ultisim is faster)")
-    ax.set_ylabel(f"share of {baseline} error removed")
-    ax.text(0.02, 0.97, "better: faster and more accurate", transform=ax.transAxes, ha="left", va="top",
-            fontsize=th.ANNOT_SIZE, color=th.ISAAC, fontweight="bold")
-    faster = sum(x < 1 for x in xs) / len(xs) * 100
-    better = sum(y > 0 for y in ys) / len(ys) * 100
-    top = th.add_title(fig, f"{ultisim} vs {baseline}, paired per test trial",
-                       f"{len(xs)} trials: {faster:.0f}% faster, {better:.0f}% more accurate. {hw_tag(report)}")
-    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=th.ANNOT_SIZE)
-    fig.tight_layout(rect=(0, 0, 1, top))
-    th.save(fig, stem)
+        ratio = [tu / tb for tu, tb in zip(u["latency"]["trial_ms"], b["latency"]["trial_ms"])]
+        removed = [100.0 * (eb - eu) / eb if eb > 0 else 0.0 for eu, eb in zip(u["test_trial_err"], b["test_trial_err"])]
+        points[name] = [(x, y) for x, y in zip(ratio, removed) if finite(x) and x > 0 and finite(y)]
+    if any(points.values()):
+        th.paired_scatter(points, ultisim, baseline, "test trials", hw_tag(report), stem)
 
 
 def main() -> None:
