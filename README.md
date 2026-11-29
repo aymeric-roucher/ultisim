@@ -4,8 +4,10 @@ Variational Rust robotics physics simulator designed to beat MuJoCo on contact a
 
 ## UltiBench
 
-`benchmarks/ultibench.py` scores ultisim, MuJoCo 4.0.1 and Isaac Sim against real recordings. Headline numbers and
-charts are pending the next full run: none are quoted here until that run's results file is committed.
+`benchmarks/ultibench.py` scores ultisim, MuJoCo 4.0.1 and Isaac Sim against real recordings. Measured on main 65c5be9
+(`RESULTS.md`, test error): MIT Push 1.51 mm vanilla, 1.77 World, 2.04 MuJoCo; copper rings 1.11 World, 1.12 MuJoCo;
+hex peg 2.59 World, 1.94 MuJoCo tuned; leaning bolt drift 3.5e-6 deg World, 0.126 MuJoCo tuned; real UR12e opening
+1.53 mm fitted-drive gripper, 4.57 MuJoCo tuned.
 
 Six regimes, each a registered case (`benchmarks/ultibench_cases.py`) with a fixed split (`benchmarks/ultibench_splits.json`):
 MIT Push, Franka copper ring, UR12e + 2F-140 gripper, silicone biaxial stretch, real hex peg, and the leaning bolt
@@ -90,10 +92,9 @@ M4 laptop under load, test splits only:
 | Copper rings depth, 50 / 90 % coverage | 0.18 / 0.39 | 0 / 0 | 0.32 / 0.83 | not run |
 | MIT Push final x, 50 / 90 % coverage (191) | 0.27 / 0.37 | 0 / 0 | 0.56 / 0.88 | 0.09 / 0.12 |
 | UR12e stop width, 50 / 90 % coverage (12 grasps) | 0.17 / 0.75 | 0 / 0 | 0.17 / 0.17 | 0 / 0 |
-| UR12e close timing, 50 / 90 % coverage | 0.58 / 0.92 | 0 / 0 | 0.50 / 0.92 | 0 / 0.08 |
+| UR12e close timing, 50 / 90 % coverage | 0.58 / 0.92 | 0 / 0 | 0.50 / 0.92 | 0.08 / 0.17 |
 
-These numbers come from the track/spread code (before the 140 mm pad position and the continuous pocket distance
-fields); they were not re-run on our branch.
+Re-run on main 65c5be9 (`RESULTS.md`).
 
 ## Throughput for data generation (`src/batch.rs`, `render/`, `benchmarks/results_throughput.json`)
 
