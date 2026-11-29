@@ -1,8 +1,8 @@
 """UltiBench on Modal: ultisim variants and MuJoCo default and tuned on a CPU-only container; Isaac Sim 6.2 default and
 tuned plus the GPU batches (mujoco-warp, PhysX) on one A10G container with 8 cores (GPU_CPUS).
 
-    env -u PYTHONPATH modal run benchmarks/modal_ultibench.py --ultisim vanilla            # full set
-    env -u PYTHONPATH modal run benchmarks/modal_ultibench.py --ultisim vanilla --subset 2 # smoke
+    env -u PYTHONPATH modal run benchmarks/modal_ultibench.py::main --ultisim default            # full set
+    env -u PYTHONPATH modal run benchmarks/modal_ultibench.py::main --ultisim default --subset 2 # smoke
     options: --cases a,b  --isaac-cases a,b  --out PATH  --no-isaac  --no-gpu
 
 Two containers, each with an explicit CPU reservation: ultisim and MuJoCo run CPU-only on the slim image
@@ -213,7 +213,7 @@ def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: b
 ABLATION_OUT = ROOT / "tmp" / "ablation"
 RC_DATA = ROOT / "tmp" / "modal_data" / "reality_check_real"
 RENDER_SCENE = ROOT / "tmp" / "render_scene"
-ENGINE = gripper_assets().parents[2]  # the contestant pack's engine folder (read on the local side only)
+ENGINE = gripper_assets().parents[2] if modal.is_local() else Path("/work")  # the contestant pack's engine folder
 ICD = '{"file_format_version": "1.0.0", "ICD": {"library_path": "libGLX_nvidia.so.0", "api_version": "1.3"}}'
 EGL = '{"file_format_version": "1.0.0", "ICD": {"library_path": "libEGL_nvidia.so.0"}}'
 # Slim image plus the real UR12e episodes and the Reality Check engine (real_reality_check.py reads both).
