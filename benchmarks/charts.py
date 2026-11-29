@@ -8,6 +8,7 @@ Outputs in assets/ (.png and .svg):
   3. ultibench_vs_<baseline>_scatter: paired per-trial charts for the first ultisim variant against MuJoCo tuned
      and Isaac default: X = duration ratio (ultisim time / baseline time, log), Y = share of the baseline's error
      removed (%); better is the top left.
+  4. ultibench_effort: per regime, test error at default and at tuned solver settings, one line per simulator.
 Every subtitle carries a hardware tag; an Isaac series is drawn when the results have one.
 """
 from __future__ import annotations
@@ -110,6 +111,40 @@ def chart_pareto(report: dict) -> None:
     th.save(fig, "ultibench_pareto")
 
 
+def chart_effort(report: dict) -> None:
+    """One line per simulator from default solver settings to settings tuned on train; ultisim has none to tune."""
+    cases = report["cases"]
+    fig, axes = grid(len(cases))
+    top = th.add_title(fig, "Test error against tuning effort, per regime and simulator",
+                       "Left: default solver settings, physical parameters fitted on train. Right: solver settings also tuned on "
+                       f"train. ultisim has no solver settings to tune (flat line). Lower is better. {hw_tag(report)}")
+    for ax, (name, r) in zip(axes, cases.items()):
+        th.style_axes(ax, grid_axis="y")
+        m = r["metric"]
+        err = lambda s: r["sims"][s]["test"][m]  # noqa: E731
+        u = next(s for s in r["sims"] if s.startswith("ultisim:"))
+        lines = [("ultisim", th.ULTISIM, "o", [err(u)] * 2)] + [
+            (lab, col, mk, [err(f"{k}_default"), err(f"{k}_tuned")])
+            for lab, k, col, mk in (("MuJoCo", "mujoco", th.MUJOCO, "s"), ("Isaac Sim", "isaac", th.ISAAC, "^")) if f"{k}_tuned" in r["sims"]]
+        for lab, col, mk, ys in lines:
+            ax.plot([0, 1], ys, marker=mk, color=col, lw=2.6, ms=11, mec=th.INK, mew=0.8, zorder=4, label=lab)
+        ys = [y for line in lines for y in line[3]]
+        wide = max(ys) / min(ys) > 30
+        th.clean_axis(ax, "y", ys if wide else [0.0, max(ys) * 1.1], scale="log" if wide else "linear", max_intervals=5)
+        ax.set_xlim(-0.45, 1.45)
+        for x in (0, 1):  # value labels, pushed apart where two simulators nearly coincide
+            f = 0.0
+            for y, col in sorted((line[3][x], line[1]) for line in lines):
+                f = max(ax.transAxes.inverted().transform(ax.transData.transform((x, y)))[1], f + 0.045)
+                ax.text(0.19 if x == 0 else 0.81, f, f"{y:.3g}", transform=ax.transAxes, ha="right" if x == 0 else "left",
+                        va="center", fontsize=th.ANNOT_SIZE, color=col)
+        ax.set_xticks([0, 1], ["Default settings", "Tuned settings"])
+        ax.set_title(f"{name}: {m}" + (" (log)" if wide else ""), fontsize=th.LABEL_SIZE, color=th.INK, loc="left")
+    axes[0].legend(frameon=False, fontsize=th.ANNOT_SIZE, loc="best")
+    fig.tight_layout(rect=(0, 0, 1, top))
+    th.save(fig, "ultibench_effort")
+
+
 def chart_paired(report: dict, ultisim: str, baseline: str, stem: str) -> None:
     """Per test trial: ultisim time / baseline time against the share of the baseline's error removed."""
     points: dict[str, list[tuple[float, float]]] = {}
@@ -129,6 +164,7 @@ def main() -> None:
     report = json.loads(path.read_text())
     chart_regimes(report)
     chart_pareto(report)
+    chart_effort(report)
     first = next(s for s in next(iter(report["cases"].values()))["sims"] if s.startswith("ultisim:"))
     for baseline in ("mujoco_tuned", "isaac_default"):
         chart_paired(report, first, baseline, f"ultibench_vs_{baseline}_scatter")

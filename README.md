@@ -10,6 +10,8 @@ default solvers, 1.50 coupled solver (World), 2.04 MuJoCo, 1.88 Isaac tuned; cop
 0.98 Isaac tuned; hex peg 2.14 ours, 1.94 MuJoCo tuned, 1.87 Isaac; UR12e gripper opening 0.016 ours, 0.049 MuJoCo and
 Isaac; silicone stretch 0.18 ours, 1.29 MuJoCo, 0.26 Isaac; leaning bolt drift 3.5e-6 deg ours, 0.126 MuJoCo tuned.
 
+![Test error at default and tuned solver settings, one line per simulator](assets/ultibench_effort.png)
+
 Six regimes, each a registered case (`benchmarks/ultibench_cases.py`) with a fixed split (`benchmarks/ultibench_splits.json`):
 MIT Push, Franka copper ring, UR12e + 2F-140 gripper, silicone biaxial stretch, real hex peg, and the leaning bolt
 (analytic truth, labelled as such). All fitting is on the train split only; every simulator reads the same pack.
