@@ -586,6 +586,8 @@ struct StepCtx {
     free: Vec<bool>,
     kin_pose: Vec<Pose>,
     fric: Vec<FricTerm>,
+    /// Step-start distance and shape-local point of every pair (see `World::pair_refs`).
+    far: Vec<(f64, Vec3)>,
 }
 
 /// Everything `advance_to` changes: with the World's static data (bodies, shapes, options) it
@@ -984,6 +986,22 @@ impl World {
         self.pair_eval(pi, s, x, kp).0
     }
 
+    /// Distance and shape-local point of every pair at (x, kp). A distance field is 1-Lipschitz in its local
+    /// coordinates, so later in the step d0 - |local - local0| bounds a pair's distance from below, and
+    /// |d0| + |local - local0| its magnitude from above, without querying the shape.
+    fn pair_refs(&self, x: &[Vec3], kp: &[Pose]) -> Vec<(f64, Vec3)> {
+        self.pairs.iter().map(|&(pi, s)| { let (d, _, local) = self.pair_eval(pi, s, x, kp); (d, local) }).collect()
+    }
+
+    /// Shape-local point of a pair now and its distance bounds (lower, upper magnitude) from the step-start refs.
+    fn pair_bounds(&self, idx: usize, far: &[(f64, Vec3)], x: &[Vec3], kp: &[Pose]) -> (f64, f64) {
+        let (pi, s) = self.pairs[idx];
+        let local = self.to_shape_local(s, self.point_world(self.points[pi], x, kp), x, kp);
+        let (d0, l0) = far[idx];
+        let moved = (local - l0).norm();
+        (d0 - moved, d0.abs() + moved)
+    }
+
     fn owner_body_of_point(&self, p: PointSrc) -> Option<usize> {
         match p {
             PointSrc::Body { b, .. } => Some(b),
@@ -1164,7 +1182,10 @@ impl World {
 
         // Barrier contact
         let d_hat = self.opts.d_hat;
-        for &(pi, s) in self.pairs.iter() {
+        for (idx, &(pi, s)) in self.pairs.iter().enumerate() {
+            if self.pair_bounds(idx, &ctx.far, x, &ctx.kin_pose).0 >= d_hat {
+                continue;
+            }
             let (d, _, local) = self.pair_eval(pi, s, x, &ctx.kin_pose);
             if d >= d_hat {
                 continue;
@@ -1299,24 +1320,35 @@ impl World {
     /// Conservative advancement along x + t p for t in [0, 1]: largest t keeping every pair at
     /// distance >= 0.1 * its starting distance, using a Lipschitz bound on the relative motion.
     /// Also returns whether the limiting pair was outside the barrier zone (a newly approaching contact).
-    fn ccd_alpha(&self, x: &[Vec3], p: &[Vec3], kp: &[Pose]) -> (f64, bool) {
+    fn ccd_alpha(&self, x: &[Vec3], p: &[Vec3], kp: &[Pose], far: &[(f64, Vec3)]) -> (f64, bool) {
         let mut alpha = 1.0_f64;
         let mut limiter_inactive = false;
         let mut xt = x.to_vec();
-        for &(pi, s) in self.pairs.iter() {
+        for (idx, &(pi, s)) in self.pairs.iter().enumerate() {
             let pt = self.points[pi];
-            let (d0, _, local) = self.pair_eval(pi, s, x, kp);
-            let mut m = match pt {
-                PointSrc::Body { b, local } => {
-                    (p[4 * b] + p[4 * b + 1] * local.0[0] + p[4 * b + 2] * local.0[1] + p[4 * b + 3] * local.0[2]).norm()
+            // Step motion bound of the pair, given the shape-local point and the distance magnitude.
+            let motion = |local: Vec3, d_abs: f64| {
+                let mut m = match pt {
+                    PointSrc::Body { b, local } => {
+                        (p[4 * b] + p[4 * b + 1] * local.0[0] + p[4 * b + 2] * local.0[1] + p[4 * b + 3] * local.0[2]).norm()
+                    }
+                    PointSrc::Kin { .. } => 0.0,
+                    PointSrc::Fem { f, node } => p[self.fems[f].offset + node].norm(),
+                };
+                if let ShapeSrc::Body(b) = s {
+                    let da = (p[4 * b + 1].norm_sq() + p[4 * b + 2].norm_sq() + p[4 * b + 3].norm_sq()).sqrt();
+                    m += p[4 * b].norm() + da * (local.norm() + d_abs);
                 }
-                PointSrc::Kin { .. } => 0.0,
-                PointSrc::Fem { f, node } => p[self.fems[f].offset + node].norm(),
+                m
             };
-            if let ShapeSrc::Body(b) = s {
-                let da = (p[4 * b + 1].norm_sq() + p[4 * b + 2].norm_sq() + p[4 * b + 3].norm_sq()).sqrt();
-                m += p[4 * b].norm() + da * (local.norm() + d0.abs());
+            // A pair provably far enough needs no distance query: 0.9 d >= m holds if 0.9 lower >= m(upper).
+            let (lower, upper) = self.pair_bounds(idx, far, x, kp);
+            let local_now = self.to_shape_local(s, self.point_world(pt, x, kp), x, kp);
+            if 0.9 * lower >= motion(local_now, upper) {
+                continue;
             }
+            let (d0, _, local) = self.pair_eval(pi, s, x, kp);
+            let m = motion(local, d0.abs());
             let target = 0.1 * d0;
             if d0 - m >= target || m == 0.0 {
                 continue;
@@ -1379,7 +1411,7 @@ impl World {
                 }
                 return Err(StepError::NonDescent { dir_deriv });
             }
-            let (a_ccd, new_contact) = self.ccd_alpha(x, &p, &ctx.kin_pose);
+            let (a_ccd, new_contact) = self.ccd_alpha(x, &p, &ctx.kin_pose, &ctx.far);
             // A contact not yet in the barrier zone cut the first Newton step below half: the
             // approach (impact) is too fast for h, so the next step is shortened.
             if it == 0 && a_ccd < 0.5 && new_contact {
@@ -1575,7 +1607,7 @@ impl World {
                 .collect(),
         };
         let dir: Vec<Vec3> = (0..x.len()).map(|i| if ctx.free[i] { dir[i] } else { Vec3::ZERO }).collect();
-        let (alpha, _) = self.ccd_alpha(x, &dir, &ctx.kin_pose);
+        let (alpha, _) = self.ccd_alpha(x, &dir, &ctx.kin_pose, &ctx.far);
         for i in 0..x.len() {
             x[i] += dir[i] * alpha;
         }
@@ -1733,6 +1765,7 @@ impl World {
                 free: free.clone(),
                 kin_pose: kp0.clone(),
                 fric,
+                far: self.pair_refs(&self.x, &kp0),
             };
             self.newton_start_point(&ctx, &mut x);
             // Kinematic homotopy: advance prescribed poses as far as is collision-free for the
@@ -2041,6 +2074,7 @@ impl World {
             free: vec![true; nb],
             kin_pose: st.kp1.clone(),
             fric: self.lag_terms(&st.fric, anchors, x_n, v_n, &st.kp0, h, mode),
+            far: self.pair_refs(x_new, &st.kp1),
         };
         let (e, g, _) = self.assemble(&ctx, x_new, false);
         assert!(e.is_finite(), "step_residual: infeasible configuration");
