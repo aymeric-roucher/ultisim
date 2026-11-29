@@ -2,6 +2,8 @@
 of these (Kit owns each process and its shutdown hooks) and sends them jobs over a local socket.
 
     python isaac_merged_worker.py SOCKET PACK SUBSET        (SUBSET 0 = every item)
+    python isaac_merged_worker.py leaning N_ENVS CONTROL_STEPS cpu|cuda:0    (the speed pass of a10g_throughput.py:
+                                                            one batch, printed as one line `ISAAC_JSON:{...}`)
 
 Each job evaluates one fitted setting on one split part of one case, on the same pack and with the same metric
 functions (ultibench_cases) as every other simulator. An exception ends the process: the caller reports it.
@@ -33,6 +35,7 @@ none (PhysX contact separations are not read).
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -61,18 +64,21 @@ from pxr import Gf, PhysxSchema, Sdf, UsdGeom, UsdPhysics  # noqa: E402
 from isaacsim.core.api import World  # noqa: E402
 from isaacsim.core.api.materials import PhysicsMaterial  # noqa: E402
 from isaacsim.core.api.objects import DynamicCuboid, DynamicCylinder, DynamicSphere, FixedCuboid  # noqa: E402
-from isaacsim.core.prims import SingleArticulation, SingleRigidPrim  # noqa: E402
+from isaacsim.core.prims import RigidPrim, SingleArticulation, SingleRigidPrim  # noqa: E402
 
 print(f"[isaac_worker] Kit + PhysX 5 ready in {KIT_BOOT_S:.2f}s", flush=True)
 
 # Stepping harness, measured on the A10G container (one box on a table, microseconds per 2 ms step): World.step
 # 800 to 2250; without the per-step USD write-back 510; PhysX on the calling thread (no worker threads) 230;
 # simulate + fetch_results called directly 115. Poses and velocities are read through the physics tensors, so
-# none of this changes the physics. The GPU batch at the end keeps World.step.
+# none of this changes the physics. The GPU batch at the end keeps World.step, and the leaning-bolt speed pass
+# runs Kit as it boots (none of these settings), as its results were measured.
+LEANING = sys.argv[1] == "leaning"
 _settings = carb.settings.get_settings()
-_settings.set("/physics/updateToUsd", False)
-_settings.set("/physics/updateVelocitiesToUsd", False)
-_settings.set("/persistent/physics/numThreads", 0)
+if not LEANING:
+    _settings.set("/physics/updateToUsd", False)
+    _settings.set("/physics/updateVelocitiesToUsd", False)
+    _settings.set("/persistent/physics/numThreads", 0)
 PHYSX = omni.physx.get_physx_simulation_interface()
 
 
@@ -700,6 +706,55 @@ def bench_batched_physx_gpu(n_envs: int = 1024, n_steps: int = 200) -> dict:
             "n_steps": n_steps, "wall_s": wall, "env_steps_per_sec": n_envs * n_steps / wall}
 
 
+def leaning_batch(n_envs: int, steps: int, device: str) -> dict:
+    """Leaning-bolt speed pass. Per environment (0.5 m apart): a fixed wall box and a 35 g cylinder (radius 18 mm,
+    length 70 mm, the bolt's head radius and length) leaning on it 8 +- 3 deg past tip-over, friction 0.55 static
+    / 0.40 dynamic, 5 ms physics steps, 10 per 50 ms control step, as benchmarks/mujoco_batch_physics.py. Poses
+    are read through one RigidPrim view; on cuda:0 it returns CUDA tensors, copied to the host before numpy."""
+    length, r = 0.070, 0.018
+    t1 = time.perf_counter()
+    world = World(stage_units_in_meters=1.0, physics_dt=0.005, rendering_dt=0.05, device=device,
+                  backend="torch" if device.startswith("cuda") else "numpy")
+    world.scene.add_default_ground_plane(static_friction=0.55, dynamic_friction=0.40)
+    mat = PhysicsMaterial("/World/bolt_mat", static_friction=0.55, dynamic_friction=0.40, restitution=0.0)
+    rng = np.random.default_rng(1000)
+    side = math.ceil(math.sqrt(n_envs))
+    for i in range(n_envs):
+        ox, oy = 0.5 * (i % side), 0.5 * (i // side)
+        th = math.radians(math.degrees(math.atan(r / (0.5 * length))) + 8.0 + 3.0 * rng.uniform(-1, 1))
+        x0 = 0.5 * length * math.sin(th) + r * math.cos(th) + 0.0002
+        z0 = 0.5 * length * math.cos(th) + r * math.sin(th) + 0.0002
+        FixedCuboid(prim_path=f"/World/env{i}/wall", name=f"wall{i}", position=np.array([ox - 0.02, oy, 0.05]),
+                    scale=np.array([0.04, 0.4, 0.1]), physics_material=mat)
+        DynamicCylinder(prim_path=f"/World/env{i}/bolt", name=f"bolt{i}", position=np.array([ox + x0, oy, z0]),
+                        orientation=np.array([math.cos(-th / 2), 0.0, math.sin(-th / 2), 0.0]), radius=r, height=length,
+                        mass=0.035, physics_material=mat)
+    bolts = world.scene.add(RigidPrim("/World/env.*/bolt", name="bolts"))
+    world.reset()
+    assert bolts.count == n_envs, f"the view holds {bolts.count} bolts, expected {n_envs}"
+    scene_s = time.perf_counter() - t1
+
+    def tilts() -> np.ndarray:
+        quat = bolts.get_world_poses()[1]  # (n, 4) as w, x, y, z
+        q = quat.cpu().numpy() if device.startswith("cuda") else np.asarray(quat)
+        return np.degrees(np.arccos(np.clip(1 - 2 * (q[:, 1] ** 2 + q[:, 2] ** 2), -1.0, 1.0)))
+
+    t2 = time.perf_counter()
+    for _ in range(5 * 10):
+        world.step(render=False)
+    first_s = time.perf_counter() - t2
+    tilt5 = tilts()
+    t3 = time.perf_counter()
+    for _ in range((steps - 5) * 10):
+        world.step(render=False)
+    wall = time.perf_counter() - t3
+    return {"simulator": "isaac_sim_physx", "device": device, "n_envs": n_envs, "control_steps": steps,
+            "kit_boot_s": KIT_BOOT_S, "scene_build_and_reset_s": scene_s, "first_5_control_steps_s": first_s,
+            "wall_s_after_step_5": wall, "env_steps_per_s": n_envs * (steps - 5) / wall,
+            "mean_tilt_deg_at_step_5": float(np.mean(tilt5)),
+            "mean_abs_tilt_change_deg": float(np.mean(np.abs(tilts() - tilt5)))}
+
+
 def serve(address: str, pack_path: str, subset: int) -> None:
     pack = load_pack(Path(pack_path), subset or None)
     conn = Client(address, family="AF_UNIX")
@@ -724,5 +779,8 @@ def serve(address: str, pack_path: str, subset: int) -> None:
 
 
 if __name__ == "__main__":
-    serve(sys.argv[1], sys.argv[2], int(sys.argv[3]))
+    if LEANING:
+        print("ISAAC_JSON:" + json.dumps(leaning_batch(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])), flush=True)
+    else:
+        serve(sys.argv[1], sys.argv[2], int(sys.argv[3]))
     sim_app.close()
