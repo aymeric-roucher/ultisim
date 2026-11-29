@@ -6,6 +6,8 @@ ultisim and MuJoCo 4.0.1: main **c6c66e0**, one Modal CPU-only container (32 CPU
 
 ![Test error at default and tuned solver settings](assets/ultibench_effort.png)
 
+![Test error against the Modal price of the compute](assets/ultibench_price.png)
+
 Test error (holdout in parentheses), lower is better, best test value in bold. "n/a": no coupled-solver scene for the case.
 
 | Case | ultisim, default solvers | ultisim, coupled solver (World) | MuJoCo default | MuJoCo tuned | Isaac default | Isaac tuned |
@@ -31,6 +33,7 @@ Median milliseconds per test trial, one pinned core (Isaac: one Kit server on th
 - ultisim has the lowest test error on the push, the gripper, the silicone stretch and the leaning bolt (analytic truth). Isaac Sim is lowest on the hex peg (1.87 mm against our 2.14) and, tuned, on the copper ring test (0.977 against 1.11), where its holdout is worse than ours (2.04 against 1.80).
 - The coupled solver matches the default push solver in accuracy (1.50 against 1.51 mm) but was about 140 times slower (1.47 s against 10.6 ms per push, 81 Newton iterations per step). Fixed since: each solve now starts where the bodies are heading, same pushes to 8 digits, 6.4 times fewer iterations (not rerun).
 - Hex peg: driving the peg at the controlled point instead of its centre of mass brought us from 2.60 to 2.14 mm; tuned MuJoCo (1.94, penetrating up to 1.3 mm) and Isaac (1.87) are still ahead. Our peg trials take 1.23 s for 49 windows, so 25 ms per window, as before; MuJoCo default needs 9.7 ms per window.
+- Why Isaac Sim is ahead on the hex peg (per window, test): without contact every simulator has the same error (ultisim 2.45, Isaac 2.40, MuJoCo default 2.42 mm), which is the shared open-loop drive model. In contact windows Isaac is at 1.70 to 1.75 mm against our 2.0 to 2.2. The median difference per window is 0.01 mm: the whole gap comes from the 181 of 1225 windows where we are worse by more than 1 mm (3.22 against 1.24 mm there), and on the others we are equal (1.95 against 1.98). A wider pocket (+0.3 to +2 mm) or another friction (0.2, 0.9) makes our error worse, so neither the rigid walls nor the friction value explains it; what our peg does in those windows is not yet known.
 - Copper ring holdout: MuJoCo default (1.42) and Isaac default (1.21) beat ours (1.80).
 - Gripper: the case now covers the three Reality Check tasks with the part width given to every simulator (kit value for the tray bolt and nut, real stall for the undocumented fixture bolt and small parts); test = nuts, fixture bolts, small tray parts, holdout = 31 policy-rollout recordings. On the push holdout, Isaac tuned scores 13.7 mm: its tuned setting does not transfer.
 - Batched pushes on 8 pinned cores: ultisim default 133,600 control steps per second, MuJoCo 158,800, coupled solver 539. GPU, 1024 free boxes: mujoco-warp 3.17 million steps per second, Isaac PhysX 233,700.
