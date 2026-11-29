@@ -928,8 +928,9 @@ fn test_planar_push_reports_resting_contact_standoff() {
 fn test_world_corner_push_turns_the_block_the_way_the_pushed_face_says() {
     for &(a, b, real_deg) in &[([0.0492, 0.0501], [0.0403, 0.0455], -1.9), ([0.0454, 0.0495], [0.0463, 0.0395], -6.0)] {
         let tips: Vec<[f64; 2]> = (0..=240).map(|k| [0, 1].map(|c| a[c] + k as f64 / 240.0 * (b[c] - a[c]))).collect();
-        let (r, _) = world_planar_push([0.0, 0.0], 0.0, &tips, 0.004, [0.045, 0.045], 0.837, 0.00475, 0.27, 0.27, SolverOptions::fast());
+        let (r, st) = world_planar_push([0.0, 0.0], 0.0, &tips, 0.004, [0.045, 0.045], 0.837, 0.00475, 0.27, 0.27, SolverOptions::fast());
         let yaw_deg = r.final_theta.to_degrees();
+        assert!(st.newton_iters < 25 * st.steps, "{} Newton iterations", st.newton_iters);
         assert!(r.min_gap_m > 0.0, "no interpenetration, min gap {}", r.min_gap_m);
         assert!(yaw_deg < -0.5 && (yaw_deg - real_deg).abs() < 2.0, "yaw {yaw_deg} deg, real {real_deg}");
     }
