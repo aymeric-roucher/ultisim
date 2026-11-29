@@ -10,6 +10,7 @@ Outputs in assets/ (.png and .svg):
      removed (%); better is the top left.
   4. ultibench_effort: per regime, test error at default and at tuned solver settings, one line per simulator.
   5. ultibench_price: per regime, test error vs Modal price of the compute per million steps, one point per simulator.
+  6. ultibench_headline: one dark chart, wall time per step (log) vs accuracy aggregated over all cases.
 Every subtitle carries a hardware tag; an Isaac series is drawn when the results have one.
 """
 from __future__ import annotations
@@ -147,6 +148,65 @@ def chart_price(report: dict) -> None:
     th.save(fig, "ultibench_price")
 
 
+def chart_headline(report: dict) -> None:
+    """One picture: wall time per step (log) against accuracy aggregated over every case, default to tuned settings.
+
+    Accuracy of a simulator on a case = lowest test error of any simulator on that case / its own test error
+    (1 = the best there, bounded so no case dominates); the big marker is the mean over the cases, at the geometric
+    mean of the wall time per step. Small markers are the single cases."""
+    dark, ink, soft = "#0D1117", "#F2F4F8", "#8B95A7"
+    fam = {"ultisim": ("ultisim", "#FF6B4A", "o", ["ultisim:default"]),
+           "mujoco": ("MuJoCo", "#5B9DFF", "s", ["mujoco_default", "mujoco_tuned"]),
+           "isaac": ("Isaac Sim", "#3DDC97", "^", ["isaac_default", "isaac_tuned"])}
+    cases = report["cases"]
+    best = {n: min(v["test"][r["metric"]] for v in r["sims"].values() if "test" in v) for n, r in cases.items()}
+    fig, ax = plt.subplots(figsize=(13, 8.2))
+    fig.patch.set_facecolor(dark)
+    ax.set_facecolor(dark)
+    for label, col, mk, sims in fam.values():
+        agg = []
+        for s in sims:
+            pts = [(1e3 / r["sims"][s]["latency"][r["speed_key"]], best[n] / r["sims"][s]["test"][r["metric"]])
+                   for n, r in cases.items()]
+            ax.scatter(*zip(*pts), s=46, marker=mk, color=col, alpha=0.5, linewidths=0, zorder=2)
+            agg.append((math.exp(sum(math.log(x) for x, _ in pts) / len(pts)), 100 * sum(y for _, y in pts) / len(pts)))
+        xs, ys = zip(*agg)
+        ax.plot(xs, [y / 100 for y in ys], "-", color=col, lw=3.2, alpha=0.9, zorder=4, solid_capstyle="round")
+        for width, alpha in ((30, 0.10), (20, 0.16)):  # glow
+            ax.scatter(xs, [y / 100 for y in ys], s=width ** 2, color=col, alpha=alpha, linewidths=0, zorder=3)
+        ax.scatter(xs, [y / 100 for y in ys], s=330, marker=mk, color=col, edgecolors=dark, linewidths=2.2, zorder=5)
+        for k, (x, y) in enumerate(agg):
+            name = label if len(agg) == 1 else f"{label}, {'default' if k == 0 else 'tuned'} settings"
+            ax.annotate(f"{name}\n{y:.0f}% at {th.fmt_number(th.round_sig(x))} ms per step", (x, y / 100), xytext=(16, 10) if len(agg) == 1 else (-14, 20) if k == 0 else (16, -38),
+                        textcoords="offset points", ha="right" if k == 0 and len(agg) > 1 else "left", color=ink, fontsize=13, fontweight="bold" if label == "ultisim" else "normal",
+                        linespacing=1.35, zorder=6)
+    ax.set_xscale("log")
+    ax.set_ylim(0, 1.04)
+    ax.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{100 * v:.0f}%"))
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{th.fmt_number(v)} ms"))
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color("#30363D")
+    ax.tick_params(colors=soft, labelsize=13, length=0, pad=8)
+    ax.grid(True, which="major", color="#1C2330", linewidth=1.2)
+    ax.set_axisbelow(True)
+    ax.set_xlabel("Wall time per simulation step (log scale): left is faster", color=soft, fontsize=13.5, labelpad=12)
+    ax.set_ylabel("Accuracy against real recordings: higher is closer to reality", color=soft, fontsize=13.5, labelpad=12)
+    ax.annotate("better", xy=(0.03, 0.965), xytext=(0.115, 0.86), xycoords="axes fraction", color=ink, fontsize=13,
+                fontweight="bold", arrowprops=dict(arrowstyle="-|>", color=ink, lw=1.8, mutation_scale=16))
+    fig.text(0.045, 0.955, "ultisim is closer to reality than MuJoCo and Isaac Sim, at CPU speed", color=ink, fontsize=21,
+             fontweight="bold", va="top")
+    fig.text(0.045, 0.905, f"Accuracy = mean over {len(cases)} cases of (lowest test error of any simulator / own test error).\nLarge markers: all cases, "
+             "with a line from default to tuned solver settings. Small markers: single cases.", color=soft, fontsize=12.5, va="top", linespacing=1.4)
+    fig.text(0.045, 0.022, f"UltiBench, test splits. {hw_tag(report)}. ultisim has no solver settings to tune.", color="#5E6878",
+             fontsize=10)
+    fig.tight_layout(rect=(0.02, 0.04, 0.98, 0.85))
+    fig.savefig(th.ASSETS / "ultibench_headline.png", dpi=200, facecolor=dark)
+    fig.savefig(th.ASSETS / "ultibench_headline.svg", facecolor=dark)
+    plt.close(fig)
+
+
 def chart_effort(report: dict) -> None:
     """One line per simulator from default solver settings to settings tuned on train; ultisim has none to tune."""
     cases = report["cases"]
@@ -200,6 +260,7 @@ def main() -> None:
     report = json.loads(path.read_text())
     chart_regimes(report)
     chart_pareto(report)
+    chart_headline(report)
     chart_effort(report)
     chart_price(report)
     first = next(s for s in next(iter(report["cases"].values()))["sims"] if s.startswith("ultisim:"))
