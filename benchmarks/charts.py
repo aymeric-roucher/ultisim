@@ -93,8 +93,11 @@ def chart_pareto(report: dict) -> None:
         m, sk = r["metric"], r["speed_key"]
         pts = [(s, v["latency"][sk], v["test"][m]) for s, v in r["sims"].items()
                if "test" in v and finite(v.get("latency", {}).get(sk)) and finite(v["test"][m])]
+        ul = [p for p in pts if p[0].startswith("ultisim:")]
+        if len(ul) > 1 and all(math.isclose(p[2], ul[0][2], rel_tol=1e-6) for p in ul):  # one solver behind every variant
+            pts = [("ultisim (both)", *ul[0][1:])] + [p for p in pts if p not in ul]
         for s, x, y in pts:
-            col, mk = style(s)
+            col, mk = style("ultisim:" if s.startswith("ultisim") else s)
             ax.plot(x, y, mk, color=col, ms=12, mec=th.INK, mew=0.8, zorder=4)
             ax.annotate(s, (x, y), xytext=(6, -16 if "tuned" in s else 8), textcoords="offset points", fontsize=11, color=th.INK)
         th.clean_axis(ax, "x", [p[1] for p in pts], scale="log", max_intervals=3, powers=False)

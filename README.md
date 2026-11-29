@@ -4,10 +4,11 @@ Variational Rust robotics physics simulator designed to beat MuJoCo on contact a
 
 ## UltiBench
 
-`benchmarks/ultibench.py` scores ultisim, MuJoCo 4.0.1 and Isaac Sim against real recordings. Measured on main 65c5be9
-(`RESULTS.md`, test error): MIT Push 1.51 mm vanilla, 1.77 World, 2.04 MuJoCo; copper rings 1.11 World, 1.12 MuJoCo;
-hex peg 2.59 World, 1.94 MuJoCo tuned; leaning bolt drift 3.5e-6 deg World, 0.126 MuJoCo tuned; real UR12e opening
-1.53 mm fitted-drive gripper, 4.57 MuJoCo tuned.
+`benchmarks/ultibench.py` scores ultisim, MuJoCo 4.0.1 and Isaac Sim 6.2 against real recordings. Measured on main c6c66e0
+on Modal (CPU-only container for ultisim and MuJoCo, one A10G for Isaac; `RESULTS.md`), test error: MIT Push 1.51 mm
+default solvers, 1.50 coupled solver (World), 2.04 MuJoCo, 1.88 Isaac tuned; copper rings 1.11 ours, 1.12 MuJoCo,
+0.98 Isaac tuned; hex peg 2.14 ours, 1.94 MuJoCo tuned, 1.87 Isaac; UR12e gripper opening 0.016 ours, 0.049 MuJoCo and
+Isaac; silicone stretch 0.18 ours, 1.29 MuJoCo, 0.26 Isaac; leaning bolt drift 3.5e-6 deg ours, 0.126 MuJoCo tuned.
 
 Six regimes, each a registered case (`benchmarks/ultibench_cases.py`) with a fixed split (`benchmarks/ultibench_splits.json`):
 MIT Push, Franka copper ring, UR12e + 2F-140 gripper, silicone biaxial stretch, real hex peg, and the leaning bolt
