@@ -1,39 +1,14 @@
 {
- "hardware": {
-  "label": "laptop (Apple M4), shared with other sessions",
-  "cpu": "Apple M4",
-  "logical_cpus": 10,
-  "loadavg_at_end": [
-   19.93896484375,
-   26.505859375,
-   33.0693359375
-  ]
- },
- "split": "capture/eval_frames manifest (held out: episode < 59 and % 4 == 1)",
+ "hardware": "laptop (Apple M4, 10 logical CPUs), shared with other sessions",
  "n_train_frames": 75,
  "n_held_out_frames": 45,
- "cameras": [
-  "wrist",
-  "left",
-  "right"
- ],
- "mujoco_rc_engine": {
-  "held_out": {
-   "mae": 52.31448321872287,
-   "ssim": 0.37081026364305186,
-   "grad_err": 2.96139662478661,
-   "mae_wrist": 57.18891084459093,
-   "mae_left": 56.2571277194553,
-   "mae_right": 43.4974110921224
-  },
-  "train": {
-   "mae": 53.1109273952908,
-   "ssim": 0.3563876795065324,
-   "grad_err": 2.947086502863867,
-   "mae_wrist": 57.573135732014975,
-   "mae_left": 58.72432301839193,
-   "mae_right": 43.03532343546549
-  }
+ "mujoco_rc_engine_held_out": {
+  "mae": 52.31448321872287,
+  "ssim": 0.37081026364305186,
+  "grad_err": 2.96139662478661,
+  "mae_wrist": 57.18891084459093,
+  "mae_left": 56.2571277194553,
+  "mae_right": 43.4974110921224
  },
  "previous_default_held_out": {
   "mae": 41.03190350002713,
@@ -43,1493 +18,311 @@
   "mae_left": 47.674873775906036,
   "mae_right": 39.105979665120444
  },
- "selected_becomes_default": false,
  "configs": [
   {
-   "name": "all_levers",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
+   "name": "default",
+   "off": [],
    "held_out": {
-    "mae": 40.638432326140226,
-    "ssim": 0.46758228067165575,
-    "grad_err": 2.9448262619932923,
-    "mae_wrist": 37.479649776882596,
-    "mae_left": 46.01807030571832,
-    "mae_right": 38.41757689581977
+    "mae": 38.974189899585866,
+    "ssim": 0.5123346931265306,
+    "grad_err": 2.844413816928064,
+    "mae_wrist": 34.284216986762154,
+    "mae_left": 45.81153649224176,
+    "mae_right": 36.82681621975369
    },
    "train": {
-    "mae": 39.558715489705406,
-    "ssim": 0.46027905756795384,
-    "grad_err": 2.8921019391725853,
-    "mae_wrist": 37.135013529459634,
-    "mae_left": 45.500255482991534,
-    "mae_right": 36.04087745666504
+    "mae": 38.27167035420736,
+    "ssim": 0.5029759624473198,
+    "grad_err": 2.8199801565999922,
+    "mae_wrist": 35.30201451619466,
+    "mae_left": 45.32852940877279,
+    "mae_right": 34.18446713765462
    },
-   "images_per_s": 67.1,
-   "loadavg_after_render": [
-    32.6484375,
-    49.462890625,
-    45.962890625
-   ],
+   "images_per_s": 346.7,
+   "loadavg_after_render": 27.68359375,
    "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
     "light_weights": [
-     0.8622372318911418,
-     0.3454939718101996,
-     0.0,
-     1.981298810145152
+     0.24199218014868248,
+     0.16613345298484958,
+     0.1980021207403306,
+     0.8408778234372565
     ],
-    "emission": [
-     0.9717137269274541,
-     0.9717137269274541,
-     0.9717137269274541
-    ],
+    "emission": 0.3961539751493411,
     "exposure_rgb": [
-     1.1047866939160111,
+     1.0313592155049056,
      1.394,
-     1.7041555183193051
+     1.8259228032750858
+    ]
+   }
+  },
+  {
+   "name": "without_cameras",
+   "off": [
+    "cameras"
+   ],
+   "held_out": {
+    "mae": 39.95769393355758,
+    "ssim": 0.5062795785964332,
+    "grad_err": 2.9371517687578836,
+    "mae_wrist": 35.61767849392361,
+    "mae_left": 46.91758083767361,
+    "mae_right": 37.33782246907552
+   },
+   "train": {
+    "mae": 39.3630983903673,
+    "ssim": 0.4942496243543975,
+    "grad_err": 2.9299323770604984,
+    "mae_wrist": 36.26139653523763,
+    "mae_left": 46.97361297607422,
+    "mae_right": 34.85428565979004
+   },
+   "images_per_s": 409.9,
+   "loadavg_after_render": 10.79736328125,
+   "fitted": {
+    "light_weights": [
+     0.2935430067660884,
+     0.21416159787766795,
+     0.14082909873446461,
+     0.5523311694755467
     ],
-    "residual_gain": {
-     "wrist": [
-      0.9107894262512044,
-      1.0535578085434403,
-      1.0770917258605286
-     ],
-     "left": [
-      0.9406963133447227,
-      0.8663595826846541,
-      0.8458886794425916
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6295635749740638,
-     0.9450033490813008,
-     1.4102869328305703
+    "emission": 0.3834393327045989,
+    "exposure_rgb": [
+     1.034889908802929,
+     1.394,
+     1.8204387154905668
+    ]
+   }
+  },
+  {
+   "name": "without_gripper",
+   "off": [
+    "gripper"
+   ],
+   "held_out": {
+    "mae": 39.61726320054796,
+    "ssim": 0.5078063185275171,
+    "grad_err": 2.8795607158381618,
+    "mae_wrist": 35.831861072116425,
+    "mae_left": 46.24623964097765,
+    "mae_right": 36.773688888549806
+   },
+   "train": {
+    "mae": 39.100945705837674,
+    "ssim": 0.49644112192662987,
+    "grad_err": 2.8749347889701378,
+    "mae_wrist": 36.981578013102215,
+    "mae_left": 46.15947743733724,
+    "mae_right": 34.16178166707357
+   },
+   "images_per_s": 305.2,
+   "loadavg_after_render": 18.0,
+   "fitted": {
+    "light_weights": [
+     0.2676453541799097,
+     0.1900042104313976,
+     0.20566005999993767,
+     0.24415203976005057
+    ],
+    "emission": 0.39501405633699244,
+    "exposure_rgb": [
+     1.0312927042514604,
+     1.394,
+     1.830001215784778
+    ]
+   }
+  },
+  {
+   "name": "without_room",
+   "off": [
+    "room"
+   ],
+   "held_out": {
+    "mae": 41.23852346914786,
+    "ssim": 0.502247797492101,
+    "grad_err": 2.836382067719194,
+    "mae_wrist": 34.00583767361111,
+    "mae_left": 49.356925879584416,
+    "mae_right": 40.352806854248044
+   },
+   "train": {
+    "mae": 39.89102554321289,
+    "ssim": 0.4944742820940924,
+    "grad_err": 2.809335951456454,
+    "mae_wrist": 34.9384464263916,
+    "mae_left": 48.07088831583659,
+    "mae_right": 36.66374188741048
+   },
+   "images_per_s": 427.2,
+   "loadavg_after_render": 15.06201171875,
+   "fitted": {
+    "light_weights": [
+     0.3522934217297907,
+     0.25432129999334246,
+     0.36779283922716305,
+     0.0
+    ],
+    "emission": 1.0,
+    "exposure_rgb": [
+     0.9966344159513101,
+     1.394,
+     1.8815365267348414
+    ]
+   }
+  },
+  {
+   "name": "without_lights",
+   "off": [
+    "lights"
+   ],
+   "held_out": {
+    "mae": 41.07532868561921,
+    "ssim": 0.5076644806757568,
+    "grad_err": 2.830125543083456,
+    "mae_wrist": 34.69692582024469,
+    "mae_left": 48.19733378092448,
+    "mae_right": 40.331726455688475
+   },
+   "train": {
+    "mae": 39.77080121358236,
+    "ssim": 0.49954619067553785,
+    "grad_err": 2.806726980782946,
+    "mae_wrist": 35.40801818847656,
+    "mae_left": 47.22947357177734,
+    "mae_right": 36.67491188049316
+   },
+   "images_per_s": 94.8,
+   "loadavg_after_render": 37.8662109375,
+   "fitted": {
+    "light_weights": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "emission": 1.0,
+    "exposure_rgb": [
+     0.5673823530297895,
+     0.7520502877931429,
+     1.0816990260176003
+    ]
+   }
+  },
+  {
+   "name": "without_camera",
+   "off": [
+    "camera"
+   ],
+   "held_out": {
+    "mae": 41.61484869497794,
+    "ssim": 0.4921009191976372,
+    "grad_err": 3.11768862258864,
+    "mae_wrist": 37.885706922743054,
+    "mae_left": 47.750735982259116,
+    "mae_right": 39.20810317993164
+   },
+   "train": {
+    "mae": 40.10409840901693,
+    "ssim": 0.4855854362958064,
+    "grad_err": 3.0529014040032334,
+    "mae_wrist": 37.608453114827476,
+    "mae_left": 46.81621058146159,
+    "mae_right": 35.887631530761716
+   },
+   "images_per_s": 306.0,
+   "loadavg_after_render": 26.45654296875,
+   "fitted": {
+    "light_weights": [
+     1.358656471530903,
+     0.9616543362316073,
+     0.7054543607179911,
+     18.640570113578082
+    ],
+    "emission": 1.2781909534646116,
+    "exposure_rgb": [
+     0.924,
+     1.394,
+     1.724
+    ]
+   }
+  },
+  {
+   "name": "without_auto",
+   "off": [
+    "auto"
+   ],
+   "held_out": {
+    "mae": 39.58106719122993,
+    "ssim": 0.5109671156329801,
+    "grad_err": 2.839450397418903,
+    "mae_wrist": 34.76206097073025,
+    "mae_left": 45.83786078559028,
+    "mae_right": 38.14327981736925
+   },
+   "train": {
+    "mae": 38.76726906670464,
+    "ssim": 0.5022526809629265,
+    "grad_err": 2.8141710094246197,
+    "mae_wrist": 35.846078109741214,
+    "mae_left": 45.4517567952474,
+    "mae_right": 35.00397229512532
+   },
+   "images_per_s": 266.3,
+   "loadavg_after_render": 34.4150390625,
+   "fitted": {
+    "light_weights": [
+     0.349378743974392,
+     0.4263230732446496,
+     0.21689307451701498,
+     2.0287052267503425
+    ],
+    "emission": 0.554710370325852,
+    "exposure_rgb": [
+     1.1367444460214575,
+     1.394,
+     1.6985051603696146
     ]
    }
   },
   {
    "name": "mujoco_look",
-   "geometry": "mujoco",
-   "albedo": "linear",
-   "room": "lit",
-   "table": "organisers",
-   "cameras": "organisers",
-   "gripper": "kinematic",
-   "fit_lights": false,
-   "response": "linear",
-   "auto": false,
-   "optics": false,
-   "residual": false,
-   "shadows": false,
-   "ss": 1,
+   "off": [
+    "cameras",
+    "gripper",
+    "room",
+    "lights",
+    "camera",
+    "auto"
+   ],
    "held_out": {
-    "mae": 51.31765843144169,
-    "ssim": 0.46211279716507353,
-    "grad_err": 3.127905619434893,
-    "mae_wrist": 56.16683892144097,
-    "mae_left": 54.26267674763997,
-    "mae_right": 43.52345962524414
+    "mae": 51.317658544469765,
+    "ssim": 0.46211279814542405,
+    "grad_err": 3.1279055994014544,
+    "mae_wrist": 56.16683976915147,
+    "mae_left": 54.26267666286893,
+    "mae_right": 43.52345920138889
    },
    "train": {
-    "mae": 52.15571248372396,
-    "ssim": 0.44683704681846115,
-    "grad_err": 3.108220077037425,
-    "mae_wrist": 56.37186065673828,
+    "mae": 52.15571197509766,
+    "ssim": 0.4468370473445841,
+    "grad_err": 3.108220053654665,
+    "mae_wrist": 56.37185974121094,
     "mae_left": 56.854730224609376,
-    "mae_right": 43.24054656982422
+    "mae_right": 43.240545959472655
    },
-   "images_per_s": 325.8,
-   "loadavg_after_render": [
-    24.72705078125,
-    42.9794921875,
-    43.8017578125
-   ],
+   "images_per_s": 146.3,
+   "loadavg_after_render": 38.2744140625,
    "fitted": {
-    "levers": {
-     "geometry": "mujoco",
-     "albedo": "linear",
-     "room": "lit",
-     "table": "organisers",
-     "cameras": "organisers",
-     "gripper": "kinematic",
-     "fit_lights": false,
-     "response": "linear",
-     "auto": false,
-     "optics": false,
-     "residual": false,
-     "shadows": false,
-     "ss": 1
-    },
     "light_weights": [
      1.0,
      1.0,
      1.0,
      1.0
     ],
-    "emission": [
-     1.0,
-     1.0,
-     1.0
-    ],
+    "emission": 1.0,
     "exposure_rgb": [
      0.924,
      1.394,
      1.724
-    ],
-    "residual_gain": {
-     "wrist": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "left": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     1.0,
-     1.0,
-     1.0
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_geometry",
-   "geometry": "mujoco",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 40.37701708475749,
-    "ssim": 0.47246415651197504,
-    "grad_err": 2.902617627338568,
-    "mae_wrist": 37.39264695909288,
-    "mae_left": 45.535142262776695,
-    "mae_right": 38.20326203240289
-   },
-   "train": {
-    "mae": 39.30785536872016,
-    "ssim": 0.46523058726843874,
-    "grad_err": 2.854125479898588,
-    "mae_wrist": 37.123061701456706,
-    "mae_left": 44.971986796061195,
-    "mae_right": 35.82851760864258
-   },
-   "images_per_s": 98.5,
-   "loadavg_after_render": [
-    13.974609375,
-    30.310546875,
-    38.451171875
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "mujoco",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.8752559750602489,
-     0.35021113451606145,
-     0.0,
-     2.0109813082007104
-    ],
-    "emission": [
-     0.9800240499299284,
-     0.9800240499299284,
-     0.9800240499299284
-    ],
-    "exposure_rgb": [
-     1.1037802383320778,
-     1.394,
-     1.7020703209607622
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9073513547847217,
-      1.0489480181050577,
-      1.0738974844459728
-     ],
-     "left": [
-      0.9604445248416681,
-      0.8828226422342695,
-      0.8617047086889928
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6298290090053691,
-     0.9452070458401883,
-     1.4108019241102645
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_albedo",
-   "geometry": "photoreal",
-   "albedo": "linear",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 39.30562691865144,
-    "ssim": 0.49244907578650354,
-    "grad_err": 2.7988011592187663,
-    "mae_wrist": 34.80935156080458,
-    "mae_left": 45.823804219563804,
-    "mae_right": 37.28372497558594
-   },
-   "train": {
-    "mae": 38.61959977044,
-    "ssim": 0.4843624639772808,
-    "grad_err": 2.7601539593035267,
-    "mae_wrist": 35.78021743774414,
-    "mae_left": 45.61375335693359,
-    "mae_right": 34.46482851664225
-   },
-   "images_per_s": 111.9,
-   "loadavg_after_render": [
-    4.73876953125,
-    19.5986328125,
-    32.63720703125
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "linear",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.38339469309803376,
-     0.24946754878577374,
-     0.0,
-     3.6893850840269837
-    ],
-    "emission": [
-     0.4602439197418684,
-     0.4602439197418684,
-     0.4602439197418684
-    ],
-    "exposure_rgb": [
-     1.0393967944771174,
-     1.394,
-     1.704073631605154
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.8892992697504428,
-      1.0926381331477195,
-      1.1191176587057123
-     ],
-     "left": [
-      0.868291454119991,
-      0.8520774956513696,
-      0.832302259301471
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.45557142178428744,
-     0.41687297380057975,
-     0.5074718545045094
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_room",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "lit",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 42.190254098397716,
-    "ssim": 0.46575071428583686,
-    "grad_err": 2.995244956620305,
-    "mae_wrist": 37.83406172858344,
-    "mae_left": 49.45038257175022,
-    "mae_right": 39.28631799485948
-   },
-   "train": {
-    "mae": 40.662901399400496,
-    "ssim": 0.4588797861576455,
-    "grad_err": 2.9399202602308865,
-    "mae_wrist": 37.40492212931315,
-    "mae_left": 48.44581573486328,
-    "mae_right": 36.137966334025066
-   },
-   "images_per_s": 101.1,
-   "loadavg_after_render": [
-    5.5107421875,
-    14.0302734375,
-    28.18017578125
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "lit",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     1.6650742266616247,
-     0.5903772912902197,
-     0.0,
-     0.0
-    ],
-    "emission": [
-     1.0,
-     1.0,
-     1.0
-    ],
-    "exposure_rgb": [
-     1.1827637094181216,
-     1.394,
-     1.594206217629576
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.8872398029957309,
-      0.9779103944713632,
-      1.1812207646345836
-     ],
-     "left": [
-      1.0462294832612604,
-      0.7372986384040455,
-      0.7738485901876452
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.3701380883497207,
-     0.6911877316282028,
-     1.0575672831168987
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_table",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "organisers",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 42.274752129448785,
-    "ssim": 0.3718278092955762,
-    "grad_err": 2.9305899799826367,
-    "mae_wrist": 41.53578046162923,
-    "mae_left": 48.00206587049696,
-    "mae_right": 37.28641005622016
-   },
-   "train": {
-    "mae": 41.190531684027775,
-    "ssim": 0.36205987681872237,
-    "grad_err": 2.8669227683670466,
-    "mae_wrist": 41.08015609741211,
-    "mae_left": 47.46572987874349,
-    "mae_right": 35.025709075927736
-   },
-   "images_per_s": 103.6,
-   "loadavg_after_render": [
-    10.12939453125,
-    12.75,
-    25.72314453125
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "organisers",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     1.1836098714519943,
-     0.20053307201645212,
-     1.5688971583860365,
-     0.0
-    ],
-    "emission": [
-     1.028242493682846,
-     1.028242493682846,
-     1.028242493682846
-    ],
-    "exposure_rgb": [
-     1.1067973675934453,
-     1.394,
-     2.001140661198418
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9409285457880218,
-      1.1352989368131123,
-      1.3662085015767433
-     ],
-     "left": [
-      1.0049998970687892,
-      0.8035345566015721,
-      0.6736528700600077
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     1.0,
-     1.0,
-     1.0
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_cameras",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "organisers",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 42.4538240785952,
-    "ssim": 0.45508049042882753,
-    "grad_err": 3.1013432465067616,
-    "mae_wrist": 40.21253852844238,
-    "mae_left": 47.24528986612956,
-    "mae_right": 39.90364384121365
-   },
-   "train": {
-    "mae": 41.61222536722819,
-    "ssim": 0.4442152483875191,
-    "grad_err": 3.0777137595376574,
-    "mae_wrist": 39.67168039957682,
-    "mae_left": 47.537349497477216,
-    "mae_right": 37.62764620463054
-   },
-   "images_per_s": 42.4,
-   "loadavg_after_render": [
-    15.73388671875,
-    16.6962890625,
-    24.62353515625
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "organisers",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.7783205981691421,
-     0.42091067588049536,
-     0.0,
-     0.3578148985993718
-    ],
-    "emission": [
-     0.8780574999017645,
-     0.8780574999017645,
-     0.8780574999017645
-    ],
-    "exposure_rgb": [
-     1.1102804264814699,
-     1.394,
-     1.752350507643406
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9093556926968726,
-      1.027072262796622,
-      1.0162874507186435
-     ],
-     "left": [
-      1.0182950020343948,
-      0.9522422185299517,
-      0.8977327803817956
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6677920769316256,
-     1.034274116257982,
-     1.60833750621628
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_gripper",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "kinematic",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 41.56646386605722,
-    "ssim": 0.4625577044931229,
-    "grad_err": 2.987257160729116,
-    "mae_wrist": 39.59893900553386,
-    "mae_left": 46.5557861328125,
-    "mae_right": 38.5446664598253
-   },
-   "train": {
-    "mae": 40.849369812011716,
-    "ssim": 0.45231780766114105,
-    "grad_err": 2.9623999158611545,
-    "mae_wrist": 39.70927190144857,
-    "mae_left": 46.663080546061195,
-    "mae_right": 36.17575698852539
-   },
-   "images_per_s": 82.7,
-   "loadavg_after_render": [
-    43.86572265625,
-    32.955078125,
-    29.05126953125
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "kinematic",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.840691637588024,
-     0.44639984409988315,
-     0.0,
-     1.5420737651761933
-    ],
-    "emission": [
-     0.9630331928547201,
-     0.9630331928547201,
-     0.9630331928547201
-    ],
-    "exposure_rgb": [
-     1.1142082657559054,
-     1.394,
-     1.7136119600658317
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.8876177470648144,
-      1.0178502785434678,
-      1.0464652947585686
-     ],
-     "left": [
-      0.9365597889589918,
-      0.8595138745414989,
-      0.831656497202319
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6244538771168855,
-     0.9488061064992068,
-     1.4090063220249993
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_fit_lights",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": false,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 41.757940235844366,
-    "ssim": 0.4544642583951442,
-    "grad_err": 3.010598623518835,
-    "mae_wrist": 37.12745903862847,
-    "mae_left": 49.07236989339193,
-    "mae_right": 39.073991775512695
-   },
-   "train": {
-    "mae": 40.59562880622016,
-    "ssim": 0.4487135186205114,
-    "grad_err": 2.952839607906452,
-    "mae_wrist": 37.27983851114909,
-    "mae_left": 48.48070821126302,
-    "mae_right": 36.02633969624837
-   },
-   "images_per_s": 35.1,
-   "loadavg_after_render": [
-    35.99462890625,
-    37.00244140625,
-    31.923828125
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": false,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     1.0,
-     1.0,
-     1.0,
-     1.0
-    ],
-    "emission": [
-     1.0,
-     1.0,
-     1.0
-    ],
-    "exposure_rgb": [
-     1.1406321003058075,
-     1.205244945229985,
-     1.5037541194050976
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9718016115532727,
-      0.9867502175723151,
-      1.1457760450080379
-     ],
-     "left": [
-      0.983063877724273,
-      0.8477380835062096,
-      0.8004827769552829
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.2481205982219671,
-     0.6061647667630374,
-     0.85433811015951
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_response",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "linear",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 86.10043804027416,
-    "ssim": 0.21863758778071835,
-    "grad_err": 2.8048862409891213,
-    "mae_wrist": 95.13146226671007,
-    "mae_left": 80.59235009087456,
-    "mae_right": 82.57750176323785
-   },
-   "train": {
-    "mae": 88.48118557400174,
-    "ssim": 0.2030298658403263,
-    "grad_err": 2.7857369081017116,
-    "mae_wrist": 96.27498402913412,
-    "mae_left": 84.53305399576823,
-    "mae_right": 84.63551869710287
-   },
-   "images_per_s": 130.2,
-   "loadavg_after_render": [
-    24.203125,
-    28.42626953125,
-    29.15625
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "linear",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.8622372318911418,
-     0.3454939718101996,
-     0.0,
-     1.981298810145152
-    ],
-    "emission": [
-     0.9717137269274541,
-     0.9717137269274541,
-     0.9717137269274541
-    ],
-    "exposure_rgb": [
-     1.1047866939160111,
-     1.394,
-     1.7041555183193051
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9107894262512044,
-      1.0535578085434403,
-      1.0770917258605286
-     ],
-     "left": [
-      0.9406963133447227,
-      0.8663595826846541,
-      0.8458886794425916
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6295635749740638,
-     0.9450033490813008,
-     1.4102869328305703
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_auto",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": false,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 42.84972691006131,
-    "ssim": 0.47721011509747513,
-    "grad_err": 2.8322153849065956,
-    "mae_wrist": 41.54362606472439,
-    "mae_left": 47.68865737915039,
-    "mae_right": 39.316897286309135
-   },
-   "train": {
-    "mae": 42.40105228000217,
-    "ssim": 0.4677316810167546,
-    "grad_err": 2.7844672513788917,
-    "mae_wrist": 40.73940785725912,
-    "mae_left": 48.669091593424476,
-    "mae_right": 37.794657389322914
-   },
-   "images_per_s": 54.8,
-   "loadavg_after_render": [
-    18.0732421875,
-    28.9169921875,
-    29.87744140625
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": false,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.8622372318911418,
-     0.3454939718101996,
-     0.0,
-     1.981298810145152
-    ],
-    "emission": [
-     0.9717137269274541,
-     0.9717137269274541,
-     0.9717137269274541
-    ],
-    "exposure_rgb": [
-     1.1047866939160111,
-     1.394,
-     1.7041555183193051
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9107894262512044,
-      1.0535578085434403,
-      1.0770917258605286
-     ],
-     "left": [
-      0.9406963133447227,
-      0.8663595826846541,
-      0.8458886794425916
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6295635749740638,
-     0.9450033490813008,
-     1.4102869328305703
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_optics",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": false,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 40.53849928114149,
-    "ssim": 0.47309751708959474,
-    "grad_err": 2.9368306122272028,
-    "mae_wrist": 37.38773905436198,
-    "mae_left": 45.890633053249786,
-    "mae_right": 38.33712573581272
-   },
-   "train": {
-    "mae": 39.46369742499458,
-    "ssim": 0.4654940675797364,
-    "grad_err": 2.8849012752175502,
-    "mae_wrist": 37.06478978474935,
-    "mae_left": 45.36688100179037,
-    "mae_right": 35.95942148844401
-   },
-   "images_per_s": 54.8,
-   "loadavg_after_render": [
-    29.6787109375,
-    30.64794921875,
-    30.62841796875
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": false,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.8622372318911418,
-     0.3454939718101996,
-     0.0,
-     1.981298810145152
-    ],
-    "emission": [
-     0.9717137269274541,
-     0.9717137269274541,
-     0.9717137269274541
-    ],
-    "exposure_rgb": [
-     1.1047866939160111,
-     1.394,
-     1.7041555183193051
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9107894262512044,
-      1.0535578085434403,
-      1.0770917258605286
-     ],
-     "left": [
-      0.9406963133447227,
-      0.8663595826846541,
-      0.8458886794425916
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6295635749740638,
-     0.9450033490813008,
-     1.4102869328305703
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_residual",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": false,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 40.77054690608272,
-    "ssim": 0.4665295363111064,
-    "grad_err": 2.9414783195460856,
-    "mae_wrist": 37.35571793450249,
-    "mae_left": 46.558970896403,
-    "mae_right": 38.39695188734267
-   },
-   "train": {
-    "mae": 39.671582768758135,
-    "ssim": 0.45937064638265623,
-    "grad_err": 2.8898468595626867,
-    "mae_wrist": 37.131627019246416,
-    "mae_left": 45.72070348103841,
-    "mae_right": 36.162417805989584
-   },
-   "images_per_s": 23.8,
-   "loadavg_after_render": [
-    39.7041015625,
-    40.6689453125,
-    36.166015625
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": false,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.7455463470177106,
-     0.32018744706168345,
-     0.0,
-     1.718096171507261
-    ],
-    "emission": [
-     0.8581670165977621,
-     0.8581670165977621,
-     0.8581670165977621
-    ],
-    "exposure_rgb": [
-     1.0972432380688917,
-     1.394,
-     1.7796950904603215
-    ],
-    "residual_gain": {
-     "wrist": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "left": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6042349833707071,
-     1.0229094183563083,
-     1.4574923234627204
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_shadows",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": false,
-   "ss": 2,
-   "held_out": {
-    "mae": 40.52765891463668,
-    "ssim": 0.463326156339544,
-    "grad_err": 2.954721498809635,
-    "mae_wrist": 37.33024139404297,
-    "mae_left": 45.96926769680447,
-    "mae_right": 38.28346765306261
-   },
-   "train": {
-    "mae": 39.43826417711046,
-    "ssim": 0.4569186173644489,
-    "grad_err": 2.898549890000926,
-    "mae_wrist": 37.16742390950521,
-    "mae_left": 45.345836842854816,
-    "mae_right": 35.80153177897135
-   },
-   "images_per_s": 77.8,
-   "loadavg_after_render": [
-    41.7607421875,
-    39.744140625,
-    37.5283203125
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": false,
-     "ss": 2
-    },
-    "light_weights": [
-     0.6521623627341566,
-     0.24043459941970252,
-     0.4873563503910427,
-     0.6130266756992296
-    ],
-    "emission": [
-     0.9688537516983762,
-     0.9688537516983762,
-     0.9688537516983762
-    ],
-    "exposure_rgb": [
-     1.1173597566867146,
-     1.394,
-     1.7076594879226308
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9161688484524427,
-      1.0529622026304526,
-      1.0942435031738331
-     ],
-     "left": [
-      0.9263948707674673,
-      0.8713579492708226,
-      0.8549115908412028
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.5128503287378147,
-     0.8099952243127676,
-     1.2806720160797658
-    ]
-   }
-  },
-  {
-   "name": "all_levers_minus_ss",
-   "geometry": "photoreal",
-   "albedo": "srgb",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": true,
-   "residual": true,
-   "shadows": true,
-   "ss": 1,
-   "held_out": {
-    "mae": 40.850904040866425,
-    "ssim": 0.4613335607278397,
-    "grad_err": 2.9673331501316382,
-    "mae_wrist": 37.75508511861165,
-    "mae_left": 46.26289282904731,
-    "mae_right": 38.53473417494032
-   },
-   "train": {
-    "mae": 39.75327853732639,
-    "ssim": 0.4543273557486998,
-    "grad_err": 2.91216101072077,
-    "mae_wrist": 37.34196721394857,
-    "mae_left": 45.74095982869466,
-    "mae_right": 36.176908569335936
-   },
-   "images_per_s": 219.1,
-   "loadavg_after_render": [
-    32.03662109375,
-    40.04296875,
-    39.169921875
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "photoreal",
-     "albedo": "srgb",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": true,
-     "residual": true,
-     "shadows": true,
-     "ss": 1
-    },
-    "light_weights": [
-     0.87326126052383,
-     0.34122629857779047,
-     0.0,
-     2.0526800283383375
-    ],
-    "emission": [
-     0.9777933854048697,
-     0.9777933854048697,
-     0.9777933854048697
-    ],
-    "exposure_rgb": [
-     1.1059013665338941,
-     1.394,
-     1.6882857000565779
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.9074756153309994,
-      1.0516304169783408,
-      1.0847691015426282
-     ],
-     "left": [
-      0.9359221078540672,
-      0.8634494745898528,
-      0.8489997547713088
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.6260061524535927,
-     0.9435177305708766,
-     1.409821117884824
-    ]
-   }
-  },
-  {
-   "name": "selected_on_train",
-   "geometry": "mujoco",
-   "albedo": "linear",
-   "room": "emissive",
-   "table": "photoreal",
-   "cameras": "measured",
-   "gripper": "settled",
-   "fit_lights": true,
-   "response": "camera_model",
-   "auto": true,
-   "optics": false,
-   "residual": true,
-   "shadows": true,
-   "ss": 2,
-   "held_out": {
-    "mae": 39.231224314371744,
-    "ssim": 0.4996440139139006,
-    "grad_err": 2.7737443080131428,
-    "mae_wrist": 34.73095826043023,
-    "mae_left": 45.73190375434028,
-    "mae_right": 37.230810928344724
-   },
-   "train": {
-    "mae": 38.55276914808485,
-    "ssim": 0.491099089201618,
-    "grad_err": 2.739057598602133,
-    "mae_wrist": 35.73923550923666,
-    "mae_left": 45.50605692545573,
-    "mae_right": 34.41301500956217
-   },
-   "images_per_s": 82.0,
-   "loadavg_after_render": [
-    19.93896484375,
-    26.505859375,
-    33.0693359375
-   ],
-   "fitted": {
-    "levers": {
-     "geometry": "mujoco",
-     "albedo": "linear",
-     "room": "emissive",
-     "table": "photoreal",
-     "cameras": "measured",
-     "gripper": "settled",
-     "fit_lights": true,
-     "response": "camera_model",
-     "auto": true,
-     "optics": false,
-     "residual": true,
-     "shadows": true,
-     "ss": 2
-    },
-    "light_weights": [
-     0.38688026639044115,
-     0.2515422805730191,
-     0.0,
-     3.723178414315792
-    ],
-    "emission": [
-     0.46487364373183476,
-     0.46487364373183476,
-     0.46487364373183476
-    ],
-    "exposure_rgb": [
-     1.0365641418563425,
-     1.394,
-     1.7022439618840048
-    ],
-    "residual_gain": {
-     "wrist": [
-      0.8888835571928562,
-      1.090098323567656,
-      1.117869227894034
-     ],
-     "left": [
-      0.8769370166688447,
-      0.8616074965255792,
-      0.8481028677861262
-     ],
-     "right": [
-      1.0,
-      1.0,
-      1.0
-     ]
-    },
-    "table_gain": [
-     0.45609761787076325,
-     0.41661184955901837,
-     0.507120195406181
     ]
    }
   }
