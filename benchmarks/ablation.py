@@ -40,7 +40,7 @@ from hardware import hardware  # noqa: E402
 BIN = str(UC.BIN)
 # Vanilla: the legacy per-scene solvers. This build keeps only `mit_push` of them: the legacy ring, peg and leaning
 # bolt units need ULTISIM_VANILLA_BIN, a build from before their removal (main 65c5be9 or older), and stop with the
-# binary's "unknown mode" error without it.
+# binary's "unknown scene" error without it.
 VANILLA_BIN = os.environ.get("ULTISIM_VANILLA_BIN", BIN)
 JOBS = int(os.environ.get("ULTIBENCH_WORLD_JOBS", "8"))
 
@@ -82,7 +82,7 @@ def run_bin(args: list[str], stdin: str = "", timeout: float | None = None) -> t
     except subprocess.TimeoutExpired:
         return False, f"timeout: over {timeout:.0f} s wall"
     if p.returncode != 0:
-        if "unknown mode" in p.stderr or "unknown world scene" in p.stderr:  # not a solver failure
+        if "unknown scene" in p.stderr:  # not a solver failure
             raise RuntimeError(f"{BIN} has no `{' '.join(args[:2])}`: {p.stderr.strip()[-300:]}")
         return False, " | ".join(ln for ln in p.stderr.splitlines() if "panicked" in ln or "failed" in ln) or p.stderr[-400:]
     return True, p.stdout
@@ -104,7 +104,7 @@ def push_world(trials: list[dict], world: dict, mu: tuple[float, float]) -> dict
         tips = " ".join(f"{p[0]:.8f} {p[1]:.8f}" for p in tr["tip_xy"])
         lines.append(f"{ox:.8f} {oy:.8f} {oth:.8f} {tr['dt']:.8f} {mu[0]:.6f} {mu[1]:.6f} {len(tr['tip_xy'])} {tips}")
     t0 = time.perf_counter()
-    outs = per_line(["world", "push", *kv(world)], lines)
+    outs = per_line(["push", *kv(world)], lines)
     wall = time.perf_counter() - t0
     fails = [o for ok, o in outs if not ok]
     keep = [i for i, (ok, _) in enumerate(outs) if ok]
@@ -193,7 +193,7 @@ def lean(v: dict) -> dict:
         for a in (it["lean_deg"] for it in items):
             t0 = time.perf_counter()
             if v["solver"] == "world":
-                ok, txt = run_bin(["world", "leaning_body", *kv(v["world"])], lean_world_line(a) + "\n")
+                ok, txt = run_bin(["leaning_body", *kv(v["world"])], lean_world_line(a) + "\n")
                 rows[f"+{a:g}deg"] = lean_decode(a, [float(x) for x in txt.split()], time.perf_counter() - t0) if ok else {"failed": txt}
             else:
                 UB.set_bin(VANILLA_BIN)
@@ -214,7 +214,7 @@ def drop(world: dict) -> dict:
     """world_drop_episode: a spinning bolt thrown from (0, 0, 0.25) m at (0.4, 0.1, 0.5) m/s; positions every 10 ms.
     Up to 0.25 s it is in free flight (lowest point > 30 mm above the table), where the exact centre of mass is
     p0 + v0 t + g t^2 / 2."""
-    ok, txt = run_bin(["world", "drop", *kv(world)])
+    ok, txt = run_bin(["drop", *kv(world)])
     if not ok:
         return {"failed": txt}
     r = json.loads(txt)
@@ -231,7 +231,7 @@ def drop(world: dict) -> dict:
 def seat(world: dict) -> dict:
     """M16x50 bolt dropped 1.5 mm off the bore axis into the real fixture mesh (no measured truth: the real
     bore is 20 mm for a 16 mm shank; lateral and tilt are against the bore axis)."""
-    ok, txt = run_bin(["world", "seat:bolt", *kv(world)])
+    ok, txt = run_bin(["seat", "part=bolt", *kv(world)])
     return json.loads(txt) if ok else {"failed": txt}
 
 
@@ -366,7 +366,7 @@ def speed_suite(fits: dict, quick: bool) -> dict:
             row["free_flight_episode_ms"] = r["wall_s"] * 1e3 if "wall_s" in r else r["failed"]
             r = seat(v["world"])
             row["seat_bolt_ms"] = r["wall_s"] * 1e3 if "wall_s" in r else r["failed"]
-            ok, txt = run_bin(["world", "leaning_body", *kv(v["world"])], lean_world_line(3.0) + "\n")
+            ok, txt = run_bin(["leaning_body", *kv(v["world"])], lean_world_line(3.0) + "\n")
             row["lean_60s_ms"] = float(txt.split()[0]) if ok else txt
             r = ur12e_world(v["world"], fits, ("test",), True)["test"]
             row["ur12e_latency_ms_per_episode"] = r.get("per_episode_ms", r.get("failed"))

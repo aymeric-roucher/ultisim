@@ -78,44 +78,24 @@ class Case:
 
 
 # ----------------------------------------------------------------------------------------------------------
-# ultisim binary: the coupled World solver, except for the modes that still have their own per-scene solver
+# ultisim binary: `ultisim_bench <scene> key=value...`
 # ----------------------------------------------------------------------------------------------------------
-# Bench mode name -> World scene of `ultisim_bench world <scene>`. The ring (insertion_replay), peg (peg_rollout)
-# and leaning bolt (leaning_body) cases exist only as World scenes. PER_SCENE_MODES still have a per-scene solver in
-# the binary and run it by default; mit_push has both (parse_push_line gives the two column layouts).
-WORLD_SCENES = {"mit_push": "push", "leaning_body": "leaning_body", "insertion_replay": "insertion_replay",
-                "peg_rollout": "peg_rollout"}
-PER_SCENE_MODES = {"mit_push", "gripper_replay", "biaxial_elastomer"}
-
-
-@functools.cache
-def world_scene_supported(binary: str, scene: str) -> bool:
-    """Probe: a binary with the World scene exits 0 on empty stdin; one without it panics."""
-    return subprocess.run([binary, "world", scene], input="", capture_output=True, text=True).returncode == 0
-
-
-def solver_of(mode: str, options: dict) -> str:
-    """"legacy" (the mode's own solver) or "world". {"solver": "legacy"} on a World-only mode is for an older build
-    given with --bin, which still has that mode."""
-    return options.get("solver", "legacy" if mode in PER_SCENE_MODES else "world")
+# A case's scene is its mode name. The ring (insertion_replay), peg (peg_rollout) and leaning bolt (leaning_body)
+# scenes run the coupled World and take its SolverOptions keys. mit_push has two scenes: `mit_push` (its own planar
+# solver, the default, option profile=...) and `push` (the World, asked with {"solver": "world"});
+# parse_push_line gives their two column layouts. The scenes in NO_WORLD_SCENE have their own solver only.
+NO_WORLD_SCENE = {"gripper_replay", "biaxial_elastomer"}
 
 
 def ultisim_command(mode: str, options: dict) -> list[str]:
     opts = dict(options)
-    solver = solver_of(mode, opts)
-    opts.pop("solver", None)
-    kv = [f"{k}={v}" for k, v in sorted(opts.items())]
-    if solver == "legacy":
-        return [str(BIN), mode] + kv
-    if solver != "world":
+    solver = opts.pop("solver", "legacy")
+    if solver not in ("legacy", "world"):
         raise ValueError(f"solver must be 'legacy' or 'world', got {solver!r}")
-    if mode not in WORLD_SCENES:
-        raise ValueError(f"mode {mode} has no World scene; run it with solver=legacy")
-    scene = WORLD_SCENES[mode]
-    if not world_scene_supported(str(BIN), scene):
-        raise RuntimeError(f"{BIN} has no `world {scene}` scene: build a commit that has the World solver "
-                           f"(track/integration, or main once solver=world lands), or run solver=legacy")
-    return [str(BIN), "world", scene] + kv
+    if solver == "world" and mode in NO_WORLD_SCENE:
+        raise ValueError(f"mode {mode} has no World scene")
+    scene = "push" if (mode, solver) == ("mit_push", "world") else mode
+    return [str(BIN), scene] + [f"{k}={v}" for k, v in sorted(opts.items())]
 
 
 def ultisim_bin(mode: str, payload: str, options: dict) -> str:
@@ -399,7 +379,7 @@ def parse_push_line(line: str, solver: str) -> tuple[float, float, float, float,
     when the pusher never came within d_hat of the block)."""
     v = [float(x) for x in line.split()]
     if solver == "world":
-        assert len(v) == 9, f"world push: expected 9 columns, got {len(v)}"
+        assert len(v) == 9, f"push: expected 9 columns, got {len(v)}"
         return v[0], v[1], v[2], v[3], v[8], v[5]
     assert len(v) == 7, f"mit_push: expected 7 columns, got {len(v)}"
     return v[0], v[1], v[2], v[3], v[4], v[6]
@@ -412,7 +392,7 @@ def push_eval_ultisim(trials: Items, meta: Meta, options: dict, f: Fitted) -> Me
              + " ".join(f"{q[0]:.8f} {q[1]:.8f}" for q in tr["tip_xy"]) for tr in trials]
     out_lines = ultisim_bin("mit_push", "\n".join(lines) + "\n", options).strip().splitlines()
     assert len(out_lines) == len(trials), f"{len(out_lines)} outputs for {len(trials)} pushes"
-    rows = [parse_push_line(ln, solver_of("mit_push", options)) for ln in out_lines]
+    rows = [parse_push_line(ln, options.get("solver", "legacy")) for ln in out_lines]
     out = push_errors(trials, [r[:3] for r in rows])
     medians = [r[4] for r in rows if math.isfinite(r[4])]
     out["min_gap_mm"] = min(r[3] for r in rows) * 1e3
