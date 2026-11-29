@@ -101,7 +101,8 @@ def chart_pareto(report: dict) -> None:
         ys = [p[2] for p in pts]
         th.clean_axis(ax, "y", [0.0, max(ys) * 1.1], max_intervals=5)
         ax.set_title(f"{name}: {m}", fontsize=th.LABEL_SIZE, color=th.INK, loc="left")
-        ax.set_xlabel(sk)
+        ax.set_xlabel(sk.replace("_per_s", " / s").replace("_", " ").capitalize())
+        ax.set_ylabel("Test error")
     fig.tight_layout(rect=(0, 0, 1, top))
     th.save(fig, "ultibench_pareto")
 

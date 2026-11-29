@@ -158,6 +158,14 @@ def test_hardware_block() -> None:
     json.dumps(hw)
 
 
+@pytest.mark.parametrize("bad", ["0 0 0 1 1 1", "0 0 0 1 1 -1 5 9 1"])
+def test_pydantic_stdout_parsers(bad: str) -> None:
+    with pytest.raises(ValueError):
+        uc.parse_push_line(bad, "world" if len(bad.split()) == 9 else "legacy")
+    with pytest.raises(ValueError):
+        uc.parse_row("1 2", 3, tail=slice(1, None), mod=2)
+
+
 @pytest.mark.parametrize(("budget", "over"), [(None, False), (0, True)])
 def test_size_budget(budget: int | None, over: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The committed budget holds for the working tree; a budget of 0 fails the run."""
