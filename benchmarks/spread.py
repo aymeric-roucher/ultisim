@@ -38,6 +38,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import real_reality_check as R  # noqa: E402
 from hardware import hardware  # noqa: E402
+from ultibench_cases import parse_row  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "release" / "ultisim_bench"
@@ -175,13 +176,7 @@ def ur_replay(entries: list[tuple[int, dict, float]], substeps: int = 50) -> lis
         body = np.column_stack([e.q, e.cmd, w, pl.part_pos, pl.supported.astype(float)]).ravel()
         lines.append(" ".join(f"{v:.9g}" for v in [*head, *body]))
     out = bench("real_replay", lines)
-    res = []
-    for (i, *_), line in zip(entries, out):
-        v = np.array(line.split(), float)
-        n = len(eps[i].opening)
-        held = v[n + 1:2 * n + 1] > 0.5
-        res.append((v[1:n + 1], [bool(held[ev.release_cmd]) for ev in eps[i].events]))
-    return res
+    return [R.decode_replay(line, eps[i], 1)[1:] for (i, *_), line in zip(entries, out)]
 
 
 def ur_rmse(i: int, opening: np.ndarray) -> float:
@@ -448,7 +443,7 @@ def ultisim_push(trials: list[dict], samples: list[list[list[float]]]) -> list[n
         lines.append(" ".join(f"{v:.10g}" for v in [*head, *np.ravel(smp)]))
     res = []
     for i, line in enumerate(bench("spread_push", lines)):
-        v = np.array(line.split()[1:], float).reshape(-1, 4)
+        v = np.asarray(parse_row(line, 5, tail=slice(1, None), mod=4).tail).reshape(-1, 4)
         assert np.all(v[:, 3] > 0.0), f"trial {i}: penetration {v[:, 3].min()}"
         res.append(v[:, :3])
     return res
@@ -643,7 +638,7 @@ def ultisim_ring(samples: list[list[list[float]]]) -> list[np.ndarray]:
     lines = [" ".join(f"{v:.10g}" for v in [RING_START, RING_HOLD, RING_DT, len(s), *np.ravel(s)]) for s in samples]
     res = []
     for i, line in enumerate(bench("spread_ring", lines)):
-        v = np.array(line.split()[1:], float).reshape(-1, 5)
+        v = np.asarray(parse_row(line, 6, tail=slice(1, None), mod=5).tail).reshape(-1, 5)
         assert np.all(v[:, 4] > 0.0), f"attempt {i}: penetration {v[:, 4].min()}"
         res.append(v[:, :2])
     return res
