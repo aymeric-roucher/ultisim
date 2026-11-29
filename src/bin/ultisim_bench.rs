@@ -10,7 +10,7 @@ use ultisim::replay::{
 use ultisim::scene::{self, PushSample, RingParams, RingSample};
 use ultisim::world::SolverOptions;
 use ultisim::{
-    AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, PrecisionProfile, SimWorld, Vec3,
+    AffineBody, ContactGeometry, FrictionParams, Mat3, PrecisionProfile, SimWorld, Vec3,
 };
 
 /// UltiBench options: `key=value` args after the mode. Each mode takes the keys it applies and panics on any
@@ -35,12 +35,6 @@ impl Options {
             i += 1;
         }
         Options(map)
-    }
-    fn take_f64(&mut self, key: &str, default: f64) -> f64 {
-        self.0.remove(key).map_or(default, |v| {
-            v.parse()
-                .unwrap_or_else(|_| panic!("{key}={v}: not a number"))
-        })
     }
     fn take_str(&mut self, key: &str, default: &str) -> String {
         self.0.remove(key).unwrap_or_else(|| default.to_string())
@@ -158,140 +152,6 @@ fn main() {
                 println!("{:.4} {}", res.wall_ms, vals.join(" "));
             }
         }
-        "leaning_body" => {
-            // A rigid part given as surface sample points resting on the table (z = 0, +z) and leaning on a wall
-            // (x = 0, +x). Stdin line: px py pz r00 r01 r02 r10 r11 r12 r20 r21 r22 mass jx jy jz mu_s mu_k dt
-            // duration_s settle_steps N x0 y0 z0 ... (body frame at the centre of mass; j = second moments
-            // of mass along the body axes, the ABD mass weights). Stdout line:
-            // wall_ms min_clearance_m q_settled(12) q_final(12)
-            let d_hat = opts.take_f64("d_hat", 8.0e-4);
-            let kappa = opts.take_f64("kappa", 5.0e4);
-            let newton = opts.take_f64("newton_iters", 10.0) as usize;
-            let eps_v = opts.take_f64("eps_v", 1.0e-6);
-            opts.finish(mode);
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let v = parse_line(&line.unwrap());
-                let rot = Mat3([[v[3], v[4], v[5]], [v[6], v[7], v[8]], [v[9], v[10], v[11]]]);
-                let (mass, j, mu_s, mu_k, dt, duration) =
-                    (v[12], [v[13], v[14], v[15]], v[16], v[17], v[18], v[19]);
-                let settle = v[20] as usize;
-                let n = v[21] as usize;
-                let pts: Vec<Vec3> = (0..n)
-                    .map(|k| Vec3::new(v[22 + 3 * k], v[23 + 3 * k], v[24 + 3 * k]))
-                    .collect();
-                let mut body = AffineBody::new(
-                    Vec3::new(v[0], v[1], v[2]),
-                    rot,
-                    mass,
-                    j,
-                    3.0e-5,
-                    2.0e9,
-                    pts,
-                );
-                let geoms = [
-                    ContactGeometry::Plane {
-                        point: Vec3::ZERO,
-                        normal: Vec3::new(0.0, 0.0, 1.0),
-                    },
-                    ContactGeometry::Plane {
-                        point: Vec3::ZERO,
-                        normal: Vec3::new(1.0, 0.0, 0.0),
-                    },
-                ];
-                let ipc = IpcParams { d_hat, kappa };
-                let friction = FrictionParams {
-                    mu_static: mu_s,
-                    mu_kinetic: mu_k,
-                    v_stribeck: 0.01,
-                    eps_v,
-                };
-                let gravity = Vec3::new(0.0, 0.0, -9.81);
-                let t0 = Instant::now();
-                let mut min_c = f64::INFINITY;
-                for _ in 0..settle {
-                    min_c = min_c.min(body.step_ipc(&geoms, ipc, friction, gravity, dt, 16));
-                }
-                let q_settled = body.q;
-                for _ in 0..(duration / dt).round() as usize {
-                    min_c = min_c.min(body.step_ipc(&geoms, ipc, friction, gravity, dt, newton));
-                }
-                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
-                let fmt = |q: &[f64; 12]| {
-                    q.iter()
-                        .map(|x| format!("{x:.10e}"))
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                };
-                println!(
-                    "{wall_ms:.4} {min_c:.8e} {} {}",
-                    fmt(&q_settled),
-                    fmt(&body.q)
-                );
-            }
-        }
-        "peg_rollout" => {
-            // Open-loop window replay of an admittance-controlled peg (Zenodo 22802802) against a hex pocket and the
-            // table plane. Stdin line: cx cy top_z depth inradius yaw table_z | p(3) R(9 row-major) v(3) w(3) (world,
-            // at the centre of mass) | mass jx jy jz c_lin c_ang mu dt H | H x (fx fy fz tx ty tz) | N x (x y z)
-            // body-frame points. Stdout line: wall_ms min_clearance_m start_shift_m start_turn_deg p_final(3) A_final(9)
-            // then H x contact force on the body (3, world), implied by the step's momentum balance.
-            let d_hat = opts.take_f64("d_hat", 2.0e-4);
-            let kappa = opts.take_f64("kappa", 1.0e4);
-            let newton = opts.take_f64("newton_iters", 16.0) as usize;
-            let eps_v = opts.take_f64("eps_v", 1.0e-4);
-            opts.finish(mode);
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let PegLine { geoms, pos, rot, vel, w, mass, j, c_lin, c_ang, mu, dt, wrenches, pts } = parse_peg_line(&parse_line(&line.unwrap()));
-                let h = wrenches.len();
-                let mut body = AffineBody::new(pos, rot, mass, j, 1.0e-5, 1.0e9, pts);
-                body.q_dot[0..3].copy_from_slice(&vel.0);
-                for c in 0..3 {
-                    body.q_dot[3 + 3 * c..6 + 3 * c].copy_from_slice(&w.cross(rot.col(c)).0);
-                }
-                body.lin_damping = c_lin;
-                body.ang_damping = c_ang;
-                let ipc = IpcParams { d_hat, kappa };
-                let friction = FrictionParams {
-                    mu_static: mu,
-                    mu_kinetic: mu,
-                    v_stribeck: 0.01,
-                    eps_v,
-                };
-                let t0 = Instant::now();
-                let (shift, turn) = project_out_of_contact(&mut body.q, &body.sample_points, &geoms, d_hat);
-                let mut min_c = body.min_clearance(&body.q.clone(), &geoms);
-                if min_c <= 0.0 {
-                    println!("infeasible {min_c:.6e}");
-                    continue;
-                }
-                let mut forces = Vec::with_capacity(3 * h);
-                for &(f, torque) in &wrenches {
-                    body.ext_force = f;
-                    body.ext_torque = torque;
-                    let p_prev = AffineBody::pos(&body.q);
-                    let v_prev = Vec3::new(body.q_dot[0], body.q_dot[1], body.q_dot[2]);
-                    min_c = min_c.min(body.step_ipc(&geoms, ipc, friction, Vec3::ZERO, dt, newton));
-                    let dp = AffineBody::pos(&body.q) - p_prev;
-                    let fc = (dp - v_prev * dt) * (mass / (dt * dt)) + dp * (c_lin / dt) - f;
-                    forces.extend_from_slice(&fc.0);
-                }
-                let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
-                let vals: Vec<String> = body
-                    .q
-                    .iter()
-                    .chain(forces.iter())
-                    .map(|x| format!("{x:.9e}"))
-                    .collect();
-                println!(
-                    "{wall_ms:.4} {min_c:.8e} {:.6e} {:.6e} {}",
-                    shift.norm(),
-                    turn.to_degrees(),
-                    vals.join(" ")
-                );
-            }
-        }
         "biaxial_elastomer" => {
             // Stdin line: length_m thickness_m youngs_modulus poisson N dx0 dy0 dx1 dy1 ...
             // Stdout line: wall_ms fx0 fy0 fx1 fy1 ...
@@ -330,46 +190,6 @@ fn main() {
                 out.push(format!("{:.4}", res.wall_ms));
                 for (fx, fy) in res.force_x.iter().zip(&res.force_y) {
                     out.push(format!("{fx:.5} {fy:.5}"));
-                }
-                println!("{}", out.join(" "));
-            }
-        }
-        "insertion_replay" => {
-            opts.finish(mode);
-            // Stdin line: x0 y0 z0 dt kp_xy kp_z kd hole_r chamfer_r top_z mu N xr0 yr0 zr0 ...
-            // Stdout line: wall_ms min_gap_m x0 y0 z0 fz0 x1 y1 z1 fz1 ...
-            let stdin = io::stdin();
-            for line in stdin.lock().lines() {
-                let line = line.unwrap();
-                let nums: Vec<f64> = line
-                    .split_whitespace()
-                    .map(|s| s.parse::<f64>().unwrap())
-                    .collect();
-                if nums.len() < 15 {
-                    continue;
-                }
-                let x0 = [nums[0], nums[1], nums[2]];
-                let dt = nums[3];
-                let kp_xy = nums[4];
-                let kp_z = nums[5];
-                let kd = nums[6];
-                let hole_r = nums[7];
-                let chamfer_r = nums[8];
-                let top_z = nums[9];
-                let mu = nums[10];
-                let n = nums[11] as usize;
-                let mut xref = Vec::with_capacity(n);
-                for k in 0..n {
-                    xref.push([nums[12 + 3 * k], nums[13 + 3 * k], nums[14 + 3 * k]]);
-                }
-                let res = SimWorld::run_insertion_replay_with_profile(
-                    x0, &xref, dt, kp_xy, kp_z, kd, hole_r, chamfer_r, top_z, mu, prof,
-                );
-                let mut out = Vec::with_capacity(2 + 4 * n);
-                out.push(format!("{:.4}", res.wall_ms));
-                out.push(format!("{:.6e}", res.min_gap_m));
-                for (p, fz) in res.positions.iter().zip(&res.contact_fz) {
-                    out.push(format!("{:.6} {:.6} {:.6} {:.4}", p[0], p[1], p[2], fz));
                 }
                 println!("{}", out.join(" "));
             }
@@ -441,7 +261,8 @@ fn main() {
                     print_seat(&scene::world_fixture_seat(seat, analytic, opts));
                 }
                 "insertion_replay" => {
-                    // Stdin and stdout of the legacy `insertion_replay` mode (copper ring case).
+                    // Copper ring case. Stdin line: x0 y0 z0 dt kp_xy kp_z kd hole_r chamfer_r top_z mu N xr0 yr0 zr0 ...
+                    // Stdout line: wall_ms min_gap_m x0 y0 z0 fz0 x1 y1 z1 fz1 ...
                     let mut opts = opts;
                     opts.multi_fidelity = None;
                     for line in io::stdin().lock().lines() {
@@ -460,8 +281,12 @@ fn main() {
                     }
                 }
                 "peg_rollout" => {
-                    // Stdin and stdout of the legacy `peg_rollout` mode (hex peg case). The start pose is
-                    // projected out of contact to 0.5 d_hat of the World's own d_hat.
+                    // Hex peg case: open-loop window replay of an admittance-controlled peg (Zenodo 22802802) against
+                    // a hex pocket and the table plane; the start pose is projected out of contact to 0.5 d_hat.
+                    // Stdin line: cx cy top_z depth inradius yaw table_z | p(3) R(9 row-major) v(3) w(3) (world, at the
+                    // centre of mass) | mass jx jy jz c_lin c_ang mu dt H | H x (fx fy fz tx ty tz) | N x (x y z) body-frame
+                    // points. Stdout line: wall_ms min_gap_m start_shift_m start_turn_deg p_final(3) A_final(9), then
+                    // H x contact force on the body (3, world), implied by the step's momentum balance.
                     let mut opts = opts;
                     opts.multi_fidelity = None;
                     for line in io::stdin().lock().lines() {
@@ -927,7 +752,7 @@ fn main() {
     }
 }
 
-/// One stdin line of `peg_rollout` (legacy mode and World scene; the layout is in the legacy mode's comment).
+/// One stdin line of `world peg_rollout` (the layout is in the scene's comment).
 struct PegLine {
     /// Hex socket, then the table plane.
     geoms: [ContactGeometry; 2],

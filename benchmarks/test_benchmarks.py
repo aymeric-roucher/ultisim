@@ -43,11 +43,11 @@ PACK_SHAPE: dict[str, tuple[tuple[int, int, int], dict[str, str], list[str]]] = 
 ELASTO_E = dict.fromkeys(uc.ELASTO_THICKNESS, 2.0e5)
 SMOKE: dict[str, tuple[dict, dict, float, float]] = {
     "mit_push": ({"mu_table": 0.27, "mu_pusher": 0.27}, {"settings": uc.MJ_DEFAULT}, 0.8651999243952322, 2.5980966118541433),
-    "copper_rings": (uc.RING_START, {"settings": uc.MJ_DEFAULT}, 0.9540368104515651, 0.7534098657286896),
+    "copper_rings": (uc.RING_START, {"settings": uc.MJ_DEFAULT}, 0.9558523453544516, 0.7534098657286896),
     "ur12e_gripper": (uc.GRIP_UL_START, {"settings": None, "params": {"stop": 0.21}}, 0.014447286222963256, 0.03680950470374526),
     "silicone_biaxial": (ELASTO_E, {"settings": uc.MJ_FLEX_DEFAULT}, 0.07486559336162665, 16.708939010801146),
-    "peg_hex_real": ({"mu": 0.27}, {"settings": uc.MJ_DEFAULT}, 3.1200320621512927, 2.8519063129684303),
-    "leaning_bolt": ({}, {"settings": uc.MJ_DEFAULT}, 0.05027186469411227, 54.29519426399861),
+    "peg_hex_real": ({"mu": 0.27}, {"settings": uc.MJ_DEFAULT}, 3.1138886436950424, 2.8519063129684303),
+    "leaning_bolt": ({}, {"settings": uc.MJ_DEFAULT}, 3.4631224750114598e-06, 54.29519426399861),
 }
 
 # Hand-computed metric inputs. A 3-4-5 push error, a 1 mm ring offset, a 0.1 opening offset.
@@ -137,16 +137,15 @@ def test_case_smoke(name: str, pack: dict) -> None:
     items, meta = pack[name]["items"]["test"][:2], pack[name]["meta"]
     got = (case.eval_ultisim(items, meta, {}, {"params": params})[case.metric],
            case.eval_mujoco(items, meta, {"params": params, **mujoco_fit})[case.metric])
-    assert got == pytest.approx((want_ultisim, want_mujoco), rel=1e-6)
+    assert got == pytest.approx((want_ultisim, want_mujoco), rel=1e-6, abs=1e-6)  # abs: the World bolt drift is 3e-6 deg
 
 
-@pytest.mark.parametrize(("variant", "want", "tolerance"), [("legacy", SMOKE["leaning_bolt"][2], 1e-7), ("full", 3.46e-6, 1e-6)])
-def test_ablation_leaning_bolt(variant: str, want: float, tolerance: float, pack: dict) -> None:
-    """The ablation runs on the registry's pack: its legacy unit gives the leaning_bolt case's number, its World
-    unit holds the bolt (drift in degrees over 60 s, mean of the two test angles)."""
+def test_ablation_leaning_bolt(pack: dict) -> None:
+    """The ablation runs on the registry's pack: its World unit gives the leaning_bolt case's number (drift in
+    degrees over 60 s, mean of the two test angles). Its legacy unit needs an older build (ULTISIM_VANILLA_BIN)."""
     import ablation
 
-    assert ablation.lean(ablation.VARIANTS[variant])["test"]["drift_deg"] == pytest.approx(want, abs=tolerance)
+    assert ablation.lean(ablation.VARIANTS["full"])["test"]["drift_deg"] == pytest.approx(SMOKE["leaning_bolt"][2], abs=1e-6)
 
 
 def test_solver_ablation_reads_world_push(pack: dict) -> None:
