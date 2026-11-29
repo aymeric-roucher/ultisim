@@ -1400,14 +1400,19 @@ pub fn push_world_with_table(
     opts: SolverOptions,
 ) -> (World, usize) {
     let [hx, hy] = half_extents;
-    let hz = 0.0065;
-    let mut samples = Vec::with_capacity(16);
+    let hz = PUSH_HZ;
+    let mut samples = Vec::with_capacity(20);
     for ix in 0..4 {
         for iy in 0..4 {
             let lx = -hx + 2.0 * hx * (ix as f64 + 0.5) / 4.0;
             let ly = -hy + 2.0 * hy * (iy as f64 + 0.5) / 4.0;
             samples.push(Vec3::new(lx, ly, -hz));
         }
+    }
+    // The four vertical edges, against the pusher's cylinder field: with rim samples alone a block corner
+    // slips between two of them (the chord sags 0.04 mm, twice d_hat).
+    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        samples.push(Vec3::new(sx * hx, sy * hy, 0.0));
     }
     let push_fric = pusher_friction(mu_pusher);
     let ixx = mass * (4.0 * hy * hy + 4.0 * hz * hz) / 12.0;
@@ -1426,44 +1431,15 @@ pub fn push_world_with_table(
         push_fric,
         radius,
     );
-    let ring: Vec<Vec3> = (0..24)
-        .map(|k| {
-            let a = k as f64 * std::f64::consts::TAU / 24.0;
-            Vec3::new(pusher_radius * a.cos(), pusher_radius * a.sin(), 0.0)
-        })
-        .collect();
-    // The recorded tip can start overlapping the block by measurement noise: move the block's
-    // initial pose out along the contact normal so every rim sample starts at 0.5 d_hat or more.
     let rot0 = Mat3::rot_z(obj_init_theta);
-    let mut pos0 = Vec3::new(obj_init_xy[0], obj_init_xy[1], hz + 0.5 * opts.d_hat);
+    let pos0 = push_clear_pose(obj_init_xy, rot0, tip0_xy, half_extents, pusher_radius, opts.d_hat);
     let tip0 = Vec3::new(tip0_xy[0], tip0_xy[1], hz);
-    let box_sdf = BoxShape {
-        half: Vec3::new(hx, hy, hz),
-    };
-    for _ in 0..4 {
-        let (d, n_world) = ring
-            .iter()
-            .map(|&l| {
-                let (d, nl) = box_sdf.sdf(rot0.transpose().mul_vec(tip0 + l - pos0));
-                (d, rot0.mul_vec(nl))
-            })
-            .fold(
-                (f64::INFINITY, Vec3::ZERO),
-                |a, b| if b.0 < a.0 { b } else { a },
-            );
-        if d >= 0.5 * opts.d_hat {
-            break;
-        }
-        let shift =
-            Vec3::new(n_world.0[0], n_world.0[1], 0.0).normalized() * (0.5 * opts.d_hat - d);
-        pos0 = pos0 - shift;
-    }
     let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
     w.add_static(plane(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0)), table_fric);
     w.add_body(block, Pose::new(rot0, pos0), Vec3::ZERO, Vec3::ZERO);
     let k = w.add_kinematic(
-        ring,
-        None,
+        pusher_ring(pusher_radius),
+        Some(Arc::new(CylinderZ { radius: pusher_radius, half_len: 0.05 })),
         push_fric,
         pusher_radius,
         Pose::new(Mat3::IDENTITY, tip0),
@@ -1558,8 +1534,9 @@ fn pusher_ring(pusher_radius: f64) -> Vec<Vec3> {
         .collect()
 }
 
-/// The recorded tip can start overlapping the block by measurement noise: move the block's
-/// initial pose out along the contact normal so every rim sample starts at 0.5 d_hat or more.
+/// The recorded tip can start overlapping the block by measurement noise: the block's initial position, moved
+/// out along the contact normal until the pusher circle is 0.5 d_hat from the box (box distance at the tip
+/// centre less the radius, exact for a corner inside the circle).
 fn push_clear_pose(
     xy: [f64; 2],
     rot0: Mat3,
@@ -1568,30 +1545,12 @@ fn push_clear_pose(
     pusher_radius: f64,
     d_hat: f64,
 ) -> Vec3 {
-    let mut pos0 = Vec3::new(xy[0], xy[1], PUSH_HZ + 0.5 * d_hat);
-    let tip0 = Vec3::new(tip0_xy[0], tip0_xy[1], PUSH_HZ);
-    let box_sdf = BoxShape {
-        half: Vec3::new(half_extents[0], half_extents[1], PUSH_HZ),
-    };
-    let ring = pusher_ring(pusher_radius);
-    for _ in 0..4 {
-        let (d, n_world) = ring
-            .iter()
-            .map(|&l| {
-                let (d, nl) = box_sdf.sdf(rot0.transpose().mul_vec(tip0 + l - pos0));
-                (d, rot0.mul_vec(nl))
-            })
-            .fold(
-                (f64::INFINITY, Vec3::ZERO),
-                |a, b| if b.0 < a.0 { b } else { a },
-            );
-        if d >= 0.5 * d_hat {
-            break;
-        }
-        let shift = Vec3::new(n_world.0[0], n_world.0[1], 0.0).normalized() * (0.5 * d_hat - d);
-        pos0 = pos0 - shift;
-    }
-    pos0
+    let pos0 = Vec3::new(xy[0], xy[1], PUSH_HZ + 0.5 * d_hat);
+    let tip0 = Vec3::new(tip0_xy[0], tip0_xy[1], pos0.0[2]);
+    let box_sdf = BoxShape { half: Vec3::new(half_extents[0], half_extents[1], PUSH_HZ) };
+    let (d, n) = box_sdf.sdf(rot0.transpose().mul_vec(tip0 - pos0));
+    assert!(d > 0.0, "push: the tip centre starts inside the block ({d} m)");
+    pos0 - rot0.mul_vec(n) * (0.5 * d_hat - (d - pusher_radius)).max(0.0)
 }
 
 /// Drive the pusher of a `push_world` through the recorded tip positions (sample period dt). Returns the
