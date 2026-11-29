@@ -11,6 +11,8 @@ Outputs in assets/ (.png and .svg):
   4. ultibench_effort: per regime, test error at default and at tuned solver settings, one line per simulator.
   5. ultibench_price: per regime, test error vs Modal price of the compute per million steps, one point per simulator.
   6. ultibench_headline: one dark chart, wall time per step (log) vs accuracy aggregated over all cases.
+  7. ultibench_effort_curve: one line per simulator over its effort levels, time per step (log) vs one accuracy
+     over all cases (needs benchmarks/results_effort.json from benchmarks/effort.py).
 Every subtitle carries a hardware tag; an Isaac series is drawn when the results have one.
 """
 from __future__ import annotations
@@ -21,6 +23,7 @@ import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chart_theme as th  # noqa: E402
@@ -207,6 +210,65 @@ def chart_headline(report: dict) -> None:
     plt.close(fig)
 
 
+def chart_effort_curve(report: dict, effort: dict) -> None:
+    """One line per simulator, one dot per effort level: time per step (log) against one accuracy over all cases.
+
+    Accuracy on a case = lowest test error of any simulator and level on that case / own test error; the dot is the
+    mean over the cases (a level that fails on a case scores 0 there), at the geometric mean of the time per step.
+    Errors under a thousandth of the worst one on a case count as equal."""
+    cases = report["cases"]
+    series: dict[str, dict[str, dict[str, tuple[float, float]]]] = {"ultisim": {}, "MuJoCo": {}, "Isaac Sim": {}}
+    for n, r in cases.items():
+        m, sk = r["metric"], r["speed_key"]
+        for sim, pub, key in (("ultisim", "ultisim:default", "ultisim"), ("MuJoCo", "mujoco_default", "mujoco")):
+            base = effort["cases"][n][key]["medium"]["per_s"]
+            for level, v in effort["cases"][n][key].items():
+                series[sim].setdefault(level, {})[n] = ((math.inf, math.nan) if "failed" in v else
+                                                        (v["error"], base / v["per_s"] / r["sims"][pub]["latency"][sk]))
+        for level in ("default", "tuned"):
+            v = r["sims"][f"isaac_{level}"]
+            series["Isaac Sim"].setdefault(level, {})[n] = (v["test"][m], 1.0 / v["latency"][sk])
+    # Errors under a thousandth of the worst finite one on a case count as equal (the leaning bolt: 1e-6 deg against 54).
+    floor = {n: 1e-3 * max(lv[n][0] for sim in series.values() for lv in sim.values() if math.isfinite(lv[n][0])) for n in cases}
+    best = {n: max(floor[n], min(lv[n][0] for sim in series.values() for lv in sim.values())) for n in cases}
+    bg, ink, soft = "#FAF9F5", "#1F1E1D", "#6B6A66"
+    colors = {"ultisim": "#E8603C", "MuJoCo": "#6F6E69", "Isaac Sim": "#1FA67A"}
+    fig, ax = plt.subplots(figsize=(11, 7.2))
+    fig.patch.set_facecolor(bg)
+    ax.set_facecolor(bg)
+    for sim, levels in series.items():
+        pts = []
+        for level, per_case in levels.items():
+            times = [t for _, t in per_case.values() if math.isfinite(t)]
+            pts.append((1e3 * math.exp(sum(map(math.log, times)) / len(times)),
+                        100 * sum(best[n] / max(e, floor[n]) for n, (e, _) in per_case.items()) / len(per_case), level))
+        ax.plot([p[0] for p in pts], [p[1] for p in pts], "-o", color=colors[sim], lw=2.6, ms=12, mec=ink, mew=1.1, label=sim,
+                zorder=4 if sim == "ultisim" else 3)
+        for x, y, level in pts:
+            ax.annotate(level.replace("medium", "med"), (x, y), xytext=(0, 12 if sim != "MuJoCo" else -20), textcoords="offset points",
+                        ha="center", fontsize=10.5, color=ink)
+    ax.set_xscale("log")
+    ax.set_ylim(0, 105)
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: th.fmt_number(v)))
+    ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(ink)
+    ax.tick_params(colors=ink, labelsize=11.5, length=5)
+    ax.set_xlabel("Time per simulation step (ms, log scale)", color=ink, fontsize=12.5, labelpad=10)
+    ax.set_ylabel("Accuracy against real recordings (%)", color=ink, fontsize=12.5, labelpad=10)
+    fig.text(0.035, 0.955, "UltiBench", color=ink, fontsize=15, fontweight="bold", va="top")
+    fig.text(0.965, 0.955, "Accuracy vs compute time", color=soft, fontsize=12, va="top", ha="right")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.03), ncol=3, frameon=False, fontsize=12.5, handlelength=0, markerscale=0.9,
+              labelcolor=ink, prop={"weight": "bold", "size": 12.5}, columnspacing=2.4, handletextpad=0.9)
+    fig.text(0.035, 0.02, f"Accuracy: mean over {len(cases)} cases of (lowest test error of any simulator and level / own test error). ultisim "
+             "and MuJoCo: four effort levels at the published friction fit;\nIsaac Sim: its published default and tuned runs (A10). "
+             "Time per step: geometric mean over the cases, on the hardware of the published run. Errors under 1/1000 of the worst on a case count as equal.", color=soft, fontsize=8.2, linespacing=1.5)
+    fig.tight_layout(rect=(0.01, 0.07, 0.99, 0.9))
+    th.save(fig, "ultibench_effort_curve")
+
+
 def chart_effort(report: dict) -> None:
     """One line per simulator from default solver settings to settings tuned on train; ultisim has none to tune."""
     cases = report["cases"]
@@ -261,6 +323,9 @@ def main() -> None:
     chart_regimes(report)
     chart_pareto(report)
     chart_headline(report)
+    effort = ROOT / "benchmarks" / "results_effort.json"
+    if effort.exists():
+        chart_effort_curve(report, json.loads(effort.read_text()))
     chart_effort(report)
     chart_price(report)
     first = next(s for s in next(iter(report["cases"].values()))["sims"] if s.startswith("ultisim:"))
