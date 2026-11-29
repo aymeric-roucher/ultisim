@@ -20,7 +20,7 @@ import pytest
 BENCH = Path(__file__).resolve().parent
 sys.path[:0] = [str(BENCH), str(BENCH.parent / "tools")]
 import ultibench_cases as uc  # noqa: E402
-import ultibench_merged as ub  # noqa: E402
+import ultibench as ub  # noqa: E402
 
 SPLITS = json.loads(ub.SPLITS_PATH.read_text())
 CASE_NAMES = [c.name for c in uc.CASES]
