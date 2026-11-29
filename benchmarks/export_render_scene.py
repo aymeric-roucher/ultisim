@@ -1,20 +1,23 @@
-"""Bake the organisers' rc_engine MuJoCo scene into a triangle scene for ultisim-render.
+"""Bake the organisers' rc_engine MuJoCo scene into a triangle scene for ultisim-render, with the appearance measured
+on the real cell.
 
-MuJoCo stays the source of geometry and poses: meshes come from the compiled model (which loaded them from
-rc_engine/assets: fastener OBJ, fixture STL, UR12e and 2F-140 visual meshes), primitives are tessellated here.
+MuJoCo is the source of geometry and poses. photoreal (/Users/aymeric/Documents/Code/DAVE/photoreal, another
+session's project, READ ONLY) is the one source of truth for what was measured on the real cell; its files are read at
+every export, never copied: measured/cameras.json (calibrated cameras), measured/camera_model.json (the camera
+response); both are refused at any format_version but 1. benchmarks/real_fit.json holds what
+benchmarks/real_fidelity.py fits on train frames: light weights, room emission and exposure gains.
+
 Writes into <out>/:
-  scene.json   geoms (body, local pose, rgba, triangle range), cameras (body, local pose, fovy), clip planes,
-               body names and parents, arm (base_link world pose, arm body ids, arm joint qpos addresses),
-               frames: per frame, every body's world pose (pos + quat wxyz)
-  tris.bin     float32 per vertex: position (3), normal (3), linear-ish rgb (3) = material rgba times the 2D
-               texture sampled at the vertex uv (textures baked per vertex; no texture sampling at render);
-               3 vertices per triangle, geom-local frame
+  scene.json   geoms (body, local pose, triangle range, specular, shininess, emission), cameras, lighting,
+               camera_model, body names and parents, arm, frames (per frame every body's world pose, pos + quat
+               wxyz), qpos, frame_source
+  tris.bin     float32 per vertex: position (3), normal (3), rgb (3) = material rgba times the 2D texture sampled
+               at the vertex uv; 3 vertices per triangle, geom-local frame
+  real_<k>_<camera>.png   the real camera frames of --picks (ffmpeg), kept between exports
 
-Frames: --demo K frames of arm + gripper motion around home (as photoreal/export_scene.py), then optional
-real frames (--real dataset_dir --picks ep:frame,...) posed with the real joint states, whose camera frames are
-written next to them as real_<k>_<camera>.png (ffmpeg), as photoreal/replay_real.py does.
+`off` names the measured parts to leave at the organisers' setting, for the ablation (PARTS below).
 
-    env -u PYTHONPATH .venv/bin/python benchmarks/export_render_scene.py tmp/render_scene --demo 64 \
+    env -u PYTHONPATH .venv/bin/python benchmarks/export_render_scene.py tmp/render_scene --demo 64 \\
         --real /Users/aymeric/Documents/Code/DAVE/capture/rc_dataset --picks 0:40,0:120,10:60,30:100
 """
 from __future__ import annotations
@@ -36,6 +39,12 @@ from rc_engine.tasks import builtin_catalog  # noqa: E402
 from rc_engine.tasks.tabletop import PUBLIC_IDS  # noqa: E402
 
 ROOM = "real_cell"
+PHOTOREAL = Path("/Users/aymeric/Documents/Code/DAVE/photoreal")
+MEASURED = PHOTOREAL / "measured"
+REAL_FIT = Path(__file__).resolve().parent / "real_fit.json"
+# The measured parts: calibrated cameras, settled gripper linkage, emissive room scans, fitted light weights,
+# photoreal's camera model, and its auto exposure and white balance.
+PARTS = ("cameras", "gripper", "room", "lights", "camera", "auto")
 # Rigid arm bodies that ultisim poses from its own kinematics (src/arm.rs ARM_BODIES, same order).
 ARM_BODIES = ("base_link_inertia", "shoulder_link", "upper_arm_link", "forearm_link", "wrist_1_link", "wrist_2_link",
               "wrist_3_link", "flange", "tool0", "gripper/base_mount", "gripper/base")
@@ -205,12 +214,38 @@ def demo_frames(env, k: int) -> list[list[float]]:
     return frames
 
 
-def real_frames(env, dataset: Path, picks: list[tuple[int, int]], out: Path) -> tuple[list[list[float]], list[dict]]:
+def gripper_linkage(m: mujoco.MjModel, d0: mujoco.MjData) -> tuple[list[int], np.ndarray]:
+    """2F-140 joint table, the method of photoreal/replay_real.py: kinematics moves only the driver joint, while the
+    couplers, spring links and followers follow it through equality constraints. Settle them with physics over the
+    command range (arm held). Returns the gripper qpos addresses and one settled row per command, sorted by the
+    driver joint."""
+    d = mujoco.MjData(m)
+    adr = [int(m.jnt_qposadr[j]) for j in range(m.njnt) if m.joint(j).name.startswith("gripper/")]
+    ga = m.actuator("gripper/fingers_actuator").id
+    rows = []
+    for c in np.linspace(*m.actuator_ctrlrange[ga], 26):
+        mujoco.mj_resetData(m, d)
+        d.qpos[:] = d0.qpos
+        d.qpos[adr] = 0
+        for a in range(m.nu):
+            if a != ga and m.actuator_trntype[a] == mujoco.mjtTrn.mjTRN_JOINT:
+                d.ctrl[a] = d.qpos[m.jnt_qposadr[m.actuator_trnid[a, 0]]]
+        d.ctrl[ga] = c
+        for _ in range(600):
+            mujoco.mj_step(m, d)
+        rows.append(d.qpos[adr].copy())
+    rows = np.array(rows)
+    return adr, rows[np.argsort(rows[:, adr.index(int(m.jnt_qposadr[m.joint(GRIPPER_JOINT).id]))])]
+
+
+def real_frames(env, dataset: Path, picks: list[tuple[int, int]], out: Path | None, settled: bool) -> tuple[list[list[float]], list[dict]]:
+    """out None: poses only, no camera frames."""
     import pyarrow.parquet as pq
 
     m, d = env.model, env.data
     qadr = [int(m.jnt_qposadr[m.joint(j).id]) for j in ARM_JOINTS]
     gadr = int(m.jnt_qposadr[m.joint(GRIPPER_JOINT).id])
+    grip_adr, grip_rows = gripper_linkage(m, d) if settled else ([gadr], None)
     episodes = {e["episode_index"]: e for e in pq.read_table(dataset / "meta/episodes/chunk-000/file-000.parquet").to_pylist()}
     tables: dict[int, object] = {}
     frames, info = [], []
@@ -226,142 +261,126 @@ def real_frames(env, dataset: Path, picks: list[tuple[int, int]], out: Path) -> 
         state = np.asarray(tables[fi][(ep, f)], float)
         d.qpos[:] = q0
         d.qpos[qadr] = state[:6]
-        d.qpos[gadr] = env.grip_closed_q + (env.grip_open_q - env.grip_closed_q) * state[6]
+        q = env.grip_closed_q + (env.grip_open_q - env.grip_closed_q) * state[6]
+        d.qpos[grip_adr] = q if not settled else [np.interp(q, grip_rows[:, grip_adr.index(gadr)], col) for col in grip_rows.T]
         mujoco.mj_kinematics(m, d)
         frames.append(body_poses(m, d))
-        for cam in CAMERAS:
+        for cam in CAMERAS if out is not None else ():
+            if (out / f"real_{k}_{cam}.png").exists():
+                continue
             key = f"videos/observation.images.{cam}"
             video = dataset / f"{key}/chunk-{e[key + '/chunk_index']:03d}/file-{e[key + '/file_index']:03d}.mp4"
             ts = e[key + "/from_timestamp"] + f / 20.0
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{ts:.4f}", "-i", str(video), "-frames:v", "1",
                             str(out / f"real_{k}_{cam}.png")], check=True)
-        info.append({"episode": ep, "frame": f, "state": state.tolist()})
+        info.append({"episode": ep, "frame": f, "state": state.tolist(), "task": e["tasks"][0], "simulator": "ultisim"})
     d.qpos[:] = q0
     mujoco.mj_kinematics(m, d)
     return frames, info
 
 
-def table_from_photoreal(photoreal_scene: Path, base_rgb: np.ndarray, cell_m: float = 0.005) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """The real tabletop as a grid of quads on z = 0.3 mm, coloured from photoreal's back-projected real views
-    (table_left.png / table_right.png, mean where both saw a point) with its tape decal (table_decal.png) on top.
-    Pixel (row r, column c) of those images is world x = x0 + (c + 0.5) * 2 mm, y = y1 - (r + 0.5) * 2 mm
-    (project_table.py writes rows north up), bounds from table_decal.json. The colours are camera display values,
-    so they are sRGB-decoded and scaled to the luminance of the organisers' table colour `base_rgb`: they carry
-    the pattern (wood, tape, marks), the lighting and camera response stay the renderer's. Points no camera saw
-    get no quad (the organisers' table shows there), nor do cyan fixture pixels projected onto the plane."""
-    from PIL import Image
-
-    x0, y0, x1, y1 = json.loads((photoreal_scene / "table_decal.json").read_text())["bounds_xy"]
-    rgba = [np.asarray(Image.open(photoreal_scene / f"table_{n}.png"), np.float64) for n in ("left", "right", "decal")]
-    seen = [im[..., 3] > 0 for im in rgba[:2]]
-    n_seen = (seen[0].astype(float) + seen[1])[..., None]
-    col = (rgba[0][..., :3] * seen[0][..., None] + rgba[1][..., :3] * seen[1][..., None]) / np.maximum(n_seen, 1)
-    dec = rgba[2][..., 3:4] / 255.0
-    col = col * (1 - dec) + rgba[2][..., :3] * dec
-    # The fixture (cyan, standing on the table) projects onto the table plane in the median views: not table.
-    # The wood is red >= blue everywhere; bluer texels are fixture (or sky reflections), dropped.
-    cyan = col[..., 2] > col[..., 0] + 8
-    ok = ((n_seen[..., 0] > 0) & ~cyan) | (dec[..., 0] > 0)
-    v = col / 255.0
-    lin = np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
-    lum = lambda c: c @ np.array([0.2126, 0.7152, 0.0722])
-    lin *= lum(base_rgb) / np.median(lum(lin[ok]))
-    h, w = ok.shape
-    step = max(1, int(round(cell_m / 0.002)))
-    rows, cols = np.arange(0, h - step, step), np.arange(0, w - step, step)
-    pos, nrm, rgb = [], [], []
-    for r in rows:
-        for c in cols:
-            if not ok[r:r + step + 1, c:c + step + 1].all():
-                continue
-            corners = [(r, c), (r, c + step), (r + step, c + step), (r + step, c)]
-            P = [[x0 + (cc + 0.5) * 0.002, y1 - (rr + 0.5) * 0.002, 0.0003] for rr, cc in corners]
-            for k in (0, 2, 1, 0, 3, 2):  # counter-clockwise seen from +z
-                pos.append(P[k]); nrm.append([0.0, 0.0, 1.0]); rgb.append(lin[corners[k]])
-    return np.array(pos), np.array(nrm), np.array(rgb)
+def read_versioned(path: Path) -> dict:
+    d = json.loads(path.read_text())
+    if int(d["format_version"]) != 1:
+        raise ValueError(f"{path}: format_version {d['format_version']}, this reader knows 1")
+    return d
 
 
-def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, int]],
-           photoreal_scene: Path | None = None, real_fit: Path | None = None) -> None:
-    """real_fit: benchmarks/real_fit.json (appearance fitted on real frames): calibrated side cameras, fitted light
-    intensities and camera response, and the real tabletop when its `table` lever is on."""
-    fit = json.loads(real_fit.read_text()) if real_fit is not None else None
-    if fit is not None and fit["levers"]["table"]:
-        assert photoreal_scene is not None, "real_fit wants the real tabletop: pass --photoreal-table"
-    elif fit is not None:
-        photoreal_scene = None
+def xyaxes_quat(ax: list[float]) -> list[float]:
+    x, y = np.asarray(ax[:3], float), np.asarray(ax[3:], float)
+    x /= np.linalg.norm(x)
+    y -= x * (x @ y)
+    y /= np.linalg.norm(y)
+    m = np.stack([x, y, np.cross(x, y)], 1)
+    w = np.sqrt(max(1e-12, 1 + m.trace())) / 2
+    q = np.array([w, (m[2, 1] - m[1, 2]) / (4 * w), (m[0, 2] - m[2, 0]) / (4 * w), (m[1, 0] - m[0, 1]) / (4 * w)])
+    return (q / np.linalg.norm(q)).tolist()
+
+
+def measured_cameras(body_names: list[str]) -> dict:
+    """photoreal/measured/cameras.json in our camera format: world-fixed side cameras, wrist on its mount body."""
+    cams = read_versioned(MEASURED / "cameras.json")["cameras"]
+    out = {n: {"body": 0, "pos": cams[n]["pos"], "quat": xyaxes_quat(cams[n]["xyaxes"]), "fovy": cams[n]["fovy"]}
+           for n in ("left", "right")}
+    w = cams["wrist"]
+    out["wrist"] = {"body": body_names.index(w["mount_body"].split()[0]), "pos": w["pos"], "quat": w["quat_wxyz"],
+                    "fovy": w["fovy"]}
+    return out
+
+
+def export(out: Path, demo: int, dataset: Path | None, picks: list[tuple[int, int]], fit: dict,
+           off: tuple[str, ...] = (), images: bool = True) -> dict:
+    """fit: benchmarks/real_fit.json (light_weights, emission, exposure_rgb)."""
+    assert set(off) <= set(PARTS), off
     out.mkdir(parents=True, exist_ok=True)
+    QPOS.clear()
     env = make_env()
     m, d = env.model, env.data
-    blob, geoms = [], []
-    tri_offset = 0
-    for g in visible_geoms(m):
-        pos, nrm, col = geom_triangles(m, g)
-        mat = int(m.geom_matid[g])
-        rgba = (m.mat_rgba[mat] if mat >= 0 else m.geom_rgba[g]).tolist()
-        blob.append(np.hstack([pos, nrm, col]).astype("<f4"))
-        n_tri = len(pos) // 3
-        geoms.append({"name": m.geom(g).name, "body": int(m.geom_bodyid[g]), "pos": m.geom_pos[g].tolist(),
-                      "quat": m.geom_quat[g].tolist(), "rgba": rgba, "tri_offset": tri_offset, "n_tri": n_tri,
-                      "specular": float(m.mat_specular[mat]) if mat >= 0 else 0.5,
-                      "shininess": float(m.mat_shininess[mat]) if mat >= 0 else 0.5})
-        tri_offset += n_tri
-    if photoreal_scene is not None:
-        table = next(g for g in visible_geoms(m) if m.geom(g).name == "table")
-        pos, nrm, col = table_from_photoreal(photoreal_scene, vertex_colors(m, table, None)[0])
-        blob.append(np.hstack([pos, nrm, col]).astype("<f4"))
-        geoms.append({"name": "table_top_real", "body": 0, "pos": [0.0, 0.0, 0.0], "quat": [1.0, 0.0, 0.0, 0.0],
-                      "rgba": [1.0, 1.0, 1.0, 1.0], "tri_offset": tri_offset, "n_tri": len(pos) // 3,
-                      "specular": float(m.mat_specular[m.geom_matid[table]]), "shininess": float(m.mat_shininess[m.geom_matid[table]])})
-        tri_offset += len(pos) // 3
-    (out / "tris.bin").write_bytes(np.concatenate(blob).tobytes())
+    body_names = [m.body(b).name for b in range(m.nbody)]
+    geoms, tri_offset = [], 0
+    with open(out / "tris.bin", "wb") as f:
+        for g in visible_geoms(m):
+            tris, mat, name = geom_triangles(m, g), int(m.geom_matid[g]), m.geom(g).name
+            f.write(np.hstack(tris).astype("<f4").tobytes())
+            geoms.append({"name": name, "body": int(m.geom_bodyid[g]), "pos": m.geom_pos[g].tolist(),
+                          "quat": m.geom_quat[g].tolist(), "tri_offset": tri_offset, "n_tri": len(tris[0]) // 3,
+                          "specular": float(m.mat_specular[mat]) if mat >= 0 else 0.5,
+                          "shininess": float(m.mat_shininess[mat]) if mat >= 0 else 0.5,
+                          "emission": fit["emission"] if name.startswith("room_") and "room" not in off else 0.0})
+            tri_offset += len(tris[0]) // 3
     cams = {}
     for name in CAMERAS:
         c = m.camera(name).id
         cams[name] = {"body": int(m.cam_bodyid[c]), "pos": m.cam_pos[c].tolist(), "quat": m.cam_quat[c].tolist(),
                       "fovy": float(m.cam_fovy[c])}
+    if "cameras" not in off:
+        cams = measured_cameras(body_names)
     frames = demo_frames(env, demo)
     source = [{"demo": t} for t in range(demo)]
     if dataset is not None:
-        rf, info = real_frames(env, dataset, picks, out)
+        rf, info = real_frames(env, dataset, picks, out if images else None, "gripper" not in off)
         frames += rf
-        source += [{"real": k, **i} for k, i in enumerate(info)]
+        source += info
     base = m.body("base_link").id
     arm = {"base_body": base, "base_world": [*d.xpos[base].tolist(), *d.xquat[base].tolist()],
            "bodies": [m.body(b).id for b in ARM_BODIES],
            "qpos_adr": [int(m.jnt_qposadr[m.joint(j).id]) for j in ARM_JOINTS],
            "gripper_base": m.body("gripper/base").id}
-    # Active lights as rc_engine leaves them for this room (world-fixed, directional in this model), the
-    # headlight, and MuJoCo's shadow settings.
+    # Active lights as rc_engine leaves them for this room (world-fixed, directional in this model) and the headlight.
     lights = []
     for i in range(m.nlight):
         if not m.light_active[i]:
             continue
         assert m.light_bodyid[i] == 0 and int(m.light_type[i]) == int(mujoco.mjtLightType.mjLIGHT_DIRECTIONAL), \
             f"light {i}: only world-fixed directional lights are exported"
-        lights.append({"dir": d.light_xdir[i].tolist(), "pos": d.light_xpos[i].tolist(),
-                       "ambient": m.light_ambient[i].tolist(), "diffuse": m.light_diffuse[i].tolist(),
-                       "specular": m.light_specular[i].tolist(), "castshadow": bool(m.light_castshadow[i])})
+        lights.append({"dir": d.light_xdir[i].tolist(), "ambient": m.light_ambient[i].tolist(),
+                       "diffuse": m.light_diffuse[i].tolist(), "specular": m.light_specular[i].tolist()})
     hl = m.vis.headlight
     lighting = {"lights": lights, "headlight": {"ambient": hl.ambient.tolist(), "diffuse": hl.diffuse.tolist(),
-                                                "specular": hl.specular.tolist(), "active": bool(hl.active)},
-                "center": m.stat.center.tolist(), "extent": float(m.stat.extent),
-                "shadowclip": float(m.vis.map.shadowclip), "shadowsize": int(m.vis.quality.shadowsize)}
+                                                "specular": hl.specular.tolist(), "active": bool(hl.active)}}
     scene = {
-        "task": PUBLIC_IDS[0], "lighting": lighting, "real_fit": str(real_fit) if real_fit else None, "seed": 0, "room": ROOM, "n_bodies": int(m.nbody), "geoms": geoms, "cameras": cams,
-        "body_names": [m.body(b).name for b in range(m.nbody)],
+        "task": PUBLIC_IDS[0], "lighting": lighting, "seed": 0, "room": ROOM, "n_bodies": int(m.nbody), "geoms": geoms, "cameras": cams,
+        "body_names": body_names,
         "body_parent": [int(m.body_parentid[b]) for b in range(m.nbody)], "arm": arm,
         "znear": float(m.vis.map.znear * m.stat.extent), "zfar": float(m.vis.map.zfar * m.stat.extent),
         "frames": frames, "qpos": QPOS, "frame_source": source,
     }
-    if fit is not None:
-        from real_fidelity import apply_fit, calibrate_cameras
-        if fit["levers"]["cameras"] == "calibrated":
-            calibrate_cameras(scene)
-        apply_fit(scene, fit["light_weights"] if fit["levers"]["fit_lights"] else [1.0] * len(fit["light_weights"]),
-                  fit["camera_response"] if fit["levers"]["response"] else None)
+    # Fitted light weights: w[0] scales every ambient term, w[1 + i] the direct term of light i (headlight first).
+    direct = ([lighting["headlight"]] if hl.active else []) + lights
+    w = fit["light_weights"] if "lights" not in off else [1.0] * (1 + len(direct))
+    assert len(w) == 1 + len(direct), "light weights do not match the scene's lights"
+    for l in [lighting["headlight"]] + lights:
+        l["ambient"] = [v * w[0] for v in l["ambient"]]
+    for l, wi in zip(direct, w[1:]):
+        l["diffuse"], l["specular"] = [v * wi for v in l["diffuse"]], [v * wi for v in l["specular"]]
+    if "camera" not in off:
+        # photoreal's camera model per camera, verbatim, with the exposure gains its file asks each renderer to refit.
+        scene["camera_model"] = {"exposure_rgb": fit["exposure_rgb"], "cameras": read_versioned(MEASURED / "camera_model.json")["cameras"]}
+        for c in scene["camera_model"]["cameras"].values() if "auto" in off else ():
+            c["auto"].update(alpha=0.0, beta_r=0.0, beta_b=0.0)
     (out / "scene.json").write_text(json.dumps(scene))
-    print(f"{len(geoms)} geoms, {tri_offset} triangles, {len(frames)} frames -> {out}")
+    print(f"{len(geoms)} geoms, {tri_offset} triangles, {len(frames)} frames -> {out}", file=sys.stderr)
+    return scene
 
 
 if __name__ == "__main__":
@@ -370,11 +389,13 @@ if __name__ == "__main__":
     ap.add_argument("--demo", type=int, default=64)
     ap.add_argument("--real", type=Path, default=None)
     ap.add_argument("--picks", default="0:40,0:120,10:60,30:100")
-    ap.add_argument("--photoreal-table", type=Path, default=None,
-                    help="photoreal web/assets/scene: add the real tabletop texture (read only)")
-    ap.add_argument("--real-fit", type=Path, default=Path(__file__).resolve().parent / "real_fit.json",
-                    help="appearance fitted on real frames (default benchmarks/real_fit.json)")
-    ap.add_argument("--no-real-fit", action="store_true", help="MuJoCo's cameras, lights and linear output")
+    ap.add_argument("--episode", type=int, default=None, help="every frame of this real episode, poses only")
+    ap.add_argument("--mujoco-look", action="store_true", help="the organisers' cameras, lights and linear output")
     a = ap.parse_args()
-    export(a.out, a.demo, a.real, [tuple(int(x) for x in p.split(":")) for p in a.picks.split(",")], a.photoreal_table,
-           None if a.no_real_fit else a.real_fit)
+    picks = [tuple(int(x) for x in p.split(":")) for p in a.picks.split(",")]
+    if a.episode is not None:
+        import pyarrow.parquet as pq
+        length = next(e["length"] for e in pq.read_table(a.real / "meta/episodes/chunk-000/file-000.parquet").to_pylist()
+                      if e["episode_index"] == a.episode)
+        picks = [(a.episode, f) for f in range(length)]
+    export(a.out, a.demo, a.real, picks, json.loads(REAL_FIT.read_text()), PARTS if a.mujoco_look else (), a.episode is None)

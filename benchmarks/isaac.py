@@ -1,7 +1,7 @@
 """Isaac Sim side of UltiBench: fits and scores isaac_default and isaac_tuned on every case, through a pool of
-benchmarks/isaac_merged_worker.py servers (one Kit process each, each pinned to its own core).
+benchmarks/isaac_worker.py servers (one Kit process each, each pinned to its own core).
 
-    python benchmarks/isaac_merged.py PACK OUT_JSON [--subset N] [--cases a,b] [--servers 8] [--eval-cache FILE]
+    python benchmarks/isaac.py PACK OUT_JSON [--subset N] [--cases a,b] [--servers 8] [--eval-cache FILE]
 
 --eval-cache appends every phase 1 evaluation (job and result) to FILE and reads it back on start, so a run on a
 preemptible GPU container resumes where it stopped; the exclusive test replay of phase 2 is never cached.
@@ -20,7 +20,7 @@ The searches run their candidates in parallel over the servers (same result as s
 A diverged run scores +inf and is logged in "tried".
 
 Phases: (1) every case fits and scores train / holdout concurrently over the pool (contended: no speed is
-reported from it); (2) one server alone, every Kit thread pinned to ultibench_merged.latency_cores(), re-runs each
+reported from it); (2) one server alone, every Kit thread pinned to ultibench.latency_cores(), re-runs each
 frozen fit on the test split: the scores and the per-trial latency; (3) the PhysX GPU batch.
 """
 from __future__ import annotations
@@ -43,10 +43,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ultibench_merged import PARTS, latency_cores, load_pack, uc_json  # noqa: E402
+from ultibench import PARTS, latency_cores, load_pack, uc_json  # noqa: E402
 import ultibench_cases as uc  # noqa: E402
 
-WORKER = Path(__file__).resolve().parent / "isaac_merged_worker.py"
+WORKER = Path(__file__).resolve().parent / "isaac_worker.py"
 ISAAC_DEFAULT: dict[str, object] = {"timestep": 0.002, "solver": None, "pos_iters": None, "vel_iters": None,
                                     "contact_offset": None, "rest_offset": None}
 ISAAC_TUNE_SPACE: dict[str, list] = {"timestep": [0.0005, 0.001, 0.002, 0.005], "solver": ["TGS", "PGS"],

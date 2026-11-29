@@ -11,3 +11,4 @@ benchmarks/ultibench_pack.json.gz
 MUJOCO_LOG.TXT
 /render/target
 /target-fast-main
+/render/target-fast

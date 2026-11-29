@@ -24,27 +24,49 @@ pub struct GeomDesc {
     /// MuJoCo material specular and shininess (Blinn exponent 128 * shininess).
     pub specular: f64,
     pub shininess: f64,
+    /// > 0: unlit, radiance = colour * emission (the room scans carry their own baked light).
+    #[serde(default)]
+    pub emission: f64,
 }
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct LightDesc {
     /// Direction the light travels (world); every exported light is directional and world-fixed.
     pub dir: [f64; 3],
-    /// Light position: MuJoCo starts a directional light's shadow box here (the near plane), so geometry
-    /// behind the light (the room ceiling) casts no shadow.
-    pub pos: [f64; 3],
     pub ambient: [f64; 3],
     pub diffuse: [f64; 3],
     pub specular: [f64; 3],
-    pub castshadow: bool,
 }
 
-/// c = gain * (Y + saturation (lin - Y)) + black on linear light (Y: Rec.709 luma), clamped, then sRGB encoded.
 #[derive(Deserialize, Clone, Debug)]
-pub struct ResponseDesc {
-    pub gain: [f64; 3],
+pub struct AutoDesc {
+    pub alpha: f64,
+    pub beta_r: f64,
+    pub beta_b: f64,
+    pub ref_luma: f64,
+    pub ref_rg: f64,
+    pub ref_bg: f64,
+}
+
+/// One camera of photoreal/measured/camera_model.json (`cameras.<name>`, copied verbatim by the exporter; its
+/// optics and noise fields are ignored).
+#[derive(Deserialize, Clone, Debug)]
+pub struct CameraDesc {
+    pub relative_gain: [f64; 3],
     pub saturation: f64,
-    pub black: [f64; 3],
+    pub black: f64,
+    pub auto: AutoDesc,
+}
+
+/// photoreal's camera model (camera/apply_camera.py stages 1 to 3): on linear radiance,
+/// l = clamp(lin * exposure_rgb * relative_gain * auto_rgb, 0, 1), l' = black + (1 - black) l,
+/// c = Y + saturation (l' - Y), then sRGB encoding. auto_rgb is the partial auto exposure and grey-world white
+/// balance from a 12 x 7 grid of the frame's radiance.
+#[derive(Deserialize, Clone, Debug)]
+pub struct CameraModelDesc {
+    /// The renderer-dependent gains (photoreal's renderer_calibration, refitted on our radiance).
+    pub exposure_rgb: [f64; 3],
+    pub cameras: std::collections::BTreeMap<String, CameraDesc>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -55,16 +77,11 @@ pub struct HeadlightDesc {
     pub active: bool,
 }
 
-/// MuJoCo's lights for the room as rc_engine sets them, and its shadow box (half size shadowclip * extent
-/// around the model centre).
+/// MuJoCo's lights for the room as rc_engine sets them (no shadows: on real frames they did not pay).
 #[derive(Deserialize, Clone, Debug)]
 pub struct LightingDesc {
     pub lights: Vec<LightDesc>,
     pub headlight: HeadlightDesc,
-    pub center: [f64; 3],
-    pub extent: f64,
-    pub shadowclip: f64,
-    pub shadowsize: u32,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -92,10 +109,9 @@ pub struct ArmDesc {
 pub struct SceneDesc {
     pub n_bodies: usize,
     pub lighting: LightingDesc,
-    /// Fitted camera response per camera name (benchmarks/real_fidelity.py). Absent: the renderer writes its
-    /// linear light values directly, as MuJoCo does.
+    /// The camera model applied to the radiance image. Absent: linear light values, as MuJoCo writes.
     #[serde(default)]
-    pub camera_response: Option<std::collections::BTreeMap<String, ResponseDesc>>,
+    pub camera_model: Option<CameraModelDesc>,
     pub body_names: Vec<String>,
     pub body_parent: Vec<usize>,
     pub arm: ArmDesc,
@@ -107,6 +123,9 @@ pub struct SceneDesc {
     pub zfar: f64,
     /// Per frame: n_bodies x (x, y, z, qw, qx, qy, qz) world poses.
     pub frames: Vec<Vec<f64>>,
+    /// Per frame: where it comes from (a demo index, or a real episode, frame, joint state and task).
+    #[serde(default)]
+    pub frame_source: Vec<serde_json::Value>,
 }
 
 #[repr(C)]
@@ -402,9 +421,6 @@ pub struct RenderConfig {
     pub max_atlas: u32,
     /// Draw deduplicated indexed vertices (post-transform vertex reuse) instead of a triangle soup.
     pub indexed: bool,
-    pub lighting: Lighting,
-    /// Shadow map side in pixels, one map per (environment, shadow-casting light); 0 turns shadows off.
-    pub shadow_size: u32,
     /// Render every light term (All) or one only, for fitting light intensities (images are linear in them).
     pub solo: Solo,
 }
@@ -414,53 +430,20 @@ pub enum Solo {
     All,
     /// The ambient terms only.
     Ambient,
+    /// The emissive geoms only.
+    Emission,
     /// The direct term of light i (0 = headlight when active, then the scene lights in order).
     Light(u32),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lighting {
-    /// Headlight-like Lambert plus a fixed light from above (no scene lights).
-    Legacy,
-    /// MuJoCo's headlight and scene lights with Blinn specular.
-    MuJoCo,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct LightGpu {
-    vp: [[f32; 4]; 4],
     dir: [f32; 4],
     ambient: [f32; 4],
     diffuse: [f32; 4],
     specular: [f32; 4],
     info: [f32; 4],
-}
-
-/// Orthographic view-projection of a directional light's shadow box: from the light position `eye` along
-/// `dir`, half width `half`, depth 0 .. 4 half; wgpu depth range [0, 1].
-pub fn directional_shadow_vp(dir: [f64; 3], eye: [f64; 3], half: f64) -> M4 {
-    let n = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
-    let z = [-dir[0] / n, -dir[1] / n, -dir[2] / n];
-    let up = if z[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
-    let cross = |a: [f64; 3], b: [f64; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    let x = cross(up, z);
-    let xn = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
-    let x = [x[0] / xn, x[1] / xn, x[2] / xn];
-    let y = cross(z, x);
-    let mut cam = [[0.0; 4]; 4];
-    for i in 0..3 {
-        cam[i] = [x[i], y[i], z[i], eye[i]];
-    }
-    cam[3][3] = 1.0;
-    let far = 4.0 * half;
-    let proj = [
-        [1.0 / half, 0.0, 0.0, 0.0],
-        [0.0, 1.0 / half, 0.0, 0.0],
-        [0.0, 0.0, -1.0 / far, 0.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ];
-    mul(&proj, &rigid_inv(&cam))
 }
 
 #[repr(C)]
@@ -509,17 +492,17 @@ pub struct Renderer {
     light_layout: wgpu::BindGroupLayout,
     mats: wgpu::Buffer,
     lights: wgpu::Buffer,
-    shadow_cmp: wgpu::Sampler,
-    /// 1x1 single-layer map bound when shadows are off.
-    no_shadow: wgpu::TextureView,
-    shadow_pipeline: wgpu::RenderPipeline,
-    shadow_layout: wgpu::BindGroupLayout,
-    shadow_vp: wgpu::Buffer,
-    shadow_params: wgpu::Buffer,
-    /// Shadow-casting lights.
-    n_shadow: u32,
-    response: wgpu::Buffer,
+    /// Radiance -> 8-bit image (post.wgsl): the per-tile grid means, then the camera model.
+    stats_pipeline: wgpu::RenderPipeline,
+    post_pipeline: wgpu::RenderPipeline,
+    post_layout: wgpu::BindGroupLayout,
+    post_cam_layout: wgpu::BindGroupLayout,
+    post_cams: wgpu::Buffer,
+    camera: bool,
 }
+
+/// Linear radiance of the main pass and the per-tile grid means.
+const RADIANCE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH_OUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -528,6 +511,8 @@ const ZBUF_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 struct Atlas {
     tiles_x: u32,
     tiles_y: u32,
+    radiance: wgpu::Texture,
+    stats: wgpu::Texture,
     color: wgpu::Texture,
     depth_out: wgpu::Texture,
     zbuf: wgpu::Texture,
@@ -596,23 +581,6 @@ impl Renderer {
             entries: &[
                 storage(0),
                 storage(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                    count: None,
-                },
-                storage(4),
             ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -639,7 +607,7 @@ impl Renderer {
                 compilation_options: Default::default(),
                 targets: &[
                     Some(wgpu::ColorTargetState {
-                        format: COLOR_FORMAT,
+                        format: RADIANCE_FORMAT,
                         blend: None,
                         write_mask: wgpu::ColorWrites::ALL,
                     }),
@@ -682,69 +650,106 @@ impl Renderer {
         });
         // Lights: the headlight first (direction set per camera in the shader), then the scene lights.
         let lt = &scene.desc.lighting;
-        let half = lt.shadowclip * lt.extent;
         let f3 = |v: [f64; 3]| [v[0] as f32, v[1] as f32, v[2] as f32, 0.0];
         let mut lights = Vec::new();
         let hl = &lt.headlight;
         if hl.active {
-            lights.push(LightGpu { vp: [[0.0; 4]; 4], dir: [0.0; 4], ambient: f3(hl.ambient), diffuse: f3(hl.diffuse), specular: f3(hl.specular), info: [-1.0, 0.0, 1.0, 0.0] });
+            lights.push(LightGpu { dir: [0.0; 4], ambient: f3(hl.ambient), diffuse: f3(hl.diffuse), specular: f3(hl.specular), info: [0.0, 0.0, 1.0, 0.0] });
         }
-        let mut shadow_vps = Vec::new();
         for l in &lt.lights {
-            let vp = directional_shadow_vp(l.dir, l.pos, half);
-            let slot = if l.castshadow {
-                shadow_vps.push(gpu_mat(&vp));
-                shadow_vps.len() as f32 - 1.0
-            } else {
-                -1.0
-            };
-            lights.push(LightGpu { vp: gpu_mat(&vp), dir: f3(l.dir), ambient: f3(l.ambient), diffuse: f3(l.diffuse), specular: f3(l.specular), info: [slot, 0.0, 0.0, 0.0] });
-        }
-        let n_shadow = shadow_vps.len() as u32;
-        for l in &mut lights {
-            l.info[1] = n_shadow as f32;
+            lights.push(LightGpu { dir: f3(l.dir), ambient: f3(l.ambient), diffuse: f3(l.diffuse), specular: f3(l.specular), info: [0.0; 4] });
         }
         let n_lights = lights.len() as u32;
         if lights.is_empty() {
             lights.push(LightGpu::zeroed());
         }
-        if shadow_vps.is_empty() {
-            shadow_vps.push([[0.0; 4]; 4]);
-        }
         let solo_bits = match cfg.solo {
             Solo::All => 0,
             Solo::Ambient => 4 | (255 << 8),
+            Solo::Emission => 4 | (254 << 8),
             Solo::Light(i) => {
-                assert!(i < 255, "solo light index {i}");
+                assert!(i < 254, "solo light index {i}");
                 4 | (i << 8)
             }
         };
-        let responses: Vec<[f32; 8]> = match &scene.desc.camera_response {
-            Some(map) => scene
+        let flags = solo_bits;
+        // Post pass, per camera: gains, then saturation, black, alpha, ref_luma, then beta_r, beta_b, ref_rg, ref_bg.
+        let cm = scene.desc.camera_model.as_ref().filter(|_| cfg.solo == Solo::All);
+        let cams_data: Vec<f32> = match cm {
+            Some(m) => scene
                 .cam_names
                 .iter()
-                .map(|c| {
-                    let r = map.get(c).unwrap_or_else(|| panic!("camera_response has no camera {c}"));
-                    let g = r.gain.map(|v| v as f32);
-                    let b = r.black.map(|v| v as f32);
-                    [g[0], g[1], g[2], r.saturation as f32, b[0], b[1], b[2], 0.0]
+                .flat_map(|name| {
+                    let c = m.cameras.get(name).unwrap_or_else(|| panic!("camera_model has no camera {name}"));
+                    let g: [f64; 3] = std::array::from_fn(|k| m.exposure_rgb[k] * c.relative_gain[k]);
+                    let a = &c.auto;
+                    [g[0], g[1], g[2], 0.0, c.saturation, c.black, a.alpha, a.ref_luma, a.beta_r, a.beta_b, a.ref_rg, a.ref_bg].map(|v| v as f32)
                 })
                 .collect(),
-            None => vec![[0.0; 8]],
+            None => vec![0.0; 12],
         };
-        let response_bit = if scene.desc.camera_response.is_some() && cfg.solo == Solo::All { 8 } else { 0 };
-        let flags = u32::from(cfg.lighting == Lighting::MuJoCo) | (u32::from(cfg.shadow_size > 0 && n_shadow > 0) << 1) | solo_bits | response_bit;
-        let response_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("response"),
-            contents: bytemuck::cast_slice(&responses),
+        let post_cams = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("post cameras"),
+            contents: bytemuck::cast_slice(&cams_data),
             usage: wgpu::BufferUsages::STORAGE,
         });
+        let float_tex = |b: u32| wgpu::BindGroupLayoutEntry {
+            binding: b,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let post_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post"),
+            entries: &[
+                float_tex(0),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    count: None,
+                },
+            ],
+        });
+        let post_cam_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post cameras"),
+            entries: &[storage(0), float_tex(1)],
+        });
+        let post_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("post"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()),
+        });
+        let post_pass = |entry: &str, layouts: &[&wgpu::BindGroupLayout], format: wgpu::TextureFormat| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: layouts, push_constant_ranges: &[] });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &post_module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState {
+                    module: &post_module,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+        let stats_pipeline = post_pass("fs_stats", &[&post_layout], RADIANCE_FORMAT);
+        let post_pipeline = post_pass("fs_post", &[&post_layout, &post_cam_layout], COLOR_FORMAT);
         let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("params"),
             contents: bytemuck::cast_slice(&[scene.desc.geoms.len() as u32, scene.cam_names.len() as u32, n_lights, flags]),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let mats_data: Vec<[f32; 4]> = scene.desc.geoms.iter().map(|g| [g.specular as f32, g.shininess as f32, 0.0, 0.0]).collect();
+        let mats_data: Vec<[f32; 4]> = scene.desc.geoms.iter().map(|g| [g.specular as f32, g.shininess as f32, g.emission as f32, 0.0]).collect();
         let mats = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mats"),
             contents: bytemuck::cast_slice(&mats_data),
@@ -754,77 +759,6 @@ impl Renderer {
             label: Some("lights"),
             contents: bytemuck::cast_slice(&lights),
             usage: wgpu::BufferUsages::STORAGE,
-        });
-        let shadow_cmp = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("shadow compare"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            ..Default::default()
-        });
-        let no_shadow = Self::shadow_texture(&device, 1, 1)
-            .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-        let shadow_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("shadow"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shadow.wgsl").into()),
-        });
-        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shadow"),
-            entries: &[
-                storage(0),
-                storage(1),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                    count: None,
-                },
-            ],
-        });
-        let shadow_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: None,
-            bind_group_layouts: &[&shadow_layout],
-            push_constant_ranges: &[],
-        });
-        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow"),
-            layout: Some(&shadow_pl),
-            vertex: wgpu::VertexState {
-                module: &shadow_module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    // Same buffer as the main pass: position at byte 0, geom index at byte 36.
-                    attributes: &[
-                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
-                        wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 36, shader_location: 3 },
-                    ],
-                }],
-            },
-            fragment: None,
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: ZBUF_FORMAT,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: Default::default(),
-                bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
-            }),
-            multisample: Default::default(),
-            multiview: None,
-            cache: None,
-        });
-        let shadow_vp = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("shadow vp"),
-            contents: bytemuck::cast_slice(&shadow_vps),
-            usage: wgpu::BufferUsages::STORAGE,
-        });
-        let shadow_params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("shadow params"),
-            contents: bytemuck::cast_slice(&[scene.desc.geoms.len() as u32, n_shadow.max(1), 0, 0]),
-            usage: wgpu::BufferUsages::UNIFORM,
         });
         Ok(Self {
             cfg,
@@ -841,75 +775,13 @@ impl Renderer {
             light_layout,
             mats,
             lights: lights_buf,
-            shadow_cmp,
-            no_shadow,
-            shadow_pipeline,
-            shadow_layout,
-            shadow_vp,
-            shadow_params,
-            n_shadow,
-            response: response_buf,
+            stats_pipeline,
+            post_pipeline,
+            post_layout,
+            post_cam_layout,
+            post_cams,
+            camera: cm.is_some(),
         })
-    }
-
-    fn shadow_texture(device: &wgpu::Device, size: u32, layers: u32) -> wgpu::Texture {
-        device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow maps"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: layers },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: ZBUF_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        })
-    }
-
-    /// Render the shadow maps of every (environment, shadow-casting light) into one texture array.
-    fn render_shadows(&self, mbuf: &wgpu::Buffer, n_envs: usize) -> wgpu::TextureView {
-        let layers = n_envs as u32 * self.n_shadow;
-        let tex = Self::shadow_texture(&self.device, self.cfg.shadow_size, layers);
-        let sbind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &self.shadow_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: mbuf.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: self.shadow_vp.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: self.shadow_params.as_entire_binding() },
-            ],
-        });
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        for layer in 0..layers {
-            let view = tex.create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: layer,
-                array_layer_count: Some(1),
-                ..Default::default()
-            });
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("shadow"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-            pass.set_pipeline(&self.shadow_pipeline);
-            pass.set_bind_group(0, &sbind, &[]);
-            pass.set_vertex_buffer(0, self.vbuf.slice(..));
-            match &self.ibuf {
-                Some(ib) => {
-                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..self.n_vertices, 0, layer..layer + 1);
-                }
-                None => pass.draw(0..self.n_vertices, layer..layer + 1),
-            }
-        }
-        self.queue.submit([enc.finish()]);
-        tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() })
     }
 
     fn atlas(&self, n_tiles: u32) -> Atlas {
@@ -919,7 +791,7 @@ impl Renderer {
         let tiles_x = n_tiles.min(max_x);
         let tiles_y = n_tiles.div_ceil(tiles_x).min(max_y);
         let size = wgpu::Extent3d { width: tiles_x * w, height: tiles_y * h, depth_or_array_layers: 1 };
-        let tex = |format, usage| {
+        let tex_sized = |size, format, usage| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
                 size,
@@ -931,6 +803,8 @@ impl Renderer {
                 view_formats: &[],
             })
         };
+        let tex = |format, usage| tex_sized(size, format, usage);
+        let sampled = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let out_usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
         let row_bytes = (size.width * 4).div_ceil(256) * 256;
         let buf = |label| {
@@ -944,6 +818,8 @@ impl Renderer {
         Atlas {
             tiles_x,
             tiles_y,
+            radiance: tex(RADIANCE_FORMAT, sampled),
+            stats: tex_sized(wgpu::Extent3d { width: tiles_x, height: tiles_y, depth_or_array_layers: 1 }, RADIANCE_FORMAT, sampled),
             color: tex(COLOR_FORMAT, out_usage),
             depth_out: tex(DEPTH_OUT_FORMAT, out_usage),
             zbuf: tex(ZBUF_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT),
@@ -1021,20 +897,12 @@ impl Renderer {
             contents: bytemuck::cast_slice(&tiles),
             usage: wgpu::BufferUsages::STORAGE,
         });
-        let shadow_view = if self.cfg.shadow_size > 0 && self.n_shadow > 0 && self.cfg.lighting == Lighting::MuJoCo {
-            Some(self.render_shadows(&mbuf, frames.len()))
-        } else {
-            None
-        };
         let light_bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.light_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: self.mats.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 1, resource: self.lights.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(shadow_view.as_ref().unwrap_or(&self.no_shadow)) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.shadow_cmp) },
-                wgpu::BindGroupEntry { binding: 4, resource: self.response.as_entire_binding() },
             ],
         });
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1062,7 +930,7 @@ impl Renderer {
         for (first, count) in units {
             let mut enc = self.device.create_command_encoder(&Default::default());
             {
-                let cv = atlas.color.create_view(&Default::default());
+                let cv = atlas.radiance.create_view(&Default::default());
                 let dv = atlas.depth_out.create_view(&Default::default());
                 let zv = atlas.zbuf.create_view(&Default::default());
                 let mut color_targets = vec![Some(wgpu::RenderPassColorAttachment {
@@ -1118,6 +986,56 @@ impl Renderer {
                         }
                     }
                 }
+            }
+            // Radiance -> 8-bit image: the grid means per tile (auto exposure), then the camera model.
+            {
+                let rv = atlas.radiance.create_view(&Default::default());
+                let sv = atlas.stats.create_view(&Default::default());
+                let cv = atlas.color.create_view(&Default::default());
+                let ubuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("post"),
+                    contents: bytemuck::cast_slice(&[atlas.tiles_x, w, h, first as u32, count as u32, n_cams as u32, u32::from(self.camera), 0]),
+                    usage: wgpu::BufferUsages::UNIFORM,
+                });
+                let bind0 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &self.post_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&rv) },
+                        wgpu::BindGroupEntry { binding: 1, resource: ubuf.as_entire_binding() },
+                    ],
+                });
+                let bind1 = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &self.post_cam_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: self.post_cams.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&sv) },
+                    ],
+                });
+                let full = |enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, pipeline: &wgpu::RenderPipeline, cams: Option<&wgpu::BindGroup>| {
+                    let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: None,
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                    });
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, &bind0, &[]);
+                    if let Some(c) = cams {
+                        pass.set_bind_group(1, c, &[]);
+                    }
+                    pass.draw(0..3, 0..1);
+                };
+                if self.camera {
+                    full(&mut enc, &sv, &self.stats_pipeline, None);
+                }
+                full(&mut enc, &cv, &self.post_pipeline, Some(&bind1));
             }
             if self.cfg.readback {
                 let rows = if per_tile_submit { h } else { atlas.tiles_y * h };
@@ -1340,28 +1258,25 @@ mod tests {
         let desc = SceneDesc {
             n_bodies: 2,
             lighting: LightingDesc {
-                lights: vec![LightDesc { dir: [0.3, 0.2, -1.0], pos: [-0.6, -0.4, 2.0], ambient: [0.0; 3], diffuse: [0.6; 3], specular: [0.2; 3], castshadow: true }],
+                lights: vec![LightDesc { dir: [0.3, 0.2, -1.0], ambient: [0.0; 3], diffuse: [0.6; 3], specular: [0.2; 3] }],
                 headlight: HeadlightDesc { ambient: [0.4; 3], diffuse: [0.3; 3], specular: [0.5; 3], active: true },
-                center: [0.0; 3],
-                extent: 1.0,
-                shadowclip: 1.0,
-                shadowsize: 256,
             },
-            camera_response: None,
+            camera_model: Some(test_camera_model()),
             body_names: vec!["world".into(), "box".into()],
             body_parent: vec![0, 0],
             arm: ArmDesc { base_body: 0, base_world: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], bodies: Vec::new(), qpos_adr: Vec::new(), gripper_base: 0 },
             qpos: Vec::new(),
-            geoms: vec![GeomDesc { name: "box".into(), body: 1, pos: [0.0; 3], quat: [1.0, 0.0, 0.0, 0.0], tri_offset: 0, n_tri: 12, specular: 0.5, shininess: 0.5 }],
+            geoms: vec![GeomDesc { name: "box".into(), body: 1, pos: [0.0; 3], quat: [1.0, 0.0, 0.0, 0.0], tri_offset: 0, n_tri: 12, specular: 0.5, shininess: 0.5, emission: 0.0 }],
             cameras,
             znear: 0.02,
             zfar: 10.0,
             frames: vec![frame(0.0), frame(0.08)],
+            frame_source: Vec::new(),
         };
         let scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect(), linkage: Vec::new() };
         let poses: Vec<&[f64]> = [0, 1, 1].iter().map(|&f| scene.desc.frames[f].as_slice()).collect();
         let render = |(mode, indexed)| {
-            let cfg = RenderConfig { width: 48, height: 40, mode, depth: true, readback: true, max_atlas: 100, indexed, lighting: Lighting::MuJoCo, shadow_size: 256, solo: Solo::All };
+            let cfg = RenderConfig { width: 48, height: 40, mode, depth: true, readback: true, max_atlas: 100, indexed, solo: Solo::All };
             Renderer::new(&scene, cfg).unwrap().render(&scene, &poses)
         };
         let a = render((Mode::Instanced, false));
@@ -1381,11 +1296,11 @@ mod tests {
         assert!(d > 0.4 && d < 0.55, "centre depth {d}");
     }
 
-    /// A shadow map removes exactly the shadow light's diffuse share from the floor in the shadow of a
-    /// raised square lit at 45 deg, and changes neither the open floor nor the square itself; the solo terms
-    /// add up to the full image; the camera response maps a known value as specified.
+    /// A floor under a headlight ambient and one slanted light has the expected level; the solo terms add up to
+    /// the full image; an emissive geom shows its colour times its emission and is its own solo term; the camera
+    /// model reproduces photoreal's formula (apply_camera.py stages 1 to 3) computed here from the linear image.
     #[test]
-    fn shadow_map_solo_terms_and_camera_response() {
+    fn solo_terms_emission_and_camera_model() {
         let quad = |z: f32, h: f32, n: f32| -> Vec<[f32; 3]> {
             let c = [[-h, -h, z], [h, -h, z], [h, h, z], [-h, h, z]];
             let t = if n > 0.0 { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] };
@@ -1395,12 +1310,10 @@ mod tests {
         for p in quad(0.0, 1.0, 1.0) {
             vertices.push(Vertex { pos: p, nrm: [0.0, 0.0, 1.0], col: [0.8; 3], geom: 0 });
         }
-        // The square's lift is in its geom pose, so its shadow is right only if the shadow pass reads
-        // each vertex's geom index.
         for p in quad(0.0, 0.1, 1.0) {
             vertices.push(Vertex { pos: p, nrm: [0.0, 0.0, 1.0], col: [0.8; 3], geom: 1 });
         }
-        let g = |name: &str, off: usize, z: f64| GeomDesc { name: name.into(), body: 0, pos: [0.0, 0.0, z], quat: [1.0, 0.0, 0.0, 0.0], tri_offset: off, n_tri: 2, specular: 0.0, shininess: 0.5 };
+        let g = |name: &str, off: usize, z: f64| GeomDesc { name: name.into(), body: 0, pos: [0.0, 0.0, z], quat: [1.0, 0.0, 0.0, 0.0], tri_offset: off, n_tri: 2, specular: 0.0, shininess: 0.5, emission: 0.0 };
         let mut cameras = std::collections::BTreeMap::new();
         for c in CAMERAS {
             cameras.insert(c.to_string(), CamDesc { body: 0, pos: [0.0, 0.0, 2.0], quat: [1.0, 0.0, 0.0, 0.0], fovy: 60.0 });
@@ -1408,14 +1321,10 @@ mod tests {
         let desc = SceneDesc {
             n_bodies: 1,
             lighting: LightingDesc {
-                lights: vec![LightDesc { dir: [std::f64::consts::FRAC_1_SQRT_2, 0.0, -std::f64::consts::FRAC_1_SQRT_2], pos: [-1.5, 0.0, 1.5], ambient: [0.0; 3], diffuse: [0.5; 3], specular: [0.0; 3], castshadow: true }],
+                lights: vec![LightDesc { dir: [std::f64::consts::FRAC_1_SQRT_2, 0.0, -std::f64::consts::FRAC_1_SQRT_2], ambient: [0.0; 3], diffuse: [0.5; 3], specular: [0.0; 3] }],
                 headlight: HeadlightDesc { ambient: [0.2; 3], diffuse: [0.0; 3], specular: [0.0; 3], active: true },
-                center: [0.0; 3],
-                extent: 1.0,
-                shadowclip: 1.2,
-                shadowsize: 512,
             },
-            camera_response: None,
+            camera_model: None,
             body_names: vec!["world".into()],
             body_parent: vec![0],
             arm: ArmDesc { base_body: 0, base_world: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0], bodies: Vec::new(), qpos_adr: Vec::new(), gripper_base: 0 },
@@ -1425,38 +1334,70 @@ mod tests {
             znear: 0.02,
             zfar: 10.0,
             frames: vec![vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]],
+            frame_source: Vec::new(),
         };
         let mut scene = Scene { desc, vertices, cam_names: CAMERAS.iter().map(|s| s.to_string()).collect(), linkage: Vec::new() };
         let frame = scene.desc.frames[0].clone();
-        let render_with = |scene: &Scene, shadow_size, solo| {
-            let cfg = RenderConfig { width: 64, height: 64, mode: Mode::ViewportPerTile, depth: true, readback: true, max_atlas: 256, indexed: true, lighting: Lighting::MuJoCo, shadow_size, solo };
+        let render = |scene: &Scene, solo| {
+            let cfg = RenderConfig { width: 64, height: 64, mode: Mode::ViewportPerTile, depth: true, readback: true, max_atlas: 256, indexed: true, solo };
             Renderer::new(scene, cfg).unwrap().render(scene, &[&frame])
         };
-        let render = |shadow_size| render_with(&scene, shadow_size, Solo::All);
-        let (off, on) = (render(0), render(512));
-        // Camera at z = 2 looking down (60 deg): the square (half width 0.1 at z = 0.3) images to pixels
-        // 29..35; its shadow falls on the floor at x in [0.2, 0.4], pixel column 37..43.
+        // Camera at z = 2 looking down (60 deg): the square (half width 0.1 at z = 0.3) images to pixels 29..35.
         let px = |img: &Images, x: usize, y: usize| img.rgb_tile(0)[(y * 64 + x) * 3] as i32;
         let level = |v: f32| (v * 255.0).round() as i32;
+        let all = render(&scene, Solo::All);
         let lit = level(0.8 * 0.2 + 0.8 * 0.5 * std::f32::consts::FRAC_1_SQRT_2);
-        let dark = level(0.8 * 0.2);
-        assert!((px(&off, 40, 32) - lit).abs() <= 1, "no shadows: floor {} vs {lit}", px(&off, 40, 32));
-        assert!((px(&on, 40, 32) - dark).abs() <= 1, "shadowed floor {} vs {dark}", px(&on, 40, 32));
-        assert_eq!(px(&on, 4, 32), px(&off, 4, 32), "shadow leaked onto the open floor");
-        assert_eq!(px(&on, 32, 32), px(&off, 32, 32), "the square itself is lit in both");
+        assert!((px(&all, 40, 32) - lit).abs() <= 1, "floor {} vs {lit}", px(&all, 40, 32));
         // Light fitting relies on linearity: ambient + each light rendered alone sum to the full image.
-        let parts = [Solo::Ambient, Solo::Light(0), Solo::Light(1)].map(|solo| render_with(&scene, 512, solo));
+        let parts = [Solo::Ambient, Solo::Light(0), Solo::Light(1)].map(|solo| render(&scene, solo));
         for (x, y) in [(40, 32), (4, 32), (32, 32)] {
             let sum: i32 = parts.iter().map(|p| px(p, x, y)).sum();
-            assert!((sum - px(&on, x, y)).abs() <= 2, "solo terms sum {sum} vs {} at ({x}, {y})", px(&on, x, y));
+            assert!((sum - px(&all, x, y)).abs() <= 2, "solo terms sum {sum} vs {} at ({x}, {y})", px(&all, x, y));
         }
-        // Camera response: c = gain (Y + s (lin - Y)) + black, then sRGB encoding (grey floor: Y = lin).
-        let resp = ResponseDesc { gain: [0.5, 0.5, 0.5], saturation: 1.0, black: [0.01, 0.01, 0.01] };
-        scene.desc.camera_response = Some(CAMERAS.iter().map(|c| (c.to_string(), resp.clone())).collect());
-        let mapped = render_with(&scene, 512, Solo::All);
-        let srgb = |c: f32| if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-        let want = level(srgb(0.5 * (0.8 * 0.2) + 0.01));
-        assert!((px(&mapped, 40, 32) - want).abs() <= 1, "response {} vs {want}", px(&mapped, 40, 32));
+        // Emissive square: colour 0.8 times its emission, whatever the lights; it is the solo term `Emission`.
+        scene.desc.geoms[1].emission = 0.3;
+        let lin = render(&scene, Solo::All);
+        assert_eq!(px(&lin, 32, 32), level(0.8 * 0.3));
+        assert_eq!(px(&render(&scene, Solo::Emission), 32, 32), px(&lin, 32, 32));
+        assert_eq!(px(&render(&scene, Solo::Emission), 4, 32) + px(&render(&scene, Solo::Ambient), 32, 32), 0);
+        // Camera model against the formula evaluated on the linear image (8-bit, so 2 levels of tolerance).
+        let cm = test_camera_model();
+        scene.desc.camera_model = Some(cm.clone());
+        let got = render(&scene, Solo::All);
+        let luma = |v: [f64; 3]| 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+        let srgb = |v: f64| if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        for (t, name) in CAMERAS.iter().enumerate() {
+            let c = &cm.cameras[*name];
+            let l = |x: usize, y: usize| -> [f64; 3] { std::array::from_fn(|k| lin.rgb_tile(t)[(y * 64 + x) * 3 + k] as f64 / 255.0) };
+            let mut m = [0.0; 3];
+            for j in 0..7 {
+                for i in 0..12 {
+                    let v = l(((i as f64 + 0.5) / 12.0 * 64.0) as usize, ((j as f64 + 0.5) / 7.0 * 64.0) as usize);
+                    m = std::array::from_fn(|k| m[k] + v[k] / 84.0);
+                }
+            }
+            let ae = (c.auto.ref_luma / luma(m)).powf(c.auto.alpha);
+            let wb = [(c.auto.ref_rg / (m[0] / m[1])).powf(c.auto.beta_r), 1.0, (c.auto.ref_bg / (m[2] / m[1])).powf(c.auto.beta_b)];
+            for (x, y) in [(40, 32), (4, 32), (32, 32), (20, 50)] {
+                let lp: [f64; 3] = std::array::from_fn(|k| c.black + (1.0 - c.black) * (l(x, y)[k] * cm.exposure_rgb[k] * c.relative_gain[k] * ae * wb[k]).clamp(0.0, 1.0));
+                for k in 0..3 {
+                    let want = 255.0 * srgb((luma(lp) + c.saturation * (lp[k] - luma(lp))).clamp(0.0, 1.0));
+                    let have = got.rgb_tile(t)[(y * 64 + x) * 3 + k] as f64;
+                    assert!((have - want).abs() <= 2.0, "camera model {name} ({x}, {y}) channel {k}: {have} vs {want}");
+                }
+            }
+        }
+    }
+
+    /// A camera model with distinct numbers per camera, in photoreal's ranges.
+    fn test_camera_model() -> CameraModelDesc {
+        let cam = |k: f64| CameraDesc {
+            relative_gain: [1.0 + 0.2 * k, 1.0, 1.0 - 0.1 * k],
+            saturation: 0.8 + 0.2 * k,
+            black: 0.004 * (1.0 + k),
+            auto: AutoDesc { alpha: 0.5 + 0.1 * k, beta_r: 0.3, beta_b: 0.9, ref_luma: 0.17, ref_rg: 1.5 - 0.1 * k, ref_bg: 0.6 },
+        };
+        CameraModelDesc { exposure_rgb: [0.9, 1.4, 1.7], cameras: CAMERAS.iter().enumerate().map(|(k, c)| (c.to_string(), cam(k as f64))).collect() }
     }
 
     /// photoreal (/Users/aymeric/Documents/Code/DAVE/photoreal, read only) shares our world frame: its scene

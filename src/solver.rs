@@ -149,12 +149,18 @@ pub fn cholesky_strict(a: &[f64], n: usize) -> Vec<f64> {
 /// Solves L L^T x = b in place.
 pub fn cholesky_solve(l: &[f64], x: &mut [f64], n: usize) {
     for i in 0..n {
-        let s: f64 = (0..i).map(|k| l[i * n + k] * x[k]).sum();
-        x[i] = (x[i] - s) / l[i * n + i];
+        let mut s = x[i];
+        for k in 0..i {
+            s -= l[i * n + k] * x[k];
+        }
+        x[i] = s / l[i * n + i];
     }
     for i in (0..n).rev() {
-        let s: f64 = ((i + 1)..n).map(|k| l[k * n + i] * x[k]).sum();
-        x[i] = (x[i] - s) / l[i * n + i];
+        let mut s = x[i];
+        for k in (i + 1)..n {
+            s -= l[k * n + i] * x[k];
+        }
+        x[i] = s / l[i * n + i];
     }
 }
 

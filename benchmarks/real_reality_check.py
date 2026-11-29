@@ -5,9 +5,8 @@
     env -u PYTHONPATH .venv/bin/python benchmarks/real_reality_check.py --write-fixtures # MuJoCo truth for Rust tests
 
 Writes benchmarks/results_real_reality_check.json and benchmarks/real_reality_check_splits.json.
-Also an UltiBench regime (benchmarks/ultibench_v3.py): load_reality_check_cell() and
-eval_reality_check_cell(train, test) -> (ultisim points, MuJoCo points, fit info), split mapped from UltiBench's
-regime 3 recordings (train = its first 25 bolt_to_tray recordings, the only data anything is fitted on).
+The split is mapped from the ur12e_gripper case's recordings (train = its first 25 bolt_to_tray recordings, the only
+data anything is fitted on).
 
 Each real episode replays the measured arm joints (prescribed, 20 Hz, linear in between) and the real
 gripper command (0 closed .. 1 open, zero-order hold) in
@@ -268,7 +267,7 @@ def pad_tip_min_above_table_mm() -> float:
 
 
 def ultibench_split(n_train: int = 25) -> tuple[list[str], list[str]]:
-    """UltiBench regime 3 (benchmarks/ultibench_v3.py): bolt_to_tray JSON recordings over 1 KB whose
+    """The ur12e_gripper case's recordings (benchmarks/ultibench_cases.py): bolt_to_tray JSON recordings over 1 KB whose
     command and measured opening both span 0.2, sorted; train = the first n_train (25: main f796890), test = all the
     others."""
     names = []
