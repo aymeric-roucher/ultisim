@@ -306,7 +306,7 @@ fn diff_opts() -> SolverOptions {
         "base=reference",
         "friction_passes=1",
         "adaptive_kappa=0",
-        "newton_tol_v=1e-8",
+        "newton_tol_v=1e-11",
         "max_newton=200",
         "max_kin_rounds=1000",
     ])
