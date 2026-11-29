@@ -62,13 +62,13 @@ def parse_row(s: str, lo: int, wall_i: int = 0, gap_i: int | None = None, head: 
     v = [float(x) for x in s.split()]
     t = v[tail]
     if len(v) < lo or (exact and len(v) != lo) or (mod and len(t) % mod):
-        raise ValueError(f"bad stdout row ({len(v)} floats)")
+        raise ValueError(len(v))
     return StdoutRow(wall_ms=v[wall_i], min_gap_m=0.0 if gap_i is None else v[gap_i], head=v[head], tail=t)
 
 
-def run_rows(mode: str, lines: list[str], options: dict) -> list[str]:
-    out = ultisim_bin(mode, "\n".join(lines) + "\n", options).strip().splitlines()
-    assert len(out) == len(lines), f"{mode}: {len(out)} outputs for {len(lines)} inputs"
+def run_rows(mode: str, lines: list[str], opts: dict) -> list[str]:
+    out = ultisim_bin(mode, "\n".join(lines) + "\n", opts).strip().splitlines()
+    assert len(out) == len(lines), (mode, len(out), len(lines))
     return out
 
 
@@ -330,8 +330,8 @@ def push_errors(trials: Items, finals: list[tuple[float, float, float]]) -> dict
     pos_rmse = float(np.sqrt(np.mean(np.square(pos))))
     yaw_rmse = float(np.sqrt(np.mean(np.square(yaw))))
     return {"pos_rmse_mm": pos_rmse, "yaw_rmse_deg": yaw_rmse, "score": pos_rmse + 0.5 * yaw_rmse,
-            "similarity_pct": float(np.mean(sims)), "pos_median_mm": float(np.median(pos)),
-            "n_pos_err_over_10mm": int(np.sum(np.asarray(pos) > 10.0)), "trial_err": pos}
+            "similarity_pct": sum(sims) / len(sims), "pos_median_mm": float(np.median(pos)),
+            "n_pos_err_over_10mm": sum(p > 10.0 for p in pos), "trial_err": pos}
 
 
 def push_xml(s: dict, p: dict) -> str:
@@ -755,20 +755,22 @@ def peg_metrics(rows: list[dict], gaps: list[float]) -> Metrics:
     """Every simulator is scored on the same windows: a window a simulator cannot start is an error, not skipped."""
     bad = [r["key"] for r in rows if r["skipped"]]
     if bad:
-        raise RuntimeError(f"{len(bad)} windows could not start (first {bad[:3]}); all simulators must score the same windows")
-    f_sim = np.concatenate([r["f_sim"] for r in rows])
-    f_meas = np.concatenate([r["f_meas"] for r in rows])
+        raise RuntimeError(f"{len(bad)} windows could not start ({bad[:3]})")
+    f_sim, f_meas = np.concatenate([r["f_sim"] for r in rows]), np.concatenate([r["f_meas"] for r in rows])
     contact = np.linalg.norm(f_meas, axis=1) > 2.0
-    pos = float(np.mean([r["pos_err_mm"] for r in rows]))
+    pos = sum(r["pos_err_mm"] for r in rows) / len(rows)
     frmse = float(np.sqrt(np.mean(np.sum((f_sim - f_meas) ** 2, axis=1))))
-    trial_ms = [r["wall_ms"] for r in rows]
-    return {"pos_err_mm": pos, "rot_err_deg": float(np.mean([r["rot_err_deg"] for r in rows])),
-            "force_rmse_N": frmse,
+    eps: dict[object, list[dict]] = {}
+    for r in rows:
+        k = r["key"]
+        eps.setdefault(k[0] if type(k) is tuple else k, []).append(r)
+    ms = [sum(r["wall_ms"] for r in g) for g in eps.values()]
+    return {"pos_err_mm": pos, "rot_err_deg": sum(r["rot_err_deg"] for r in rows) / len(rows), "force_rmse_N": frmse,
             "force_rmse_contact_N": float(np.sqrt(np.mean(np.sum((f_sim[contact] - f_meas[contact]) ** 2, axis=1)))),
             "score": pos + frmse, "n_windows": len(rows), "min_gap_mm": min(gaps) * 1e3 if gaps else float("nan"),
             "max_start_shift_mm": max(r.get("start_shift_mm", 0.0) for r in rows),
-            "window_steps_per_s": len(rows) * PEG_H / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
-            "trial_err": [r["pos_err_mm"] for r in rows]}
+            "window_steps_per_s": len(rows) * PEG_H / (sum(ms) * 1e-3), "trial_ms": ms,
+            "trial_err": [sum(r["pos_err_mm"] for r in g) / len(g) for g in eps.values()]}
 
 
 def peg_windows(e: dict) -> range:
@@ -923,10 +925,9 @@ def ring_scores(eps: Items, preds: list[tuple[np.ndarray, np.ndarray]], trial_ms
         sims.append(0.6 * 100 * max(0.0, 1 - p / max(travel, 0.005)) + 0.4 * 100 * max(0.0, 1 - fr / max(fref, 1.5)))
         pos.append(p * 1e3)
         fz.append(fr)
-    return {"pos_rmse_mm": float(np.mean(pos)), "fz_rmse_N": float(np.mean(fz)), "similarity_pct": float(np.mean(sims)),
-            "score": 100.0 - float(np.mean(sims)), "min_gap_mm": min(gaps) * 1e3 if math.isfinite(min(gaps)) else float("nan"),
-            "ctrl_steps_per_s": sum(len(e["x_ref"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
-            "trial_err": pos}
+    return {k: sum(v) / len(v) for k, v in (("pos_rmse_mm", pos), ("fz_rmse_N", fz), ("similarity_pct", sims))} | {
+        "score": 100.0 - sum(sims) / len(sims), "min_gap_mm": min(gaps) * 1e3 if math.isfinite(min(gaps)) else float("nan"),
+        "ctrl_steps_per_s": sum(len(e["x_ref"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms, "trial_err": pos}
 
 
 def ring_eval_ultisim(eps: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
@@ -1053,9 +1054,8 @@ def grip_scores(eps: Items, preds: list[np.ndarray], trial_ms: list[float]) -> M
         ref = float(np.sqrt(np.mean((ep["meas"] - ep["meas"][0]) ** 2)))
         rm.append(r)
         sims.append(100.0 * max(0.0, 1.0 - r / max(ref, 0.15)))
-    return {"opening_rmse": float(np.mean(rm)), "similarity_pct": float(np.mean(sims)), "score": float(np.mean(rm)),
-            "ctrl_steps_per_s": sum(len(e["cmds"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
-            "trial_err": rm}
+    return {"opening_rmse": sum(rm) / len(rm), "similarity_pct": sum(sims) / len(sims), "score": sum(rm) / len(rm),
+            "ctrl_steps_per_s": sum(len(e["cmds"]) for e in eps) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms, "trial_err": rm}
 
 
 def grip_eval_ultisim(eps: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
@@ -1158,9 +1158,9 @@ def elasto_scores(specs: Items, preds: list[tuple[np.ndarray, np.ndarray]], tria
             rmse = float("inf")
         sims.append(100.0 * max(0.0, 1.0 - rmse / max(rms_r, 0.5)))
         rel.append(rmse / rms_r)
-    return {"force_rel_rmse": float(np.mean(rel)), "n_diverged": int(np.sum(~np.isfinite(rel))), "similarity_pct": float(np.mean(sims)), "score": float(np.mean(rel)),
-            "points_per_s": sum(len(s["dx_m"]) for s in specs) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms,
-            "trial_err": rel}
+    return {"force_rel_rmse": sum(rel) / len(rel), "n_diverged": sum(not math.isfinite(r) for r in rel),
+            "similarity_pct": sum(sims) / len(sims), "score": sum(rel) / len(rel),
+            "points_per_s": sum(len(s["dx_m"]) for s in specs) / (sum(trial_ms) * 1e-3), "trial_ms": trial_ms, "trial_err": rel}
 
 
 def elasto_eval_ultisim(specs: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
