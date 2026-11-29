@@ -21,6 +21,8 @@ import sys
 import time
 from pathlib import Path
 
+from hardware import hardware
+
 ROOT = Path(__file__).resolve().parents[1]
 TMP = ROOT / "tmp"
 SCENE = TMP / "render_scene"
@@ -47,14 +49,14 @@ def sysctl(key: str) -> str:
     return subprocess.run(["sysctl", "-n", key], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def hardware() -> dict:
+def mac_extras() -> dict:
+    """What the shared hardware block lacks on this laptop: the Apple GPU the renderer uses, core kinds, memory."""
     gpu = subprocess.run(["system_profiler", "SPDisplaysDataType"], capture_output=True, text=True, check=True).stdout
     field = lambda name: next(ln.split(":", 1)[1].strip() for ln in gpu.splitlines() if ln.strip().startswith(name))
-    return {"label": "laptop (Apple M4 MacBook), shared with other sessions", "cpu": sysctl("machdep.cpu.brand_string"),
+    return {"gpu": f"{field('Chipset Model')}, {field('Total Number of Cores')} cores",
             "performance_cores": int(sysctl("hw.perflevel0.physicalcpu")),
-            "efficiency_cores": int(sysctl("hw.perflevel1.physicalcpu")), "logical_cpus": int(sysctl("hw.ncpu")),
-            "memory_gb": int(sysctl("hw.memsize")) / 2**30, "gpu": f"{field('Chipset Model')}, {field('Total Number of Cores')} cores",
-            "threads_used": int(sysctl("hw.ncpu")), "os": f"macOS {subprocess.run(['sw_vers', '-productVersion'], capture_output=True, text=True, check=True).stdout.strip()}"}
+            "efficiency_cores": int(sysctl("hw.perflevel1.physicalcpu")), "memory_gb": int(sysctl("hw.memsize")) / 2**30,
+            "threads_used": int(sysctl("hw.ncpu"))}
 
 
 def loop_runs(n: int, physics: str, repeats: int = 3) -> dict:
@@ -89,7 +91,7 @@ def image_accuracy(label: str, w: int, h: int, cell: float) -> dict:
 
 
 def main() -> None:
-    out: dict = {"hardware": hardware(), "load_before": load_avg(),
+    out: dict = {"hardware": hardware(**mac_extras()), "load_before": load_avg(),
                  "note": "laptop numbers only; the Modal A10G pass is benchmarks/results_throughput_a10g.json, never "
                          "mixed into one ratio with these"}
     print("physics: ultisim throughput_batch", file=sys.stderr)

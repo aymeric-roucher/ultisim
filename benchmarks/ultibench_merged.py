@@ -42,7 +42,6 @@ import gzip
 import json
 import math
 import os
-import platform
 import subprocess
 import sys
 import time
@@ -54,6 +53,7 @@ import numpy as np
 BENCH = Path(__file__).resolve().parent
 sys.path.insert(0, str(BENCH))
 import ultibench_cases as uc  # noqa: E402
+from hardware import hardware  # noqa: E402
 
 ROOT = BENCH.parent
 SPLITS_PATH = BENCH / "ultibench_splits.json"
@@ -121,31 +121,6 @@ def load_pack(path: Path, subset: int | None) -> dict:
 # ----------------------------------------------------------------------------------------------------------
 # Hardware and CPU reservation
 # ----------------------------------------------------------------------------------------------------------
-def hardware() -> dict:
-    import mujoco
-
-    cpu = platform.processor()
-    cpuinfo: dict[str, str] = {}
-    if Path("/proc/cpuinfo").exists():
-        first = Path("/proc/cpuinfo").read_text().split("\n\n")[0]
-        cpuinfo = {k.strip(): v.strip() for k, _, v in (ln.partition(":") for ln in first.splitlines())
-                   if k.strip() in ("vendor_id", "cpu family", "model", "model name", "stepping", "cpu MHz")}
-        cpu = cpuinfo["model name"]
-    elif platform.system() == "Darwin":
-        cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
-    gpu = None
-    if subprocess.run(["which", "nvidia-smi"], capture_output=True).returncode == 0:
-        gpu = subprocess.check_output(["nvidia-smi", "--query-gpu=name,memory.total,driver_version",
-                                       "--format=csv,noheader"], text=True).strip()
-    pinning = hasattr(os, "sched_setaffinity")
-    return {"os": f"{platform.system()} {platform.release()}", "arch": platform.machine(), "cpu": cpu,
-            "logical_cpus": os.cpu_count(), "usable_cpus": len(os.sched_getaffinity(0)) if pinning else os.cpu_count(),
-            "cpuinfo": cpuinfo, "gpu": gpu, "compute": "A10G" if gpu and "A10" in gpu else (gpu or "CPU-only"),
-            "python": platform.python_version(), "mujoco": mujoco.__version__,
-            "cpu_pinning": pinning, "latency_cores": sorted(latency_cores()), "batch_procs": BATCH_PROCS,
-            "load_avg_start": os.getloadavg()}
-
-
 def latency_cores() -> set[int]:
     """The single core every simulator's latency runs on: the first core this process may use."""
     return {min(os.sched_getaffinity(0))} if hasattr(os, "sched_getaffinity") else {0}
@@ -285,7 +260,7 @@ def markdown(report: dict) -> str:
     if "gpu_container" in report.get("modal", {}):
         g = report["modal"]["gpu_container"]["hardware"]
         rows += [f"Isaac and GPU batches: {g['compute']} container, {g['cpu']} {g.get('cpuinfo', '')}, GPU {g['gpu']}, "
-                 "same CPU reservation, separate host.", ""]
+                 f"{report['modal']['gpu_container']['cpu']} cores reserved, separate host.", ""]
     rows += [
             "Startup: " + ", ".join(f"{k} {fmt(v)}" for k, v in report["startup"].items()), "",
             "Test split value (holdout in parentheses); lower is better. Latency: median per-trial wall time on the "
@@ -348,7 +323,11 @@ def run(args: argparse.Namespace) -> dict:
     pack = load_pack(Path(args.pack), args.subset)
     cases = [c for c in uc.CASES if not args.cases or c.name in args.cases.split(",")]
     assert not args.cases or len(cases) == len(args.cases.split(",")), f"unknown case in {args.cases}"
-    report: dict = {"hardware": hardware(), "subset": args.subset, "ultisim_variants": variants, "ultisim_bins": bins,
+    import mujoco
+
+    hw = hardware(mujoco=mujoco.__version__, cpu_pinning=hasattr(os, "sched_setaffinity"),
+                  latency_cores=sorted(latency_cores()), batch_procs=BATCH_PROCS)
+    report: dict = {"hardware": hw, "subset": args.subset, "ultisim_variants": variants, "ultisim_bins": bins,
                     "cases": {}, "batched": {}}
 
     def opts(sim: str) -> tuple[dict, str]:
@@ -375,7 +354,7 @@ def run(args: argparse.Namespace) -> dict:
         report["startup"] = startup_times(bins)
     else:
         report["startup"] = {}
-    report["hardware"]["load_avg_end"] = os.getloadavg()
+    report["hardware"]["load_avg_end"] = list(os.getloadavg())
     return report
 
 
@@ -444,13 +423,28 @@ def self_test() -> None:
         raise AssertionError("the binary accepted an option no mode applies")
     legacy = uc.parse_push_line("1 2 3 -0.001 0.0002 500 7.5", "legacy")
     assert legacy == (1, 2, 3, -0.001, 0.0002, 7.5), legacy
-    world = uc.parse_push_line("1 2 3 -0.001 500 7.5 40 300", "world")
-    assert world[:4] + world[5:] == (1, 2, 3, -0.001, 7.5) and math.isnan(world[4]), world
+    world = uc.parse_push_line("1 2 3 -0.001 500 7.5 40 300 1.5e-05", "world")
+    assert world == (1, 2, 3, -0.001, 1.5e-05, 7.5), world
+    assert math.isnan(uc.parse_push_line("1 2 3 -0.001 500 7.5 40 300 NaN", "world")[4])
     if world_ok:  # the World push scene runs end to end on one recorded-like push
         out = uc.ultisim_bin("mit_push", "0 0 0 0.01 0.3 0.2 3 -0.06 0 -0.055 0 -0.05 0\n", {"solver": "world"})
-        assert len(out.split()) == 8, out
+        assert len(out.split()) == 9, out
+    # The ring and peg World scenes read the legacy modes' line and print the same columns: a ring 2 mm above
+    # the hole on a reference going 1 mm down, and a 12-point prism above a socket under one wrench record.
+    ring = "0 0 0.008 0.02 900 900 60 0.0012 0.0024 0.0045 0.25 3 0 0 0.008 0 0 0.0075 0 0 0.007\n"
+    prism = [(0.005 * math.cos(a), 0.005 * math.sin(a), z) for a in (0.5, 1.5, 2.5, 3.5, 4.5, 5.5) for z in (-0.01, 0.01)]
+    peg = " ".join(f"{x:.9g}" for x in [0, 0, 0.03, 0.02, 0.007, 0, 0.01, 0, 0, 0.045, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
+                                         0, 0, 0, 0.4, 2e-5, 2e-5, 2e-5, 600, 6, 0.3, 0.1, 1, 0, 0, -2, 0, 0, 0,
+                                         len(prism), *(c for pt in prism for c in pt)]) + "\n"
+    shared = 0
+    for mode, line in (("insertion_replay", ring), ("peg_rollout", peg)):
+        if uc.world_scene_supported(b, uc.WORLD_SCENES[mode]):
+            legacy, world_out = (uc.ultisim_bin(mode, line, {"solver": s}).split() for s in ("legacy", "world"))
+            assert len(legacy) == len(world_out) and len(legacy) > 4, (mode, len(legacy), len(world_out))
+            shared += 1
     print(f"self-test ok ({len(commands)} commands, {len(errors) + 1} errors, 2 output formats; world push "
-          f"{'supported' if world_ok else 'not in this binary'})")
+          f"{'supported' if world_ok else 'not in this binary'}; {shared} of 2 ring and peg World scenes print the "
+          f"legacy columns)")
 
 
 def main() -> None:

@@ -88,7 +88,7 @@ pub struct AbdBatch {
 }
 
 /// splitmix64 mapped to [-1, 1).
-fn unit(seed: u64, stream: u64) -> f64 {
+pub fn unit(seed: u64, stream: u64) -> f64 {
     let mut z = seed
         .wrapping_mul(0x9E37_79B9_7F4A_7C15)
         .wrapping_add(stream.wrapping_mul(0xBF58_476D_1CE4_E5B9));
@@ -741,9 +741,8 @@ mod tests {
             ("leaning", Box::new(move |seed| leaning_bolt_world(8.0 + 3.0 * unit(seed, 0), opts))),
             ("hole", Box::new(move |seed| hole_insertion_world(false, [0.0015 * unit(seed, 0), 0.0015 * unit(seed, 1)], opts))),
         ];
-        // Hole seeds 2, 4, 7, 11, 13 fail in the World itself (LineSearchFailed at dt_min, serial too).
         for (name, make) in &scenes {
-            let seeds: Vec<u64> = if *name == "hole" { vec![0, 1, 3, 5, 6] } else { (0..5).collect() };
+            let seeds: Vec<u64> = (0..5).collect();
             let times = [0.05, 0.10, 0.15, 0.20];
             let want: Vec<WorldState> = seeds
                 .iter()

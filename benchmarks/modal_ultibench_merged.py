@@ -1,13 +1,14 @@
 """UltiBench on Modal: ultisim variants and MuJoCo default and tuned on a CPU-only container; Isaac Sim 6.2 default and
-tuned plus the GPU batches (mujoco-warp, PhysX) on one A10G container. Both containers reserve the same CPUs.
+tuned plus the GPU batches (mujoco-warp, PhysX) on one A10G container with 8 cores (GPU_CPUS).
 
     env -u PYTHONPATH modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla            # full set
     env -u PYTHONPATH modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla --subset 2 # smoke
     options: --cases a,b  --isaac-cases a,b  --out PATH  --no-isaac  --no-gpu
 
-Two containers with the same explicit CPU reservation (CPUS): ultisim and MuJoCo run CPU-only on the slim image
-(Rust, MuJoCo 4.0.1, numpy); Isaac and the mujoco-warp batch run on ONE A10G (full image), alone on that
-container. --no-gpu skips the GPU container entirely (accuracy and CPU speed only). Each function runs at most one
+Two containers, each with an explicit CPU reservation: ultisim and MuJoCo run CPU-only on the slim image
+(Rust, MuJoCo 4.0.1, numpy, CPUS cores); Isaac (benchmarks/isaac_merged.py: a pool of Kit servers for the fits,
+then one pinned server for the test replay) and the mujoco-warp batch run on ONE A10G (full image, GPU_CPUS
+cores), alone on that container. --no-gpu skips the GPU container entirely (accuracy and CPU speed only). Each function runs at most one
 container (max_containers=1), so a run never holds more than one A10G; the CPU part is saved locally as soon as it
 returns (OUT stem + _cpu_part.json), before the GPU part ends (both from main's working-tree edit).
 
@@ -71,10 +72,9 @@ full_image = with_sources(
     .run_commands("pip install --no-cache-dir mujoco-warp", "pip install --no-cache-dir mujoco==4.0.1")
 )
 # Slim image (Rust, MuJoCo 4.0.1, numpy): accuracy-only runs (--no-isaac), CPU only.
-slim_image = with_sources(
-    base.run_commands("curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable",
-                      "pip install numpy mujoco==4.0.1")
-)
+slim_base = base.run_commands("curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable",
+                              "pip install numpy mujoco==4.0.1")
+slim_image = with_sources(slim_base)
 
 app = modal.App("ultisim-ultibench-merged")
 
@@ -95,20 +95,24 @@ def mujoco_warp_batch(n_envs: int = 1024, n_steps: int = 200) -> dict:
     d = mujoco.MjData(m)
     m_w = mjw.put_model(m)
     d_w = mjw.put_data(m, d, nworld=n_envs)
-    for _ in range(5):
+    mjw.step(m_w, d_w)  # compiles the kernels
+    with wp.ScopedCapture() as capture:  # one CUDA graph per step: without it each step pays ~6 ms of launches
         mjw.step(m_w, d_w)
+    for _ in range(5):
+        wp.capture_launch(capture.graph)
     wp.synchronize()
     t0 = time.perf_counter()
     for _ in range(n_steps):
-        mjw.step(m_w, d_w)
+        wp.capture_launch(capture.graph)
     wp.synchronize()
     wall = time.perf_counter() - t0
-    return {"backend": f"mujoco-warp {mjw.__version__ if hasattr(mjw, '__version__') else ''} on GPU".strip(),
+    return {"backend": f"mujoco-warp {mjw.__version__ if hasattr(mjw, '__version__') else ''} on GPU, CUDA graph".strip(),
             "scene": f"{n_envs} free boxes on a plane", "n_envs": n_envs, "n_steps": n_steps, "wall_s": wall,
             "env_steps_per_sec": n_envs * n_steps / wall}
 
 
-CPUS = 32  # the same explicit CPU reservation for the CPU container and the Isaac container
+CPUS = 32  # the CPU container's explicit reservation
+GPU_CPUS = 8  # the A10G container's: the Isaac pool runs one Kit server per core
 
 
 @app.function(image=slim_image, cpu=CPUS, memory=32768, timeout=6 * 3600, max_containers=1)
@@ -126,25 +130,27 @@ def run_cpu(bench_args: list[str]) -> dict:
     return report
 
 
-@app.function(image=full_image, gpu="A10G", cpu=CPUS, memory=32768, timeout=6 * 3600, max_containers=1)
+@app.function(image=full_image, gpu="A10G", cpu=GPU_CPUS, memory=65536, timeout=6 * 3600, max_containers=1)
 def run_gpu(isaac_args: list[str], isaac: bool) -> dict:
-    """The single A10G container: the mujoco-warp batch, then the Isaac worker alone (exclusive)."""
+    """The single A10G container: the mujoco-warp batch, then the Isaac side (benchmarks/isaac_merged.py)."""
     sys.path.insert(0, f"{W}/benchmarks")
     import ultibench_merged as ub
 
     t0 = time.perf_counter()
-    out: dict = {"hardware": ub.hardware(), "mujoco_warp_gpu": mujoco_warp_batch()}
+    out: dict = {"hardware": {"label": f"Modal A10G, {GPU_CPUS} cores", "modal_cpu_reservation": GPU_CPUS, **ub.hardware()},
+                 "mujoco_warp_gpu": mujoco_warp_batch()}
     if isaac:
         iso = Path("/tmp/isaac.json")
-        subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/isaac_merged_worker.py",
-                               f"{W}/benchmarks/ultibench_pack.json.gz", str(iso), *isaac_args], cwd=W)
+        subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/isaac_merged.py",
+                               f"{W}/benchmarks/ultibench_pack.json.gz", str(iso), "--servers", str(GPU_CPUS),
+                               *isaac_args], cwd=W)
         out["isaac"] = json.loads(iso.read_text())
     out["container_wall_s"] = time.perf_counter() - t0
     return out
 
 
 def merge_gpu_part(report: dict, g: dict) -> None:
-    report["modal"]["gpu_container"] = {"image": "full", "compute": "A10G", "cpu": CPUS, "hardware": g["hardware"]}
+    report["modal"]["gpu_container"] = {"image": "full", "compute": "A10G", "cpu": GPU_CPUS, "hardware": g["hardware"]}
     report["batched"]["mujoco_warp_gpu"] = g["mujoco_warp_gpu"]
     if "isaac" in g:
         ir = g["isaac"]
@@ -193,3 +199,103 @@ def main(ultisim: str = "vanilla", subset: int = 0, cases: str = "", no_isaac: b
     p.with_suffix(".md").write_text(ub.markdown(report))
     print(ub.markdown(report))
     print(f"Saved {p} and {p.with_suffix('.md')}")
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Ablation (benchmarks/ablation.py): one unit per container, same CPU reservation as the benchmark
+#     tmp/strip_rc_data.py data/reality_check_real tmp/modal_data/reality_check_real   # image-free copy (13 MB)
+#     modal run benchmarks/modal_ultibench_merged.py::ablation --what parity   # one unit, compare with a local run
+#     ... --what fits    fit units -> tmp/ablation/fits.json
+#     ... --what units   every variant unit (or --names a,b), fanned out, frozen fits
+#     ... --what speed   ONE container, every variant in sequence
+#     ... --what render  ultisim-render against MuJoCo's Renderer on one A10G (needs tmp/render_scene)
+# ----------------------------------------------------------------------------------------------------------
+ABLATION_OUT = ROOT / "tmp" / "ablation"
+RC_DATA = ROOT / "tmp" / "modal_data" / "reality_check_real"
+RENDER_SCENE = ROOT / "tmp" / "render_scene"
+ENGINE = gripper_assets().parents[2]  # the contestant pack's engine folder (read on the local side only)
+ICD = '{"file_format_version": "1.0.0", "ICD": {"library_path": "libGLX_nvidia.so.0", "api_version": "1.3"}}'
+EGL = '{"file_format_version": "1.0.0", "ICD": {"library_path": "libEGL_nvidia.so.0"}}'
+# Slim image plus the real UR12e episodes and the Reality Check engine (real_reality_check.py reads both).
+ablation_image = (
+    with_sources(slim_base.pip_install("pyarrow", "pillow"))
+    .add_local_dir(ROOT / "assets", f"{W}/assets", copy=False)
+    .add_local_dir(RC_DATA, f"{W}/data/reality_check_real", copy=False)
+    .add_local_dir(ENGINE, "/work/reality-check-contestant-pack/reality-check-practice/engine", ignore=["**/__pycache__"], copy=False)
+) if modal.is_local() and RC_DATA.is_dir() else slim_image
+# Renderer: the Vulkan and EGL vendor files for the A10G (the driver libraries come from Modal), the render crate,
+# the baked scene, and the engine at the path benchmarks/export_render_scene.py reads it from.
+render_image = (
+    with_sources(slim_base.apt_install("libglvnd0", "ffmpeg")
+                 .run_commands("mkdir -p /etc/vulkan/icd.d /usr/share/glvnd/egl_vendor.d",
+                               f"echo '{ICD}' > /etc/vulkan/icd.d/nvidia_icd.json",
+                               f"echo '{EGL}' > /usr/share/glvnd/egl_vendor.d/10_nvidia.json")
+                 .pip_install("pillow").env({"MUJOCO_GL": "egl", "NVIDIA_DRIVER_CAPABILITIES": "all"}))
+    .add_local_dir(ROOT / "assets", f"{W}/assets", copy=False)
+    .add_local_dir(ROOT / "render", f"{W}/render", ignore=["target"], copy=False)
+    .add_local_dir(RENDER_SCENE, f"{W}/tmp/render_scene", copy=False)
+    .add_local_dir(ENGINE, "/Users/aymeric/Documents/Code/DAVE/reality-check-contestant-pack/reality-check-practice/engine",
+                   ignore=["**/__pycache__"], copy=False)
+) if modal.is_local() and RENDER_SCENE.is_dir() else slim_image
+
+
+@app.function(image=ablation_image, cpu=CPUS, memory=32768, timeout=6 * 3600)
+def ablation_unit(name: str, fits: dict, quick: bool = False) -> dict:
+    subprocess.check_call(["cargo", "build", "--release", "--bin", "ultisim_bench"], cwd=W)
+    Path("/tmp/fits.json").write_text(json.dumps(fits))
+    machine = f"Modal CPU-only container (no GPU), cpu={CPUS} reserved (Modal CPU units), {CPUS} simulator processes"
+    cmd = [sys.executable, "benchmarks/ablation.py", "--unit", name, "--fits", "/tmp/fits.json", "--out", "/tmp/out.json",
+           "--machine", machine] + (["--quick"] if quick else [])
+    p = subprocess.run(cmd, cwd=W, env={**os.environ, "ULTIBENCH_WORLD_JOBS": str(CPUS), "OMP_NUM_THREADS": "1"},
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"unit {name} failed:\n{p.stdout[-3000:]}\n{p.stderr[-6000:]}")
+    return json.loads(Path("/tmp/out.json").read_text())
+
+
+@app.function(image=render_image, gpu="A10G", cpu=16.0, memory=16384, timeout=3600)
+def ablation_render_unit() -> dict:
+    subprocess.check_call(["cargo", "build", "--release"], cwd=f"{W}/render")
+    p = subprocess.run([sys.executable, "benchmarks/ablation_render.py", W, "/tmp/render.json"], cwd=W, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"render failed:\n{p.stdout[-3000:]}\n{p.stderr[-6000:]}")
+    return {"unit": "render", "quick": False, "hardware": {"machine": "Modal A10G container, cpu=16 reserved"},
+            "result": json.loads(Path("/tmp/render.json").read_text())}
+
+
+@app.local_entrypoint()
+def ablation(what: str = "units", names: str = "", quick: bool = False) -> None:
+    import ablation as ab
+
+    assert what in ("parity", "fits", "units", "speed", "render"), what
+    assert what == "render" or RC_DATA.is_dir(), f"make the image-free copy of the real episodes first: {RC_DATA}"
+    assert what != "render" or RENDER_SCENE.is_dir(), f"bake the scene first (benchmarks/export_render_scene.py): {RENDER_SCENE}"
+    ABLATION_OUT.mkdir(parents=True, exist_ok=True)
+    fits_path = ABLATION_OUT / f"fits{'_quick' if quick else ''}.json"
+    fits = json.loads(fits_path.read_text()) if fits_path.exists() else {}
+    assert fits or what in ("parity", "fits", "render"), f"run --what fits first ({fits_path})"
+
+    def save(res: dict) -> None:
+        path = ABLATION_OUT / f"{res['unit']}{'_quick' if res['quick'] else ''}_modal.json"
+        path.write_text(json.dumps(res, indent=1) + "\n")
+        print(f"wrote {path}")
+
+    if what == "render":
+        save(ablation_render_unit.remote())
+    elif what in ("parity", "speed"):
+        save(ablation_unit.remote(what, fits, quick))
+    elif what == "fits":  # each fit unit's result is merged into fits.json (keys push_mu, ur12e)
+        for res in ablation_unit.map(names.split(",") if names else ab.FIT_UNITS, kwargs={"fits": {}, "quick": quick}):
+            save(res)
+            fits.update({k: v for k, v in res["result"].items() if k != "unit_wall_s"})
+            fits_path.write_text(json.dumps(fits, indent=1) + "\n")
+    else:
+        todo = names.split(",") if names else list(ab.VARIANTS)
+        failed = []
+        for name, res in zip(todo, ablation_unit.map(todo, kwargs={"fits": fits, "quick": quick}, return_exceptions=True)):
+            if isinstance(res, Exception):
+                failed.append(f"{name}: {res}")
+            else:
+                save(res)
+        if failed:
+            raise RuntimeError("units failed (the others are saved):\n" + "\n".join(failed))

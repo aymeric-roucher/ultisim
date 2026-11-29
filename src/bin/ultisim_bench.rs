@@ -289,47 +289,9 @@ fn main() {
             opts.finish(mode);
             let stdin = io::stdin();
             for line in stdin.lock().lines() {
-                let v = parse_line(&line.unwrap());
-                let geoms = [
-                    ContactGeometry::HexPocket {
-                        center_xy: [v[0], v[1]],
-                        top_z: v[2],
-                        depth: v[3],
-                        inradius: v[4],
-                        yaw: v[5],
-                    },
-                    ContactGeometry::Plane {
-                        point: Vec3::new(0.0, 0.0, v[6]),
-                        normal: Vec3::new(0.0, 0.0, 1.0),
-                    },
-                ];
-                let o = 7;
-                let rot = Mat3([
-                    [v[o + 3], v[o + 4], v[o + 5]],
-                    [v[o + 6], v[o + 7], v[o + 8]],
-                    [v[o + 9], v[o + 10], v[o + 11]],
-                ]);
-                let vel = Vec3::new(v[o + 12], v[o + 13], v[o + 14]);
-                let w = Vec3::new(v[o + 15], v[o + 16], v[o + 17]);
-                let o2 = o + 18;
-                let (mass, j) = (v[o2], [v[o2 + 1], v[o2 + 2], v[o2 + 3]]);
-                let (c_lin, c_ang, mu, dt) = (v[o2 + 4], v[o2 + 5], v[o2 + 6], v[o2 + 7]);
-                let h = v[o2 + 8] as usize;
-                let ow = o2 + 9;
-                let op = ow + 6 * h;
-                let n = v[op] as usize;
-                let pts: Vec<Vec3> = (0..n)
-                    .map(|k| Vec3::new(v[op + 1 + 3 * k], v[op + 2 + 3 * k], v[op + 3 + 3 * k]))
-                    .collect();
-                let mut body = AffineBody::new(
-                    Vec3::new(v[o], v[o + 1], v[o + 2]),
-                    rot,
-                    mass,
-                    j,
-                    1.0e-5,
-                    1.0e9,
-                    pts,
-                );
+                let PegLine { geoms, pos, rot, vel, w, mass, j, c_lin, c_ang, mu, dt, wrenches, pts } = parse_peg_line(&parse_line(&line.unwrap()));
+                let h = wrenches.len();
+                let mut body = AffineBody::new(pos, rot, mass, j, 1.0e-5, 1.0e9, pts);
                 body.q_dot[0..3].copy_from_slice(&vel.0);
                 for c in 0..3 {
                     body.q_dot[3 + 3 * c..6 + 3 * c].copy_from_slice(&w.cross(rot.col(c)).0);
@@ -344,68 +306,16 @@ fn main() {
                     eps_v,
                 };
                 let t0 = Instant::now();
-                // A recorded start pose can sit inside ultisim's rigid analytic pocket by a fraction of a mm (sensor
-                // and geometry error; a tilted peg wedged between opposite walls). Project it out with small rigid
-                // moves (translation plus rotation about the centre of mass) until every point clears 0.5 d_hat,
-                // and report the total translation and rotation.
-                let mut shift = Vec3::ZERO;
-                let mut turn = 0.0_f64;
-                for _ in 0..400 {
-                    let q = body.q;
-                    let a = AffineBody::mat_a(&q);
-                    let mut dp = Vec3::ZERO;
-                    let mut dth = Vec3::ZERO;
-                    let mut n_bad = 0usize;
-                    for &lp in &body.sample_points {
-                        let r = a.mul_vec(lp);
-                        for g in &geoms {
-                            let (d, n) =
-                                g.signed_distance_and_normal(AffineBody::world_point(&q, lp));
-                            if d < 0.5 * d_hat {
-                                let push = n * (0.5 * d_hat - d);
-                                dp = dp + push;
-                                dth = dth + r.cross(push) * (1.0 / r.norm_sq().max(1e-12));
-                                n_bad += 1;
-                            }
-                        }
-                    }
-                    if n_bad == 0 {
-                        break;
-                    }
-                    let k = 0.5 / n_bad as f64;
-                    let (dp, dth) = (dp * k, dth * k);
-                    let ang = dth.norm();
-                    if ang > 1e-15 {
-                        let u = dth * (1.0 / ang);
-                        let ux = Mat3([
-                            [0.0, -u.0[2], u.0[1]],
-                            [u.0[2], 0.0, -u.0[0]],
-                            [-u.0[1], u.0[0], 0.0],
-                        ]);
-                        let rot =
-                            Mat3::IDENTITY + ux * ang.sin() + ux.mul_mat(ux) * (1.0 - ang.cos());
-                        let a_new = rot.mul_mat(a);
-                        for c in 0..3 {
-                            body.q[3 + 3 * c..6 + 3 * c].copy_from_slice(&a_new.col(c).0);
-                        }
-                    }
-                    for i in 0..3 {
-                        body.q[i] += dp.0[i];
-                    }
-                    shift = shift + dp;
-                    turn += ang;
-                }
+                let (shift, turn) = project_out_of_contact(&mut body.q, &body.sample_points, &geoms, d_hat);
                 let mut min_c = body.min_clearance(&body.q.clone(), &geoms);
                 if min_c <= 0.0 {
                     println!("infeasible {min_c:.6e}");
                     continue;
                 }
                 let mut forces = Vec::with_capacity(3 * h);
-                for k in 0..h {
-                    let f = Vec3::new(v[ow + 6 * k], v[ow + 6 * k + 1], v[ow + 6 * k + 2]);
+                for &(f, torque) in &wrenches {
                     body.ext_force = f;
-                    body.ext_torque =
-                        Vec3::new(v[ow + 6 * k + 3], v[ow + 6 * k + 4], v[ow + 6 * k + 5]);
+                    body.ext_torque = torque;
                     let p_prev = AffineBody::pos(&body.q);
                     let v_prev = Vec3::new(body.q_dot[0], body.q_dot[1], body.q_dot[2]);
                     min_c = min_c.min(body.step_ipc(&geoms, ipc, friction, Vec3::ZERO, dt, newton));
@@ -512,8 +422,9 @@ fn main() {
         }
         "world" => {
             // ultisim_bench world <scene> [key=value solver options...]
-            // scenes: lean:<deg>, hole, hex, drop, pinch:<mu>:<squeeze_mm>, push (stdin like mit_push), push_grad,
-            // leaning_body (rigid part given by surface samples on a table against a wall)
+            // scenes: lean:<deg>, hole, hex, drop, pinch:<mu>:<squeeze_mm>, seat:<bolt|nut>[:analytic], push (stdin
+            // like mit_push), push_grad, leaning_body (rigid part given by surface samples on a table against a
+            // wall), insertion_replay and peg_rollout (stdin and stdout of the legacy modes of the same name)
             let scene = args.get(2).expect("world needs a scene name").as_str();
             let opts = SolverOptions::from_kv(&args[3..]);
             match scene {
@@ -544,8 +455,8 @@ fn main() {
                         .map(|p| format!("[{:e},{:e},{:e}]", p[0], p[1], p[2]))
                         .collect();
                     println!(
-                        "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"samples\": [{}]}}",
-                        r.wall_s, r.steps, r.coarse_steps, pts.join(",")
+                        "{{\"wall_s\": {:e}, \"steps\": {}, \"coarse_steps\": {}, \"newton_iters\": {}, \"samples\": [{}]}}",
+                        r.wall_s, r.steps, r.coarse_steps, r.newton_iters, pts.join(",")
                     );
                 }
                 s if s.starts_with("pinch") => {
@@ -560,8 +471,75 @@ fn main() {
                         r.normal_force_n, r.bolt_slip_mm, r.bolt_tilt_deg, r.max_pad_compression_mm, r.min_gap_m, r.min_tet_volume, r.wall_s
                     );
                 }
+                s if s.starts_with("seat:") => {
+                    // seat:bolt | seat:nut, optional :analytic (analytic rim field instead of the real fixture mesh).
+                    let mut it = s[5..].split(':');
+                    let seat = match it.next() {
+                        Some("bolt") => scene::FixtureSeat::BoltM16Bore,
+                        Some("nut") => scene::FixtureSeat::NutM24Pocket,
+                        other => panic!("seat:<bolt|nut>[:analytic], got {other:?}"),
+                    };
+                    let analytic = match it.next() {
+                        None => false,
+                        Some("analytic") => true,
+                        other => panic!("seat: unknown suffix {other:?}"),
+                    };
+                    print_seat(&scene::world_fixture_seat(seat, analytic, opts));
+                }
+                "insertion_replay" => {
+                    // Stdin and stdout of the legacy `insertion_replay` mode (copper ring case).
+                    let mut opts = opts;
+                    opts.multi_fidelity = None;
+                    for line in io::stdin().lock().lines() {
+                        let nums = parse_line(&line.expect("stdin read failed"));
+                        let n = nums[11] as usize;
+                        assert_eq!(nums.len(), 12 + 3 * n, "world insertion_replay: expected {n} reference points");
+                        let xref: Vec<[f64; 3]> = (0..n).map(|k| [nums[12 + 3 * k], nums[13 + 3 * k], nums[14 + 3 * k]]).collect();
+                        let res = scene::world_insertion_replay(
+                            [nums[0], nums[1], nums[2]], &xref, nums[3], nums[4], nums[5], nums[6], nums[7], nums[8], nums[9], nums[10], opts,
+                        );
+                        let mut out = vec![format!("{:.4}", res.wall_ms), format!("{:.6e}", res.min_gap_m)];
+                        for (p, fz) in res.positions.iter().zip(&res.contact_fz) {
+                            out.push(format!("{:.6} {:.6} {:.6} {:.4}", p[0], p[1], p[2], fz));
+                        }
+                        println!("{}", out.join(" "));
+                    }
+                }
+                "peg_rollout" => {
+                    // Stdin and stdout of the legacy `peg_rollout` mode (hex peg case). The start pose is
+                    // projected out of contact to 0.5 d_hat of the World's own d_hat.
+                    let mut opts = opts;
+                    opts.multi_fidelity = None;
+                    for line in io::stdin().lock().lines() {
+                        let p = parse_peg_line(&parse_line(&line.expect("stdin read failed")));
+                        let mut q = [0.0; 12];
+                        q[0..3].copy_from_slice(&p.pos.0);
+                        for c in 0..3 {
+                            q[3 + 3 * c..6 + 3 * c].copy_from_slice(&p.rot.col(c).0);
+                        }
+                        let t0 = Instant::now();
+                        let (shift, turn) = project_out_of_contact(&mut q, &p.pts, &p.geoms, opts.d_hat);
+                        let start_gap = p
+                            .pts
+                            .iter()
+                            .flat_map(|&lp| p.geoms.iter().map(move |g| g.signed_distance_and_normal(AffineBody::world_point(&q, lp)).0))
+                            .fold(f64::INFINITY, f64::min);
+                        if start_gap <= 0.0 {
+                            println!("infeasible {start_gap:.6e}");
+                            continue;
+                        }
+                        let [pocket, table] = p.geoms;
+                        let ContactGeometry::Plane { point, .. } = table else { unreachable!("parse_peg_line gives the table plane") };
+                        let pose = ultisim::world::Pose::new(AffineBody::mat_a(&q), AffineBody::pos(&q));
+                        let r = scene::world_peg_rollout(pocket, point.0[2], pose, p.vel, p.w, p.mass, p.j, p.c_lin, p.c_ang, p.mu, p.dt, &p.wrenches, p.pts, opts);
+                        let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
+                        let vals: Vec<String> = r.q_final.iter().copied().chain(r.contact_forces.iter().flat_map(|f| f.0)).map(|x| format!("{x:.9e}")).collect();
+                        println!("{wall_ms:.4} {:.8e} {:.6e} {:.6e} {}", r.min_gap_m, shift.norm(), turn.to_degrees(), vals.join(" "));
+                    }
+                }
                 "push" => {
-                    // Same stdin protocol and output columns as `mit_push`, plus newton iterations and steps.
+                    // Stdin protocol of `mit_push`. Stdout: final_x final_y final_th min_gap_m steps_per_sec wall_ms
+                    // newton_iters steps median_contact_gap_m (NaN if the pusher never came within d_hat).
                     let stdin = io::stdin();
                     for line in stdin.lock().lines() {
                         let line = line.unwrap();
@@ -590,15 +568,9 @@ fn main() {
                         );
                         let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                         println!(
-                            "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {}",
-                            res.final_xy[0],
-                            res.final_xy[1],
-                            res.final_theta,
-                            res.min_gap_m,
-                            res.steps_per_sec,
-                            wall_ms,
-                            stats.newton_iters,
-                            stats.steps
+                            "{:.8} {:.8} {:.8} {:.8e} {:.2} {:.4} {} {} {:.8e}",
+                            res.final_xy[0], res.final_xy[1], res.final_theta, res.min_gap_m, res.steps_per_sec, wall_ms,
+                            stats.newton_iters, stats.steps, res.median_contact_gap_m
                         );
                     }
                 }
@@ -656,7 +628,7 @@ fn main() {
                     // Stdin line (table z = 0, wall x = 0; body frame at the centre of mass, j = second moments):
                     // px py pz r00..r22 mass jx jy jz mu_s mu_k dt duration_s settle_steps N x0 y0 z0 ...
                     // The World adapts its own steps; dt only sets the settle time.
-                    // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12)
+                    // Stdout line: wall_ms min_gap_m q_settled(12) q_final(12) newton_iters
                     let stdin = io::stdin();
                     for line in stdin.lock().lines() {
                         let v: Vec<f64> = line
@@ -685,13 +657,8 @@ fn main() {
                             opts,
                         );
                         let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
-                        let fmt = |q: &[f64; 12]| {
-                            q.iter()
-                                .map(|x| format!("{x:.10e}"))
-                                .collect::<Vec<_>>()
-                                .join(" ")
-                        };
-                        println!("{wall_ms:.4} {:.8e} {} {}", r.2, fmt(&r.0), fmt(&r.1));
+                        let fmt = |q: &[f64; 12]| q.iter().map(|x| format!("{x:.10e}")).collect::<Vec<_>>().join(" ");
+                        println!("{wall_ms:.4} {:.8e} {} {} {}", r.2, fmt(&r.0), fmt(&r.1), r.3);
                     }
                 }
                 other => panic!("unknown world scene {other:?}"),
@@ -1007,6 +974,104 @@ fn main() {
 }
 
 /// Tilt of the body's local z axis from world z, degrees.
+/// One stdin line of `peg_rollout` (legacy mode and World scene; the layout is in the legacy mode's comment).
+struct PegLine {
+    /// Hex socket, then the table plane.
+    geoms: [ContactGeometry; 2],
+    pos: Vec3,
+    rot: Mat3,
+    vel: Vec3,
+    w: Vec3,
+    mass: f64,
+    j: [f64; 3],
+    c_lin: f64,
+    c_ang: f64,
+    mu: f64,
+    dt: f64,
+    /// Per record: commanded (force, torque), world frame, at the centre of mass.
+    wrenches: Vec<(Vec3, Vec3)>,
+    pts: Vec<Vec3>,
+}
+
+fn parse_peg_line(v: &[f64]) -> PegLine {
+    let geoms = [
+        ContactGeometry::HexPocket { center_xy: [v[0], v[1]], top_z: v[2], depth: v[3], inradius: v[4], yaw: v[5] },
+        ContactGeometry::Plane { point: Vec3::new(0.0, 0.0, v[6]), normal: Vec3::new(0.0, 0.0, 1.0) },
+    ];
+    let o = 7;
+    let rot = Mat3([[v[o + 3], v[o + 4], v[o + 5]], [v[o + 6], v[o + 7], v[o + 8]], [v[o + 9], v[o + 10], v[o + 11]]]);
+    let vel = Vec3::new(v[o + 12], v[o + 13], v[o + 14]);
+    let w = Vec3::new(v[o + 15], v[o + 16], v[o + 17]);
+    let o2 = o + 18;
+    let (mass, j) = (v[o2], [v[o2 + 1], v[o2 + 2], v[o2 + 3]]);
+    let (c_lin, c_ang, mu, dt) = (v[o2 + 4], v[o2 + 5], v[o2 + 6], v[o2 + 7]);
+    let h = v[o2 + 8] as usize;
+    let ow = o2 + 9;
+    let op = ow + 6 * h;
+    let n = v[op] as usize;
+    let pts: Vec<Vec3> = (0..n).map(|k| Vec3::new(v[op + 1 + 3 * k], v[op + 2 + 3 * k], v[op + 3 + 3 * k])).collect();
+    let wrenches = (0..h)
+        .map(|k| (Vec3::new(v[ow + 6 * k], v[ow + 6 * k + 1], v[ow + 6 * k + 2]), Vec3::new(v[ow + 6 * k + 3], v[ow + 6 * k + 4], v[ow + 6 * k + 5])))
+        .collect();
+    PegLine { geoms, pos: Vec3::new(v[o], v[o + 1], v[o + 2]), rot, vel, w, mass, j, c_lin, c_ang, mu, dt, wrenches, pts }
+}
+
+/// A recorded start pose can sit inside ultisim's rigid analytic pocket by a fraction of a mm (sensor
+/// and geometry error; a tilted peg wedged between opposite walls). Project it out with small rigid
+/// moves (translation plus rotation about the centre of mass) until every point clears 0.5 d_hat.
+/// Returns the total translation and rotation (rad).
+fn project_out_of_contact(body_q: &mut [f64; 12], pts: &[Vec3], geoms: &[ContactGeometry], d_hat: f64) -> (Vec3, f64) {
+    let mut shift = Vec3::ZERO;
+    let mut turn = 0.0_f64;
+    for _ in 0..400 {
+        let q = *body_q;
+        let a = AffineBody::mat_a(&q);
+        let mut dp = Vec3::ZERO;
+        let mut dth = Vec3::ZERO;
+        let mut n_bad = 0usize;
+        for &lp in pts {
+            let r = a.mul_vec(lp);
+            for g in geoms {
+                let (d, n) = g.signed_distance_and_normal(AffineBody::world_point(&q, lp));
+                if d < 0.5 * d_hat {
+                    let push = n * (0.5 * d_hat - d);
+                    dp = dp + push;
+                    dth = dth + r.cross(push) * (1.0 / r.norm_sq().max(1e-12));
+                    n_bad += 1;
+                }
+            }
+        }
+        if n_bad == 0 {
+            break;
+        }
+        let k = 0.5 / n_bad as f64;
+        let (dp, dth) = (dp * k, dth * k);
+        let ang = dth.norm();
+        if ang > 1e-15 {
+            let u = dth * (1.0 / ang);
+            let ux = Mat3([[0.0, -u.0[2], u.0[1]], [u.0[2], 0.0, -u.0[0]], [-u.0[1], u.0[0], 0.0]]);
+            let rot = Mat3::IDENTITY + ux * ang.sin() + ux.mul_mat(ux) * (1.0 - ang.cos());
+            let a_new = rot.mul_mat(a);
+            for c in 0..3 {
+                body_q[3 + 3 * c..6 + 3 * c].copy_from_slice(&a_new.col(c).0);
+            }
+        }
+        for i in 0..3 {
+            body_q[i] += dp.0[i];
+        }
+        shift = shift + dp;
+        turn += ang;
+    }
+    (shift, turn)
+}
+
+fn print_seat(r: &scene::WorldSeatResult) {
+    println!(
+        "{{\"seat_depth_mm\": {:e}, \"floor_clearance_mm\": {:e}, \"lateral_mm\": {:e}, \"tilt_deg\": {:e}, \"rest_gap_max_m\": {:e}, \"min_gap_m\": {:e}, \"support_ratio\": {:e}, \"speed\": {:e}, \"wall_s\": {:e}, \"steps\": {}, \"newton_iters\": {}}}",
+        r.seat_depth_mm, r.floor_clearance_mm, r.lateral_mm, r.tilt_deg, r.rest_gap_max_m, r.min_gap_m, r.support_ratio, r.speed, r.wall_s, r.steps, r.newton_iters
+    );
+}
+
 fn tilt_deg(q: &[f64; 12]) -> f64 {
     let n = (q[9] * q[9] + q[10] * q[10] + q[11] * q[11]).sqrt();
     (q[11] / n).clamp(-1.0, 1.0).acos().to_degrees()

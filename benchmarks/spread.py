@@ -25,9 +25,7 @@ import io
 import json
 import math
 import os
-import platform
 import resource
-import shutil
 import subprocess
 import sys
 import time
@@ -39,6 +37,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import real_reality_check as R  # noqa: E402
+from hardware import hardware  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "target" / "release" / "ultisim_bench"
@@ -48,7 +47,7 @@ PARTS = ROOT / "benchmarks" / "results_spread"  # one file per regime, merged in
 SEED = 20261128
 LEVELS = (0.5, 0.9)
 
-# --------------------------------------------------------------------------- simulator calls and hardware
+# --------------------------------------------------------------------------- simulator calls
 
 PROCS = int(os.environ.get("SPREAD_PROCS", os.cpu_count() or 1))
 
@@ -67,25 +66,6 @@ def bench(mode: str, lines: list[str], args: tuple[str, ...] = ()) -> list[str]:
         for i, line in zip(c, out):
             res[i] = line
     return res
-
-
-def hardware(load_start: list[float]) -> dict:
-    """Where the numbers came from: machine, cores used, load average at start and end of the regime."""
-    if platform.system() == "Darwin":
-        cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, check=True).stdout.strip()
-        machine = f"{cpu} laptop (macOS {platform.machine()})"
-    else:
-        cpu = next((ln.split(":", 1)[1].strip() for ln in Path("/proc/cpuinfo").read_text().splitlines()
-                    if ln.startswith("model name")), platform.processor())
-        gpu = "no GPU"
-        if shutil.which("nvidia-smi"):
-            gpu = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True,
-                                 text=True, check=True).stdout.strip()
-        kind = f"Modal container, GPU {gpu}" if "MODAL_TASK_ID" in os.environ else f"Linux host, GPU {gpu}"
-        machine = f"{kind}, CPU {cpu} (Linux {platform.machine()})"
-    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
-    return {"machine": machine, "cpu_cores_available": cores, "bench_processes": PROCS,
-            "loadavg_1_5_15_start": load_start, "loadavg_1_5_15_end": list(os.getloadavg())}
 
 
 # --------------------------------------------------------------------------- calibration metrics
@@ -760,10 +740,10 @@ def main() -> None:
         PARTS.mkdir(exist_ok=True)
         for name in wanted:
             print(f"== {name}", flush=True)
-            load0 = list(os.getloadavg())
+            hw = hardware(bench_processes=PROCS)
             t0, c0 = time.perf_counter(), cpu_s()
             out = regimes[name]()
-            out["hardware"] = {**hardware(load0), "wall_s": time.perf_counter() - t0, "cpu_s": cpu_s() - c0}
+            out["hardware"] = {**hw, "load_avg_end": list(os.getloadavg()), "wall_s": time.perf_counter() - t0, "cpu_s": cpu_s() - c0}
             out["seed"] = SEED
             (PARTS / f"{name}.json").write_text(json.dumps(out, indent=1) + "\n")
     merged = {p.stem: json.loads(p.read_text()) for p in sorted(PARTS.glob("*.json"))}

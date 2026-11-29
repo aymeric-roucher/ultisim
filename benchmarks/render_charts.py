@@ -17,22 +17,12 @@ import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import chart_theme as th  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = ("fast", "balanced", "accurate", "ultra")
-CAT_STYLE = {
-    "mit_push": ("MIT Push", "#2B2B2B", "o"),
-    "copper_rings": ("Franka ring insert", "#9C7F00", "s"),
-    "ur12e_gripper": ("UR12e gripper 8-DOF", "#7A4FA0", "^"),
-    "silicone_biaxial": ("Silicone biaxial FEM", "#0072B2", "D"),
-    "leaning_bolt": ("Leaning bolt 60 s creep (analytic)", "#009E73", "v"),
-    "parallel_pinch": ("2F-140 FEM pad pinch (analytic)", "#B5478F", "P"),
-}
-
 
 def hw_tag(hw: dict | None) -> str:
     if not hw:
@@ -99,54 +89,14 @@ def render_chart_2_paired(
     if not op_pts:
         print(f"[render_charts] no {opponent} trials in the results: {out_stem} not rendered")
         return
-    paired = []
+    points: dict[str, list[tuple[float, float]]] = {}
     for u, m in zip(ul_pts, op_pts):
         err_m = max(0.0, 100.0 - m["similarity_pct"])
         err_u = max(0.0, 100.0 - u["similarity_pct"])
-        raw = 100.0 * (err_m - err_u) / max(err_m, 1.0)
-        paired.append((u["category"], max(u["wall_ms"], 1e-4) / max(m["wall_ms"], 1e-4), max(-100.0, raw), raw))
-    fig, ax = plt.subplots(figsize=(14, 9))
-    fig.patch.set_facecolor(th.BG)
-    th.style_axes(ax)
-    for cat, (label, col, mk) in CAT_STYLE.items():
-        sub = [p for p in paired if p[0] == cat]
-        if not sub:
-            continue
-        sx, sy = [p[1] for p in sub], [p[2] for p in sub]
-        ax.scatter(sx, sy, c=col, marker=mk, alpha=0.45, s=34, edgecolors="none", zorder=3)
-        mx, my = float(np.median(sx)), float(np.median(sy))
-        ax.scatter([mx], [my], c=col, marker=mk, s=190, edgecolors=th.INK, linewidths=1.4, zorder=6,
-                   label=f"{label} (n={len(sub)}): median {th.ratio_label(mx)}, {my:+.0f}%")
-    xs = [p[1] for p in paired]
-    th.clean_axis(ax, "x", xs + [1.0], scale="log")
-    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: th.ratio_label(v)))
-    th.clean_axis(ax, "y", [-100.0, 100.0], unit="%")
-    ax.axvline(1.0, color=th.INK, lw=1.2, ls="--", zorder=2)
-    ax.axhline(0.0, color=th.INK, lw=1.2, ls="--", zorder=2)
-    ax.annotate(
-        "Faster & closer",
-        xy=(0.03, 0.96),
-        xytext=(0.10, 0.87),
-        xycoords="axes fraction",
-        textcoords="axes fraction",
-        ha="left",
-        va="top",
-        fontsize=th.ANNOT_SIZE,
-        fontweight="bold",
-        color="#000000",
-        arrowprops=dict(arrowstyle="-|>", color="#000000", lw=1.6, mutation_scale=13),
-    )
-    ax.set_xlabel(f"Duration ratio: Ultisim time / {opponent} time (log, below 1 = Ultisim faster)")
-    ax.set_ylabel(f"Share of {opponent} error removed (clipped at -100%)")
-    n = len(paired)
-    faster = 100.0 * sum(p[1] < 1.0 for p in paired) / n
-    better = 100.0 * sum(p[3] >= 0.0 for p in paired) / n
-    top = th.add_title(fig, f"Ultisim vs {opponent}: paired per-trial advantage",
-                       f"{n} held-out real trials, balanced profile: {faster:.0f}% faster, {better:.0f}% as accurate "
-                       f"or better. Hardware: {hw_tag(hw)}.")
-    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=th.ANNOT_SIZE - 1)
-    fig.tight_layout(rect=(0, 0, 1, top))
-    th.save(fig, out_stem)
+        points.setdefault(u["category"], []).append((max(u["wall_ms"], 1e-4) / max(m["wall_ms"], 1e-4),
+                                                     100.0 * (err_m - err_u) / max(err_m, 1.0)))
+    th.paired_scatter(points, "Ultisim", opponent, "held-out real trials, balanced profile", f"Hardware: {hw_tag(hw)}.",
+                      out_stem)
 
 
 def main() -> None:

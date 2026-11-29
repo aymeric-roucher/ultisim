@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 import matplotlib
+import numpy as np
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -30,13 +31,14 @@ WIN_WASH = "#E3F0E7"
 LOSS_WASH = "#F8E1DB"
 
 CATEGORY_STYLE: dict[str, tuple[str, str, str]] = {
-    # key: (label, colour, marker)
-    # Okabe-Ito based, avoiding the Ultisim terracotta and MuJoCo navy used for simulators
-    "mit_push": ("Real MIT push", "#2B2B2B", "o"),
-    "copper_rings": ("Real Franka ring insert", "#9C7F00", "s"),
-    "ur12e_gripper": ("Real UR12e gripper", "#7A4FA0", "^"),
-    "leaning_bolt": ("Leaning bolt 60 s creep", "#009E73", "D"),
-    "parallel_pinch": ("2F-140 FEM pad pinch", "#B5478F", "P"),
+    # key: (label, colour, marker). Okabe-Ito based, avoiding the simulators' terracotta, navy and sage.
+    "mit_push": ("MIT Push", "#2B2B2B", "o"),
+    "copper_rings": ("Franka ring insert", "#9C7F00", "s"),
+    "ur12e_gripper": ("UR12e gripper 8-DOF", "#7A4FA0", "^"),
+    "silicone_biaxial": ("Silicone biaxial FEM", "#0072B2", "D"),
+    "leaning_bolt": ("Leaning bolt 60 s creep (analytic)", "#009E73", "v"),
+    "parallel_pinch": ("2F-140 FEM pad pinch (analytic)", "#B5478F", "P"),
+    "peg_hex_real": ("Hex peg insertion", "#B5478F", "P"),
 }
 
 TITLE_SIZE = 17
@@ -187,6 +189,43 @@ def add_title(fig: plt.Figure, title: str, subtitle: str, x: float = 0.02) -> fl
                  linespacing=1.25)
         y -= (len(lines) * size * 1.25 + 6) / 72 / fig_h
     return y
+
+
+def paired_scatter(points: dict[str, list[tuple[float, float]]], ours: str, baseline: str, what: str, tail: str,
+                   stem: str) -> None:
+    """Paired per-trial chart. points: category -> (our time / baseline time, share of the baseline's error removed
+    in %), one pair per trial. X is log (below 1 = faster), Y is clipped at -100 %; each category's median is the
+    large marker. Subtitle: "<n> <what>: ..% faster, ..% as accurate or better. <tail>"."""
+    fig, ax = plt.subplots(figsize=(14, 9))
+    fig.patch.set_facecolor(BG)
+    style_axes(ax)
+    for cat, (label, col, mk) in CATEGORY_STYLE.items():
+        sub = points.get(cat)
+        if not sub:
+            continue
+        sx, sy = [p[0] for p in sub], [max(-100.0, p[1]) for p in sub]
+        ax.scatter(sx, sy, c=col, marker=mk, alpha=0.45, s=34, edgecolors="none", zorder=3)
+        mx, my = float(np.median(sx)), float(np.median(sy))
+        ax.scatter([mx], [my], c=col, marker=mk, s=190, edgecolors=INK, linewidths=1.4, zorder=6,
+                   label=f"{label} (n={len(sub)}): median {ratio_label(mx)}, {my:+.0f}%")
+    pairs = [p for sub in points.values() for p in sub]
+    clean_axis(ax, "x", [p[0] for p in pairs] + [1.0], scale="log")
+    ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: ratio_label(v)))
+    clean_axis(ax, "y", [-100.0, 100.0], unit="%")
+    ax.axvline(1.0, color=INK, lw=1.2, ls="--", zorder=2)
+    ax.axhline(0.0, color=INK, lw=1.2, ls="--", zorder=2)
+    ax.annotate("Faster & closer", xy=(0.03, 0.96), xytext=(0.10, 0.87), xycoords="axes fraction",
+                textcoords="axes fraction", ha="left", va="top", fontsize=ANNOT_SIZE, fontweight="bold", color="#000000",
+                arrowprops=dict(arrowstyle="-|>", color="#000000", lw=1.6, mutation_scale=13))
+    ax.set_xlabel(f"Duration ratio: {ours} time / {baseline} time (log, below 1 = {ours} faster)")
+    ax.set_ylabel(f"Share of {baseline} error removed (clipped at -100%)")
+    faster = 100.0 * sum(p[0] < 1.0 for p in pairs) / len(pairs)
+    better = 100.0 * sum(p[1] >= 0.0 for p in pairs) / len(pairs)
+    top = add_title(fig, f"{ours} vs {baseline}: paired per-trial advantage",
+                    f"{len(pairs)} {what}: {faster:.0f}% faster, {better:.0f}% as accurate or better. {tail}")
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False, fontsize=ANNOT_SIZE - 1)
+    fig.tight_layout(rect=(0, 0, 1, top))
+    save(fig, stem)
 
 
 def save(fig: plt.Figure, stem: str) -> None:
