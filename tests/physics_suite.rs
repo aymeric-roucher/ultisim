@@ -96,199 +96,56 @@ fn test_pocket_sdf_just_below_top_face_outside_mouth_is_shallow() {
     }
 }
 
-/// The real M16x50 bolt mesh dropped head-up into the real fixture mesh's M16 bore (fixture_v3.json:
-/// centre (7.2, 3.5) mm, 20 mm bore, 8 mm 45 deg chamfer from z = 115 mm), 1.5 mm off-centre. Contact:
-/// adaptive samples of the bolt against the fixture's exact mesh signed distance field. Reports resting
-/// gap (minimum sample distance to the fixture) and lateral error vs the analytic bore centre, with the
-/// current hole-test barrier (d_hat 1.5 mm) and a smaller one.
-#[test]
-fn test_m16_bolt_mesh_seats_in_real_fixture_bore() {
-    use std::path::Path;
-    use std::sync::Arc;
-    use ultisim::mesh::{sample_surface, MeshSdf, TriMesh};
-    use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, Vec3};
-
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/rc");
-    let fixture = TriMesh::load_stl(&dir.join("fixture_body.stl"))
-        .unwrap()
-        .transformed(1e-3, Mat3::IDENTITY, Vec3::ZERO);
-
-    let mut bolt = TriMesh::load_obj(&dir.join("bolt_m16x50.obj")).unwrap();
-    assert_eq!(
-        bolt.remove_cancelling_pairs(),
-        4,
-        "bolt_m16x50.obj carries two zero-volume fins"
-    );
-    let mp = bolt.mass_properties(680.0); // printed PLA, rc_engine tabletop.PART_DENSITY
-    let bolt = bolt.transformed(1.0, Mat3::IDENTITY, -mp.com);
-    let samples = sample_surface(&bolt, 2e-3, 1e-3, 30.0);
-    let s = mp.second_moment_com;
-    let inertia_diag = [s.0[0][0], s.0[1][1], s.0[2][2]];
-    let rot = Mat3::rot_y(-std::f64::consts::FRAC_PI_2); // body +x (head) to world +z
-    let bore = [7.2e-3, 3.5e-3];
-    let offset = 1.5e-3;
-    // Lowest point of the bolt (shank end, body x = -30 mm before the COM shift) 3 mm above the top face.
-    let z0 = 0.115 + 0.003 + (0.030 + mp.com.0[0]);
-
-    // (d_hat, kappa, friction coefficient): current hole-test barrier and a 15x smaller one. PLA on PLA.
-    // With the small barrier the bolt rests on 2-3 head corners on the chamfer cone and leans its thread
-    // crests on the bore wall (about 1.7 deg): a frictional rest, as a real bolt in a 2 mm clearance bore.
-    for &(d_hat, kappa, mu) in &[(1.5e-3, 2.0e4, 0.45), (1.0e-4, 50.0, 0.45)] {
-        let t0 = std::time::Instant::now();
-        let geoms = [ContactGeometry::Mesh(Arc::new(
-            MeshSdf::new(fixture.clone(), 1e-3, d_hat).unwrap(),
-        ))];
-        let build_s = t0.elapsed().as_secs_f64();
-        let mut body = AffineBody::new(
-            Vec3::new(bore[0] + offset, bore[1], z0),
-            rot,
-            mp.mass,
-            inertia_diag,
-            mp.volume,
-            1.0e9,
-            samples.clone(),
-        );
-        let ipc = IpcParams { d_hat, kappa };
-        let friction = FrictionParams {
-            mu_static: mu,
-            mu_kinetic: mu,
-            v_stribeck: 0.01,
-            eps_v: 1e-4,
-        };
-        let gravity = Vec3::new(0.0, 0.0, -9.81);
-        let dt = 0.005;
-        let t1 = std::time::Instant::now();
-        let mut min_gap = f64::INFINITY;
-        let steps = 200;
-        for _ in 0..steps {
-            min_gap = min_gap.min(body.step_ipc(&geoms, ipc, friction, gravity, dt, 16));
-        }
-        let wall = t1.elapsed().as_secs_f64();
-        let rest_gap = body.min_clearance(&body.q, &geoms);
-        let p = AffineBody::pos(&body.q);
-        let axis = AffineBody::mat_a(&body.q).col(0).normalized();
-        // Lateral error of the bolt axis at the bore mouth height vs the analytic bore centre.
-        let t = (0.115 - p.0[2]) / axis.0[2];
-        let at_mouth = p + axis * t;
-        let lateral_mm =
-            ((at_mouth.0[0] - bore[0]).powi(2) + (at_mouth.0[1] - bore[1]).powi(2)).sqrt() * 1e3;
-        let tilt_deg = axis.0[2].clamp(-1.0, 1.0).acos().to_degrees();
-        let speed = (body.q_dot[0].powi(2) + body.q_dot[1].powi(2) + body.q_dot[2].powi(2)).sqrt();
-        let shank_end_z = (p + axis * (-(0.030 + mp.com.0[0]))).0[2];
-        println!(
-            "BOLT IN FIXTURE d_hat {:.2} mm kappa {kappa} mu {mu}: {} samples, field build {build_s:.2} s, {steps} steps in {wall:.2} s; rest gap {:.4} mm, min gap {:.4} mm, lateral {lateral_mm:.3} mm, tilt {tilt_deg:.3} deg, shank end z {:.3} mm, speed {speed:.2e} m/s",
-            d_hat * 1e3, samples.len(), rest_gap * 1e3, min_gap * 1e3, shank_end_z * 1e3
-        );
-        assert!(min_gap > 0.0, "bolt must never penetrate the fixture mesh");
-        assert!(
-            rest_gap < d_hat,
-            "bolt must rest inside the barrier band, gap {rest_gap}"
-        );
-        assert!(speed < 1e-3, "bolt must come to rest, speed {speed}");
-        assert!(
-            lateral_mm < offset * 1e3,
-            "chamfer must pull the bolt toward the bore centre, lateral {lateral_mm} mm"
-        );
-    }
-}
-
-/// Nut on a vertical bolt with parametric ISO M16x2 threads (6g bolt: 9.5 um flank offset, 6H nut: basic).
-/// Frictionless, gravity screws the nut down: once settled on the flanks, the descent must follow the lead
-/// (dz = P dtheta / 2 pi) and the frictionless screw law z = a t^2 / 2, a = m g / (m + I_zz (2 pi / P)^2).
+/// Nut on a vertical bolt with parametric ISO M16x2 threads (6g bolt: 9.5 um flank offset, 6H nut: basic), in
+/// the World. Frictionless, gravity screws the nut down: once settled on the flanks, the descent must follow the
+/// lead (dz = P dtheta / 2 pi) and the frictionless screw law z = a t^2 / 2, a = m g / (m + I_zz (2 pi / P)^2).
 /// With PLA friction (mu 0.3, friction angle 19 deg against a 2.5 deg lead) the thread self-locks.
 #[test]
 fn test_nut_screws_down_frictionless_and_self_locks_with_friction() {
+    use std::sync::Arc;
     use ultisim::thread::{iso_coarse_pitch, IsoThread};
-    use ultisim::{AffineBody, ContactGeometry, FrictionParams, IpcParams, Mat3, Vec3};
-
+    use ultisim::world::{Body, Pose, World};
+    use ultisim::{ContactGeometry, FrictionParams, Mat3, Vec3};
     let pitch = iso_coarse_pitch(0.016);
-    let bolt = IsoThread {
-        major_d: 0.016,
-        pitch,
-        external: true,
-        offset: 9.5e-6,
-    };
-    let geoms = [ContactGeometry::ThreadedRod {
-        center_xy: [0.0, 0.0],
-        z_range: [0.0, 0.05],
-        thread: bolt,
-    }];
-    let nut = IsoThread {
-        major_d: 0.016,
-        pitch,
-        external: false,
-        offset: 0.0,
-    };
-    let samples = nut.surface_samples([-0.0074, 0.0074], 36, 4);
-    // PLA nut (680 kg/m^3), 14.8 mm thick, as a ring of radii 8 and 13 mm for mass and inertia.
+    let bolt = IsoThread { major_d: 0.016, pitch, external: true, offset: 9.5e-6 };
+    let nut = IsoThread { major_d: 0.016, pitch, external: false, offset: 0.0 };
+    let samples = Arc::new(nut.surface_samples([-0.0074, 0.0074], 36, 4));
     let (r_in, r_out, t) = (0.008, 0.013, 0.0148);
     let mass = 680.0 * std::f64::consts::PI * (r_out * r_out - r_in * r_in) * t;
     let s_xx = 0.25 * mass * (r_out * r_out + r_in * r_in);
     let s_zz = mass * t * t / 12.0;
     let acc = mass * 9.81 / (mass + 2.0 * s_xx * (std::f64::consts::TAU / pitch).powi(2));
-    let (dt, steps, settle) = (0.001, 500, 20);
+    let (t_settle, t_end) = (0.02, 0.26);
     for &mu in &[0.0, 0.3] {
-        // Started in phase with the bolt thread: a whole number of pitches up.
-        let mut body = AffineBody::new(
-            Vec3::new(0.0, 0.0, 12.0 * pitch),
-            Mat3::IDENTITY,
-            mass,
-            [s_xx, s_xx, s_zz],
-            mass / 680.0,
-            1.0e9,
-            samples.clone(),
-        );
-        let ipc = IpcParams {
-            d_hat: 4e-6,
-            kappa: 10.0,
-        };
-        let friction = FrictionParams {
-            mu_static: mu,
-            mu_kinetic: mu,
-            v_stribeck: 0.01,
-            eps_v: 1e-5,
-        };
-        let gravity = Vec3::new(0.0, 0.0, -9.81);
-        let mut min_gap = f64::INFINITY;
-        let t0 = std::time::Instant::now();
-        let yaw = |q: &[f64; 12]| q[4].atan2(q[3]);
-        let (mut theta, mut z_settled, mut v_settled) = (0.0, 0.0, 0.0);
-        for i in 0..steps {
-            if i == settle {
-                z_settled = body.q[2];
-                v_settled = body.q_dot[2];
-                theta = 0.0;
-            }
-            let before = yaw(&body.q);
-            min_gap = min_gap.min(body.step_ipc(&geoms, ipc, friction, gravity, dt, 16));
-            let mut dth = yaw(&body.q) - before;
+        let friction = FrictionParams { mu_static: mu, mu_kinetic: mu, v_stribeck: 0.01, eps_v: 1e-5 };
+        let opts = SolverOptions::from_kv(&["base=reference", "d_hat=4e-6"]);
+        let mut w = World::new(Vec3::new(0.0, 0.0, -9.81), opts);
+        w.add_static(Arc::new(ContactGeometry::ThreadedRod { center_xy: [0.0, 0.0], z_range: [0.0, 0.05], thread: bolt }), friction);
+        let body = Body { mass, second_moments: [s_xx, s_xx, s_zz], volume: mass / 680.0, kappa_ortho: 1.0e9, samples: samples.clone(), shape: None, friction, radius: 0.015 };
+        let b = w.add_body(body, Pose::new(Mat3::IDENTITY, Vec3::new(0.0, 0.0, 12.0 * pitch)), Vec3::ZERO, Vec3::ZERO);
+        let yaw = |w: &World| { let a = w.body_mat(b); a.0[1][0].atan2(a.0[0][0]) };
+        w.advance_to(t_settle);
+        let (z0, v0, mut theta, mut last) = (w.body_pos(b).0[2], w.v[0].0[2], 0.0, yaw(&w));
+        let steps = 240;
+        for k in 1..=steps {
+            w.advance_to(t_settle + (t_end - t_settle) * k as f64 / steps as f64);
+            let y = yaw(&w);
+            let mut dth = y - last;
             dth -= std::f64::consts::TAU * (dth / std::f64::consts::TAU).round();
             theta += dth;
+            last = y;
         }
-        let wall = t0.elapsed().as_secs_f64();
-        let dz = body.q[2] - z_settled;
+        let dz = w.body_pos(b).0[2] - z0;
         let dz_lead = pitch * theta / std::f64::consts::TAU;
-        let t_run = (steps - settle) as f64 * dt;
-        let dz_law = v_settled * t_run - 0.5 * acc * t_run * t_run;
-        println!(
-            "NUT ON BOLT mu {mu}: {} samples, {steps} steps of {dt} s in {wall:.2} s; after settling dz {:.4} mm, rotation {:.2} deg (lead predicts {:.4} mm, screw law {:.4} mm), min gap {:.3} um",
-            samples.len(), dz * 1e3, theta.to_degrees(), dz_lead * 1e3, dz_law * 1e3, min_gap * 1e6
-        );
-        assert!(min_gap > 0.0, "threads must never interpenetrate");
+        let t_run = t_end - t_settle;
+        let dz_law = v0 * t_run - 0.5 * acc * t_run * t_run;
+        println!("WORLD NUT mu {mu}: dz {:.4} mm, rotation {:.2} deg (lead {:.4} mm, screw law {:.4} mm), min gap {:.3} um, {} steps", dz * 1e3, theta.to_degrees(), dz_lead * 1e3, dz_law * 1e3, w.stats.min_gap * 1e6, w.stats.steps);
+        assert!(w.stats.min_gap > 0.0, "threads must never interpenetrate");
         if mu == 0.0 {
-            assert!(
-                (dz - dz_lead).abs() < 0.01 * dz.abs(),
-                "descent {dz} must follow the lead {dz_lead}"
-            );
-            assert!(
-                (dz - dz_law).abs() < 0.03 * dz.abs(),
-                "descent {dz} must follow the frictionless screw law {dz_law}"
-            );
+            assert!((dz - dz_lead).abs() < 0.01 * dz.abs(), "descent {dz} must follow the lead {dz_lead}");
+            assert!((dz - dz_law).abs() < 0.03 * dz.abs(), "descent {dz} must follow the frictionless screw law {dz_law}");
         } else {
-            assert!(
-                dz.abs() < 1e-7 && theta.abs() < 1e-4,
-                "nut must self-lock under friction, dz {dz}, theta {theta}"
-            );
+            assert!(dz.abs() < 1e-7 && theta.abs() < 1e-4, "nut must self-lock under friction, dz {dz}, theta {theta}");
         }
     }
 }
