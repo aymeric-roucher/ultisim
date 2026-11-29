@@ -20,7 +20,7 @@ import pytest
 BENCH = Path(__file__).resolve().parent
 sys.path[:0] = [str(BENCH), str(BENCH.parent / "tools")]
 import ultibench_cases as uc  # noqa: E402
-import ultibench_merged as ub  # noqa: E402
+import ultibench as ub  # noqa: E402
 
 SPLITS = json.loads(ub.SPLITS_PATH.read_text())
 CASE_NAMES = [c.name for c in uc.CASES]
@@ -80,11 +80,6 @@ METRICS: list[tuple[str, str, tuple, object]] = [
       "min_gap_mm": 1.0, "window_steps_per_s": 1000.0}),
     ("ultibench_cases", "bolt_aggregate", (BOLT,),
      {"drift_deg": 2.0, "min_gap_mm": -0.1, "max_drift_deg": 3.0, "score": 2.0, "sim_s_per_wall_s": 40.0}),
-    ("ultibench_v3", "se2_similarity_pct", (PUSH[0]["obj_init"], PUSH[0]["obj_final"], (0.103, 0.004), 0.0), (95.0, 5.0, 0.0)),
-    ("ultibench_v3", "insertion_similarity_pct", (RING_PRED[0], RING[0]["x_real"], RING_PRED[1], RING[0]["fz_real"]),
-     (RING_SIM, 1.0, 1.0)),
-    ("ultibench_v3", "elastomer_similarity_pct", (A([3.0, 4.0]), A([1.0, 1.0]), A([3.0, 4.0]), A([0.0, 0.0])),
-     100.0 * (1.0 - ELASTO_REL)),
     ("spread", "interval_coverage", (np.tile(np.arange(101.0), (2, 1)), A([50.0, 99.0])),
      {"n": 2, "coverage_50": 0.5, "width_50": 50.0, "coverage_90": 0.5, "width_90": 90.0, "median_abs_err": 24.5}),
     ("spread", "binary_calibration", (A([0.0, 1.0, 1.0, 0.0]), A([0.0, 1.0, 0.0, 0.0])),
@@ -146,14 +141,6 @@ def test_ablation_leaning_bolt(pack: dict) -> None:
     import ablation
 
     assert ablation.lean(ablation.VARIANTS["full"])["test"]["drift_deg"] == pytest.approx(SMOKE["leaning_bolt"][2], abs=1e-6)
-
-
-def test_solver_ablation_reads_world_push(pack: dict) -> None:
-    """solver_ablation.py parses the World push line itself: one train push must come back scored."""
-    import solver_ablation
-
-    (row,) = solver_ablation.run_push(pack["mit_push"]["items"]["train"][:1], (0.3, 0.15), ["base=fast"])
-    assert 0.0 <= row["sim"] <= 100.0 and row["steps"] > 0 and row["wall_ms"] > 0
 
 
 def test_ultisim_options_interface() -> None:

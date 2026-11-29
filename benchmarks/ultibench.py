@@ -1,11 +1,11 @@
 """UltiBench: ultisim variants vs MuJoCo (default and tuned) vs Isaac Sim against REAL ground truth.
 
-One command, locally (Isaac needs Linux + NVIDIA, so it runs on Modal: benchmarks/modal_ultibench_merged.py):
+One command, locally (Isaac needs Linux + NVIDIA, so it runs on Modal: benchmarks/modal_ultibench.py):
 
-    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --make-pack          # once, from data/
-    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --ultisim vanilla [--subset 4] [--cases a,b]
+    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --make-pack          # once, from data/
+    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --ultisim vanilla [--subset 4] [--cases a,b]
 
-Writes benchmarks/ultibench_merged_results.json and .md (or --out). Every results file carries a hardware block.
+Writes benchmarks/ultibench_results.json and .md (or --out). Every results file carries a hardware block.
 
 Phases:
   1. accuracy (parallel, --jobs processes, one thread each): every (case, simulator) fits on the train split only,
@@ -56,7 +56,7 @@ from hardware import hardware  # noqa: E402
 ROOT = BENCH.parent
 SPLITS_PATH = BENCH / "ultibench_splits.json"
 PACK_PATH = BENCH / "ultibench_pack.json.gz"
-RESULTS_JSON = BENCH / "ultibench_merged_results.json"
+RESULTS_JSON = BENCH / "ultibench_results.json"
 PARTS = ("train", "test", "holdout")
 BATCH_PROCS = 8
 BATCH_ENVS = 1024

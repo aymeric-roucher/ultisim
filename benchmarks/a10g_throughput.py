@@ -144,7 +144,7 @@ def mujoco_warp(n: int, steps: int) -> dict:
 
 def isaac(n: int, steps: int, device: str) -> dict:
     t = time.perf_counter()
-    p = subprocess.run([sys.executable, "-u", str(ROOT / "benchmarks/isaac_leaning_worker.py"), str(n), str(steps), device],
+    p = subprocess.run([sys.executable, "-u", str(ROOT / "benchmarks/isaac_worker.py"), "leaning", str(n), str(steps), device],
                        capture_output=True, text=True, timeout=1800)
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("ISAAC_JSON:")]
     if not lines:

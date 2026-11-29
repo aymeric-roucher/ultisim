@@ -1,9 +1,9 @@
 """UltiBench cases: one entry per regime, each with a real data source (or an honest "analytic" label), a fixed
 split (benchmarks/ultibench_splits.json), a metric (lower is better) and fit / eval runners for ultisim, MuJoCo
-default and MuJoCo tuned. Isaac Sim runners live in benchmarks/isaac_merged_worker.py (Kit must own its process) and use
+default and MuJoCo tuned. Isaac Sim runners live in benchmarks/isaac_worker.py (Kit must own its process) and use
 the same pack, metrics and fitting rules.
 
-Every simulator reads the SAME inputs: benchmarks/ultibench_merged.py --make-pack writes every split item (and the
+Every simulator reads the SAME inputs: benchmarks/ultibench.py --make-pack writes every split item (and the
 per-case metadata: peg models and scenes, the bolt part) into one gzipped JSON pack.
 
 Fairness rules:
@@ -24,7 +24,7 @@ Case runner signatures (items are pack entries with numpy arrays; meta is the ca
 metrics hold the case metric, its "score" (train objective), the speed key and "trial_ms" (per-trial wall time).
 A tuned MuJoCo fit logs every setting it tried under fitted["tried"] as {"fitted", "train_score", speed_key}.
 
-ultisim options (the plug-in point for variants) are documented in benchmarks/ultibench_merged.py.
+ultisim options (the plug-in point for variants) are documented in benchmarks/ultibench.py.
 """
 from __future__ import annotations
 
@@ -1159,7 +1159,7 @@ ELASTO_THICKNESS = {"Elastosil_11": 0.002, "Elastosil_21": 0.002, "Elastosil_85"
 E_GRID = [2e4, 4e4, 7e4, 1.2e5, 2.0e5, 3.5e5, 6.0e5, 1.0e6, 1.6e6, 2.5e6, 4.0e6]
 MJ_FLEX_DEFAULT = {"n_xy": 4, "relax_steps": 10, "relax_gain": 1e-5}
 MJ_FLEX_SPACE: dict[str, list] = {"n_xy": [3, 4, 5, 6], "relax_steps": [4, 10, 20, 35], "relax_gain": [3e-6, 1e-5, 3e-5]}
-# relax_gain caps a stiffness-scaled step (main's working-tree edit of ultibench_v3.py): step = min(gain,
+# relax_gain caps a stiffness-scaled step: step = min(gain,
 # 0.08 h / max(E, 1e4)), each move clamped to a quarter of the thickness, so stiff materials do not diverge.
 
 
