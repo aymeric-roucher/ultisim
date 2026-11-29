@@ -154,6 +154,7 @@ class EvalCache:
 class Runner:
     def __init__(self, pool: Pool, pack: dict, cache: EvalCache) -> None:
         self.pool, self.pack, self.cache = pool, pack, cache
+        self.rounds = 2  # descent rounds of the tuned fits of copper_rings and ur12e_gripper (--tune-rounds)
         self.exclusive = False  # phase 2: every evaluation is simulated on the lone pinned server
         self.grip_cache: dict[tuple[str, str], tuple] = {}
 
@@ -220,10 +221,10 @@ class Runner:
                                   default=ISAAC_DEFAULT, pmap=pm)
         if case == "copper_rings":
             return uc.fit_cd(joint, {**space, **uc.RING_PHYS_GRID}, {**ISAAC_DEFAULT, **uc.RING_START}, SPEED[case],
-                             tuple(space), pmap=pm)
+                             tuple(space), self.rounds, pm)
         if case == "ur12e_gripper":
             return uc.fit_cd(joint, {**space, **uc.GRIP_MJ_GRID}, {**ISAAC_DEFAULT, "stop": 0.21}, SPEED[case],
-                             tuple(space), pmap=pm)
+                             tuple(space), self.rounds, pm)
         assert case == "silicone_biaxial", case
         s, params, best = dict(FEM_DEFAULT), default["params"], default["train_score"]
         tried = []
@@ -280,6 +281,7 @@ def main() -> None:
     ap.add_argument("--cases", default=",".join(c.name for c in uc.CASES))
     ap.add_argument("--servers", type=int, default=8)
     ap.add_argument("--eval-cache", type=Path, default=None)
+    ap.add_argument("--tune-rounds", type=int, default=2, help="1 halves the tuned fits of copper_rings and ur12e_gripper")
     args = ap.parse_args()
     names = args.cases.split(",")
     t0 = time.perf_counter()
@@ -287,8 +289,9 @@ def main() -> None:
     pool = Pool(args.servers, args.pack, args.subset, Path(args.out).parent)
     print(f"[isaac] {args.servers} servers up in {time.perf_counter() - t0:.0f} s", flush=True)
     run = Runner(pool, pack, EvalCache(args.eval_cache))
+    run.rounds = args.tune_rounds
     out: dict = {"kit_boot_s": float(np.median(pool.kit_boot_s)), "kit_boot_s_each": pool.kit_boot_s,
-                 "servers": args.servers, "subset": args.subset, "default_settings": ISAAC_DEFAULT,
+                 "servers": args.servers, "subset": args.subset, "tune_rounds": args.tune_rounds, "default_settings": ISAAC_DEFAULT,
                  "tune_space": ISAAC_TUNE_SPACE, "models": MODELS,
                  "notes": "PhysX sleeping is at its default on the bolt and the pushed box. Fit wall times are "
                           "contended (parallel servers); speeds come from the exclusive test replay only."}
