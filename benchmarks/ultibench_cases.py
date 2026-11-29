@@ -39,14 +39,46 @@ import pickle
 import posixpath
 import re
 import subprocess
-import time
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from time import perf_counter as now
 from typing import Callable
 
-import mujoco
+import mujoco as mj
 import numpy as np
+from pydantic import BaseModel, Field
+
+
+class StdoutRow(BaseModel):
+    wall_ms: float = Field(ge=0.0)
+    min_gap_m: float = 0.0
+    head: list[float] = []
+    tail: list[float] = []
+
+
+def parse_row(s: str, lo: int, wall_i: int = 0, gap_i: int | None = None, head: slice = slice(0, 0),
+              tail: slice = slice(0, 0), exact: bool = False, mod: int = 0) -> StdoutRow:
+    v = [float(x) for x in s.split()]
+    t = v[tail]
+    if len(v) < lo or (exact and len(v) != lo) or (mod and len(t) % mod):
+        raise ValueError(f"bad stdout row ({len(v)} floats)")
+    return StdoutRow(wall_ms=v[wall_i], min_gap_m=0.0 if gap_i is None else v[gap_i], head=v[head], tail=t)
+
+
+def run_rows(mode: str, lines: list[str], options: dict) -> list[str]:
+    out = ultisim_bin(mode, "\n".join(lines) + "\n", options).strip().splitlines()
+    assert len(out) == len(lines), f"{mode}: {len(out)} outputs for {len(lines)} inputs"
+    return out
+
+
+def mj_opt(s: dict) -> str:
+    return (f'<option timestep="{s["timestep"]}" integrator="{s["integrator"]}" cone="{s["cone"]}" '
+            f'impratio="{s["impratio"]}" noslip_iterations="{s["noslip_iterations"]}"/>')
+
+
+def mj_sr_si(s: dict) -> tuple[str, str]:
+    return " ".join(map(str, s["solref"])), " ".join(map(str, s["solimp"]))
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
@@ -219,18 +251,18 @@ def tune_mujoco(score: Callable[[dict, dict], dict], speed_key: str, params0: di
     return {"settings": s, "params": params, "train_score": best, "on_grid_edge": edge, "tried": tried}
 
 
-def check_mujoco_stable(data: mujoco.MjData, what: str, s: dict | None) -> None:
-    bad = data.warning[mujoco.mjtWarning.mjWARN_BADQACC].number + data.warning[mujoco.mjtWarning.mjWARN_BADQPOS].number
+def check_mujoco_stable(data: mj.MjData, what: str, s: dict | None) -> None:
+    bad = data.warning[mj.mjtWarning.mjWARN_BADQACC].number + data.warning[mj.mjtWarning.mjWARN_BADQPOS].number
     if bad or not np.all(np.isfinite(data.qpos)):
         raise FloatingPointError(f"MuJoCo diverged on {what} with {s}")
 
 
-MJ_INTEGRATORS = {"Euler": mujoco.mjtIntegrator.mjINT_EULER, "implicitfast": mujoco.mjtIntegrator.mjINT_IMPLICITFAST,
-                  "implicit": mujoco.mjtIntegrator.mjINT_IMPLICIT, "RK4": mujoco.mjtIntegrator.mjINT_RK4}
-MJ_CONES = {"pyramidal": mujoco.mjtCone.mjCONE_PYRAMIDAL, "elliptic": mujoco.mjtCone.mjCONE_ELLIPTIC}
+MJ_INTEGRATORS = {"Euler": mj.mjtIntegrator.mjINT_EULER, "implicitfast": mj.mjtIntegrator.mjINT_IMPLICITFAST,
+                  "implicit": mj.mjtIntegrator.mjINT_IMPLICIT, "RK4": mj.mjtIntegrator.mjINT_RK4}
+MJ_CONES = {"pyramidal": mj.mjtCone.mjCONE_PYRAMIDAL, "elliptic": mj.mjtCone.mjCONE_ELLIPTIC}
 
 
-def apply_mj_settings(model: mujoco.MjModel, s: dict) -> None:
+def apply_mj_settings(model: mj.MjModel, s: dict) -> None:
     """Solver settings on a compiled model: options, and solref / solimp / condim on every geom."""
     model.opt.timestep = s["timestep"]
     model.opt.integrator = MJ_INTEGRATORS[s["integrator"]]
@@ -303,31 +335,17 @@ def push_errors(trials: Items, finals: list[tuple[float, float, float]]) -> dict
 
 
 def push_xml(s: dict, p: dict) -> str:
-    sr = " ".join(map(str, s["solref"]))
-    si = " ".join(map(str, s["solimp"]))
+    sr, si = mj_sr_si(s)
     mt, mp = p["mu_table"], p["mu_pusher"]
-    return f"""
-    <mujoco model="mit_push">
-      <option timestep="{s['timestep']}" integrator="{s['integrator']}" cone="{s['cone']}"
-              impratio="{s['impratio']}" noslip_iterations="{s['noslip_iterations']}"/>
-      <worldbody>
-        <geom name="table" type="plane" size="2 2 0.1" contype="0" conaffinity="0"/>
-        <body name="rect1" pos="0 0 {PUSH_HALF_Z}">
-          <freejoint/>
-          <inertial pos="0 0 0" mass="{PUSH_MASS}" diaginertia="0.000576 0.000576 0.001130"/>
-          <geom name="rect" type="box" size="{PUSH_HALF} {PUSH_HALF} {PUSH_HALF_Z}" contype="0" conaffinity="0"/>
-        </body>
-        <body name="pusher" mocap="true" pos="0 0.3 0.01">
-          <geom name="pusher" type="cylinder" size="{PUSH_RADIUS} 0.015" contype="0" conaffinity="0"/>
-        </body>
-      </worldbody>
-      <contact>
-        <pair geom1="table" geom2="rect" condim="{s['condim']}" friction="{mt} {mt} 0.005 0.0001 0.0001"
-              solref="{sr}" solimp="{si}"/>
-        <pair geom1="pusher" geom2="rect" condim="{s['condim']}" friction="{mp} {mp} 0.001 0.0001 0.0001"
-              solref="{sr}" solimp="{si}"/>
-      </contact>
-    </mujoco>"""
+    return (f'<mujoco model="mit_push">{mj_opt(s)}<worldbody>'
+            f'<geom name="table" type="plane" size="2 2 0.1" contype="0" conaffinity="0"/>'
+            f'<body name="rect1" pos="0 0 {PUSH_HALF_Z}"><freejoint/>'
+            f'<inertial pos="0 0 0" mass="{PUSH_MASS}" diaginertia="0.000576 0.000576 0.001130"/>'
+            f'<geom name="rect" type="box" size="{PUSH_HALF} {PUSH_HALF} {PUSH_HALF_Z}" contype="0" conaffinity="0"/></body>'
+            f'<body name="pusher" mocap="true" pos="0 0.3 0.01">'
+            f'<geom name="pusher" type="cylinder" size="{PUSH_RADIUS} 0.015" contype="0" conaffinity="0"/></body></worldbody>'
+            f'<contact><pair geom1="table" geom2="rect" condim="{s["condim"]}" friction="{mt} {mt} 0.005 0.0001 0.0001" solref="{sr}" solimp="{si}"/>'
+            f'<pair geom1="pusher" geom2="rect" condim="{s["condim"]}" friction="{mp} {mp} 0.001 0.0001 0.0001" solref="{sr}" solimp="{si}"/></contact></mujoco>')
 
 
 def gap_stats(gaps: list[float]) -> dict:
@@ -339,31 +357,31 @@ def gap_stats(gaps: list[float]) -> dict:
 
 def push_eval_mujoco(trials: Items, meta: Meta, f: Fitted) -> Metrics:
     s = f["settings"]
-    model = mujoco.MjModel.from_xml_string(push_xml(s, f["params"]))
-    data = mujoco.MjData(model)
+    model = mj.MjModel.from_xml_string(push_xml(s, f["params"]))
+    data = mj.MjData(model)
     mocap = model.body("pusher").mocapid[0]
     pg, rg = model.geom("pusher").id, model.geom("rect").id
     finals, gaps, trial_ms = [], [], []
     steps = 0
     for tr in trials:
-        t0 = time.perf_counter()
-        mujoco.mj_resetData(model, data)
+        t0 = now()
+        mj.mj_resetData(model, data)
         ox, oy, oth = tr["obj_init"]
         data.qpos[:7] = [ox, oy, PUSH_HALF_Z, math.cos(oth / 2), 0.0, 0.0, math.sin(oth / 2)]
         data.mocap_pos[mocap] = [tr["tip_xy"][0, 0], tr["tip_xy"][0, 1], 0.01]
-        mujoco.mj_forward(model, data)
+        mj.mj_forward(model, data)
         sub = max(1, round(tr["dt"] / model.opt.timestep))
         for k in range(1, len(tr["tip_xy"])):
             p0, p1 = tr["tip_xy"][k - 1], tr["tip_xy"][k]
             for j in range(1, sub + 1):
                 data.mocap_pos[mocap, :2] = p0 + (j / sub) * (p1 - p0)
-                mujoco.mj_step(model, data)
+                mj.mj_step(model, data)
             for ci in range(data.ncon):
                 c = data.contact[ci]
                 if {c.geom1, c.geom2} == {pg, rg}:
                     gaps.append(float(c.dist))
             steps += 1
-        trial_ms.append((time.perf_counter() - t0) * 1e3)
+        trial_ms.append((now() - t0) * 1e3)
         finals.append((float(data.qpos[0]), float(data.qpos[1]), 2.0 * math.atan2(data.qpos[6], data.qpos[3])))
         check_mujoco_stable(data, tr["id"], s)
     out = push_errors(trials, finals)
@@ -374,15 +392,9 @@ def push_eval_mujoco(trials: Items, meta: Meta, f: Fitted) -> Metrics:
 
 
 def parse_push_line(line: str, solver: str) -> tuple[float, float, float, float, float, float]:
-    """(fx, fy, fth, min_gap_m, median_contact_gap_m, wall_ms). Legacy columns: fx fy fth min_gap median_gap sps
-    wall_ms; World columns: fx fy fth min_gap sps wall_ms newton_iters steps median_gap (the median gap is NaN
-    when the pusher never came within d_hat of the block)."""
-    v = [float(x) for x in line.split()]
-    if solver == "world":
-        assert len(v) == 9, f"push: expected 9 columns, got {len(v)}"
-        return v[0], v[1], v[2], v[3], v[8], v[5]
-    assert len(v) == 7, f"mit_push: expected 7 columns, got {len(v)}"
-    return v[0], v[1], v[2], v[3], v[4], v[6]
+    w = solver == "world"
+    r = parse_row(line, 9 if w else 7, wall_i=5 if w else 6, gap_i=3, head=slice(0, 3), tail=slice(8 if w else 4, 9 if w else 5), exact=True)
+    return r.head[0], r.head[1], r.head[2], r.min_gap_m, r.tail[0], r.wall_ms
 
 
 def push_eval_ultisim(trials: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
@@ -390,9 +402,7 @@ def push_eval_ultisim(trials: Items, meta: Meta, options: dict, f: Fitted) -> Me
     lines = [f"{tr['obj_init'][0]:.8f} {tr['obj_init'][1]:.8f} {tr['obj_init'][2]:.8f} {tr['dt']:.8f} "
              f"{p['mu_table']:.6f} {p['mu_pusher']:.6f} {len(tr['tip_xy'])} "
              + " ".join(f"{q[0]:.8f} {q[1]:.8f}" for q in tr["tip_xy"]) for tr in trials]
-    out_lines = ultisim_bin("mit_push", "\n".join(lines) + "\n", options).strip().splitlines()
-    assert len(out_lines) == len(trials), f"{len(out_lines)} outputs for {len(trials)} pushes"
-    rows = [parse_push_line(ln, options.get("solver", "legacy")) for ln in out_lines]
+    rows = [parse_push_line(ln, options.get("solver", "legacy")) for ln in run_rows("mit_push", lines, options)]
     out = push_errors(trials, [r[:3] for r in rows])
     medians = [r[4] for r in rows if math.isfinite(r[4])]
     out["min_gap_mm"] = min(r[3] for r in rows) * 1e3
@@ -483,55 +493,43 @@ def bolt_tilt_deg(rot: np.ndarray) -> float:
 
 
 def bolt_xml(s: dict, b: dict, origin: np.ndarray, rot: np.ndarray) -> str:
-    sr = " ".join(map(str, s["solref"]))
-    si = " ".join(map(str, s["solimp"]))
+    sr, si = mj_sr_si(s)
     quat = np.empty(4)
-    mujoco.mju_mat2Quat(quat, rot.ravel())
+    mj.mju_mat2Quat(quat, rot.ravel())
     hv = " ".join(f"{v:.9f}" for v in bolt_hex_verts(b).ravel())
-    sh = b["shank"]
-    I = b["inertia"]
+    sh, I = b["shank"], b["inertia"]
     fr = f"{BOLT_MU} {BOLT_MU} 0.04 0.001 0.001"
     pairs = "".join(f'<pair geom1="{g1}" geom2="{g2}" condim="{s["condim"]}" friction="{fr}" solref="{sr}" solimp="{si}"/>'
                     for g1 in ("table", "wall") for g2 in ("head", "shank"))
-    return f"""
-    <mujoco model="leaning_bolt">
-      <option timestep="{s['timestep']}" integrator="{s['integrator']}" cone="{s['cone']}"
-              impratio="{s['impratio']}" noslip_iterations="{s['noslip_iterations']}"/>
-      <asset><mesh name="hexhead" vertex="{hv}"/></asset>
-      <worldbody>
-        <geom name="table" type="plane" size="1 1 0.1" contype="0" conaffinity="0"/>
-        <geom name="wall" type="box" pos="-0.05 0 0.1" size="0.05 0.2 0.1" contype="0" conaffinity="0"/>
-        <body name="bolt" pos="{' '.join(map(str, origin))}" quat="{' '.join(map(str, quat))}">
-          <freejoint/>
-          <inertial pos="{' '.join(map(str, b['com']))}" mass="{b['mass']}"
-                    fullinertia="{I[0]} {I[1]} {I[2]} {I[3]} {I[4]} {I[5]}"/>
-          <geom name="head" type="mesh" mesh="hexhead" contype="0" conaffinity="0"/>
-          <geom name="shank" type="cylinder" size="{sh['radius']} {sh['half_height']}" pos="{sh['pos'][0]} 0 0"
-                quat="0.7071067811865476 0 0.7071067811865476 0" contype="0" conaffinity="0"/>
-        </body>
-      </worldbody>
-      <contact>{pairs}</contact>
-    </mujoco>"""
+    return (f'<mujoco model="leaning_bolt">{mj_opt(s)}<asset><mesh name="hexhead" vertex="{hv}"/></asset><worldbody>'
+            f'<geom name="table" type="plane" size="1 1 0.1" contype="0" conaffinity="0"/>'
+            f'<geom name="wall" type="box" pos="-0.05 0 0.1" size="0.05 0.2 0.1" contype="0" conaffinity="0"/>'
+            f'<body name="bolt" pos="{" ".join(map(str, origin))}" quat="{" ".join(map(str, quat))}"><freejoint/>'
+            f'<inertial pos="{" ".join(map(str, b["com"]))}" mass="{b["mass"]}" fullinertia="{I[0]} {I[1]} {I[2]} {I[3]} {I[4]} {I[5]}"/>'
+            f'<geom name="head" type="mesh" mesh="hexhead" contype="0" conaffinity="0"/>'
+            f'<geom name="shank" type="cylinder" size="{sh["radius"]} {sh["half_height"]}" pos="{sh["pos"][0]} 0 0" '
+            f'quat="0.7071067811865476 0 0.7071067811865476 0" contype="0" conaffinity="0"/></body></worldbody>'
+            f'<contact>{pairs}</contact></mujoco>')
 
 
 def bolt_mujoco_one(s: dict, b: dict, lean_over_deg: float) -> dict:
     origin, rot = bolt_pose(b, lean_over_deg)
-    model = mujoco.MjModel.from_xml_string(bolt_xml(s, b, origin, rot))
-    data = mujoco.MjData(model)
-    mujoco.mj_forward(model, data)
+    model = mj.MjModel.from_xml_string(bolt_xml(s, b, origin, rot))
+    data = mj.MjData(model)
+    mj.mj_forward(model, data)
     table, wall = model.geom("table").id, model.geom("wall").id
-    t0 = time.perf_counter()
+    t0 = now()
     for _ in range(round(BOLT_SETTLE_S / model.opt.timestep)):
-        mujoco.mj_step(model, data)
+        mj.mj_step(model, data)
     tip = np.array([b["shank"]["pos"][0] - b["shank"]["half_height"], 0, 0])
     tilt0 = bolt_tilt_deg(data.xmat[1].reshape(3, 3))
     tip0 = data.xpos[1] + data.xmat[1].reshape(3, 3) @ tip
     min_d = float("inf")
     for _ in range(round(BOLT_IDLE_S / model.opt.timestep)):
-        mujoco.mj_step(model, data)
+        mj.mj_step(model, data)
         for ci in range(data.ncon):
             min_d = min(min_d, float(data.contact[ci].dist))
-    wall_ms = (time.perf_counter() - t0) * 1e3
+    wall_ms = (now() - t0) * 1e3
     check_mujoco_stable(data, f"bolt lean {lean_over_deg}", s)
     rot1 = data.xmat[1].reshape(3, 3)
     rest: dict[int, list[float]] = {table: [], wall: []}
@@ -556,7 +554,8 @@ def bolt_ultisim_one(options: dict, b: dict, lean_over_deg: float) -> dict:
     dt = 0.05
     vals = [*com_w, *rot.ravel(), b["mass"], *j, BOLT_MU, BOLT_MU, dt, BOLT_IDLE_S,
             round(BOLT_SETTLE_S / dt), len(pts), *pts.ravel()]
-    out = [float(v) for v in ultisim_bin("leaning_body", " ".join(f"{v:.12g}" for v in vals) + "\n", options).split()]
+    r = parse_row(ultisim_bin("leaning_body", " ".join(f"{v:.12g}" for v in vals) + "\n", options), 26, gap_i=1, head=slice(2, 14), tail=slice(14, 26))
+    out = [r.wall_ms, r.min_gap_m, *r.head, *r.tail]
 
     def decode(q: list[float]) -> tuple[np.ndarray, np.ndarray]:
         return np.asarray(q[:3]), np.column_stack([q[3:6], q[6:9], q[9:12]])
@@ -682,11 +681,11 @@ def peg_scene(model: dict, damp: dict) -> dict:
     """Hex pocket of the split's socket measured on the MuJoCo collision meshes by ray casting, and the tool's
     surface sample points (body frame at the centre of mass) from its collision meshes."""
     xml, assets = peg_xml(model, damp, MJ_DEFAULT, 1.0)
-    m = mujoco.MjModel.from_xml_string(xml, assets)
-    d = mujoco.MjData(m)
+    m = mj.MjModel.from_xml_string(xml, assets)
+    d = mj.MjData(m)
     d.qpos[2] = 2.0
-    mujoco.mj_forward(m, d)
-    socket = [g for g in range(m.ngeom) if (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g) or "").startswith("socket_")
+    mj.mj_forward(m, d)
+    socket = [g for g in range(m.ngeom) if (mj.mj_id2name(m, mj.mjtObj.mjOBJ_GEOM, g) or "").startswith("socket_")
               and m.geom_contype[g]]
     pos = re.search(r'name="socket_[a-z]+_g0" pos="([^"]+)"', xml)
     assert pos is not None, "socket frame not found"
@@ -699,10 +698,10 @@ def peg_scene(model: dict, damp: dict) -> dict:
     top_z = max(float((verts(g) @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 2].max()) for g in socket)
     gid = np.zeros(1, np.int32)
     mid = np.array([centre[0], centre[1], top_z - 0.02])
-    assert mujoco.mj_ray(m, d, mid, np.array([0, 0, 1.0]), None, 1, -1, gid) == -1, "ray origin not in the hole"
+    assert mj.mj_ray(m, d, mid, np.array([0, 0, 1.0]), None, 1, -1, gid) == -1, "ray origin not in the hole"
     angles = np.radians(np.arange(0.0, 360.0, 0.5))
-    radii = np.array([mujoco.mj_ray(m, d, mid, np.array([math.cos(a), math.sin(a), 0.0]), None, 1, -1, gid) for a in angles])
-    floor = top_z - mujoco.mj_ray(m, d, np.array([centre[0], centre[1], top_z + 0.01]), np.array([0, 0, -1.0]), None, 1, -1, gid) + 0.01
+    radii = np.array([mj.mj_ray(m, d, mid, np.array([math.cos(a), math.sin(a), 0.0]), None, 1, -1, gid) for a in angles])
+    floor = top_z - mj.mj_ray(m, d, np.array([centre[0], centre[1], top_z + 0.01]), np.array([0, 0, -1.0]), None, 1, -1, gid) + 0.01
     body = 1
     com = m.body_ipos[body].copy()
     pts: list = []
@@ -710,9 +709,9 @@ def peg_scene(model: dict, damp: dict) -> dict:
         if m.geom_bodyid[g] != body or not m.geom_contype[g]:
             continue
         gm = np.zeros(9)
-        mujoco.mju_quat2Mat(gm, m.geom_quat[g])
+        mj.mju_quat2Mat(gm, m.geom_quat[g])
         vb = verts(g) @ gm.reshape(3, 3).T + m.geom_pos[g]
-        if "tip" in mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g):
+        if "tip" in mj.mj_id2name(m, mj.mjtObj.mjOBJ_GEOM, g):
             zs = np.unique(np.round(vb[:, 2], 5))
             rings = {z: vb[np.abs(vb[:, 2] - z) < 1e-5] for z in zs}
             back, front = zs.min(), zs[-2]
@@ -782,18 +781,18 @@ def peg_eval_mujoco(items: Items, meta: Meta, f: Fitted) -> Metrics:
     gaps: list[float] = []
     for split in sorted({it["split"] for it in items}):
         xml, assets = peg_xml(meta["models"][split], damp, s, mu)
-        model = mujoco.MjModel.from_xml_string(xml, assets)
-        data = mujoco.MjData(model)
+        model = mj.MjModel.from_xml_string(xml, assets)
+        data = mj.MjData(model)
         p0 = model.body_pos[1].copy()
         sub = max(1, round(damp["record_dt"] / model.opt.timestep))
         for e in (it for it in items if it["split"] == split):
             for t0 in peg_windows(e):
-                t_start = time.perf_counter()
-                mujoco.mj_resetData(model, data)
+                t_start = now()
+                mj.mj_resetData(model, data)
                 data.qpos[:3] = e["qpos"][t0, :3] - p0
                 data.qpos[3:7] = e["qpos"][t0, 3:7]
                 rmat = np.zeros(9)
-                mujoco.mju_quat2Mat(rmat, e["qpos"][t0, 3:7])
+                mj.mju_quat2Mat(rmat, e["qpos"][t0, 3:7])
                 data.qvel[:3] = e["qvel"][t0, :3]
                 data.qvel[3:6] = rmat.reshape(3, 3).T @ e["qvel"][t0, 3:6]
                 f_sim = np.zeros((PEG_H, 3))
@@ -801,11 +800,11 @@ def peg_eval_mujoco(items: Items, meta: Meta, f: Fitted) -> Metrics:
                     data.xfrc_applied[1] = e["ft"][t0 + k + PEG_FT_OFFSET]
                     acc = np.zeros(3)
                     for _ in range(sub):
-                        mujoco.mj_step(model, data)
+                        mj.mj_step(model, data)
                         acc += data.qfrc_constraint[:3]
                         gaps.extend(float(data.contact[ci].dist) for ci in range(data.ncon))
                     f_sim[k] = acc / sub
-                wall_ms = (time.perf_counter() - t_start) * 1e3
+                wall_ms = (now() - t_start) * 1e3
                 check_mujoco_stable(data, f"{e['id']}@{t0}", s)
                 rows.append({"pos_err_mm": float(np.linalg.norm(data.qpos[:3] + p0 - e["qpos"][t0 + PEG_H, :3])) * 1e3,
                              "rot_err_deg": quat_angle_deg(data.qpos[3:7], e["qpos"][t0 + PEG_H, 3:7]), "f_sim": f_sim,
@@ -828,7 +827,7 @@ def peg_eval_ultisim(items: Items, meta: Meta, options: dict, f: Fitted) -> Metr
         for e in (it for it in items if it["split"] == split):
             for t0 in peg_windows(e):
                 rmat = np.zeros(9)
-                mujoco.mju_quat2Mat(rmat, e["qpos"][t0, 3:7])
+                mj.mju_quat2Mat(rmat, e["qpos"][t0, 3:7])
                 R = rmat.reshape(3, 3)
                 r_com = R @ sc["com"]
                 w = e["qvel"][t0, 3:6]
@@ -837,24 +836,23 @@ def peg_eval_ultisim(items: Items, meta: Meta, options: dict, f: Fitted) -> Metr
                         sc["mass"], *j, damp["c_lin"], damp["c_ang"], mu, damp["record_dt"], PEG_H, *wr, len(pts), *pts.ravel()]
                 lines.append(" ".join(f"{x:.10g}" for x in vals))
                 keys.append((e, t0))
-        out = ultisim_bin("peg_rollout", "\n".join(lines) + "\n", options).strip().splitlines()
-        assert len(out) == len(keys), f"{len(out)} outputs for {len(keys)} windows"
+        out = run_rows("peg_rollout", lines, options)
         for (e, t0), line in zip(keys, out):
             if line.startswith("infeasible"):
                 rows.append({"skipped": True, "key": (e["id"], t0)})
                 continue
-            v = [float(x) for x in line.split()]
-            q = v[4:16]
+            r = parse_row(line, 16 + 3 * PEG_H, gap_i=1, head=slice(2, 16), tail=slice(16, 16 + 3 * PEG_H))
+            q = r.head[2:]
             A = np.column_stack([q[3:6], q[6:9], q[9:12]])
             U, _, Vt = np.linalg.svd(A)
             quat = np.empty(4)
-            mujoco.mju_mat2Quat(quat, (U @ Vt).ravel())
-            gaps.append(v[1])
+            mj.mju_mat2Quat(quat, (U @ Vt).ravel())
+            gaps.append(r.min_gap_m)
             rows.append({"pos_err_mm": float(np.linalg.norm(np.asarray(q[:3]) - A @ sc["com"] - e["qpos"][t0 + PEG_H, :3])) * 1e3,
                          "rot_err_deg": quat_angle_deg(quat, e["qpos"][t0 + PEG_H, 3:7]),
-                         "f_sim": np.asarray(v[16:16 + 3 * PEG_H]).reshape(PEG_H, 3),
-                         "f_meas": e["wrench"][t0 + 1:t0 + PEG_H + 1], "skipped": False, "start_shift_mm": v[2] * 1e3,
-                         "key": (e["id"], t0), "wall_ms": v[0]})
+                         "f_sim": np.asarray(r.tail).reshape(PEG_H, 3),
+                         "f_meas": e["wrench"][t0 + 1:t0 + PEG_H + 1], "skipped": False, "start_shift_mm": r.head[0] * 1e3,
+                         "key": (e["id"], t0), "wall_ms": r.wall_ms})
     return peg_metrics(rows, gaps)
 
 
@@ -937,16 +935,9 @@ def ring_eval_ultisim(eps: Items, meta: Meta, options: dict, f: Fitted) -> Metri
              f"{p['kp_xy']:.1f} {p['kp_z']:.1f} {p['kd']:.1f} {p['hole_r']:.6f} {p['hole_r'] + 0.0012:.6f} "
              f"{p['top_z']:.6f} {p['mu']:.3f} {len(ep['x_ref'])} "
              + " ".join(f"{q[0]:.6f} {q[1]:.6f} {q[2]:.6f}" for q in ep["x_ref"]) for ep in eps]
-    out = ultisim_bin("insertion_replay", "\n".join(lines) + "\n", options).strip().splitlines()
-    assert len(out) == len(eps), f"{len(out)} outputs for {len(eps)} attempts"
-    preds, gaps, trial_ms = [], [], []
-    for line in out:
-        v = [float(x) for x in line.split()]
-        arr = np.asarray(v[2:]).reshape(-1, 4)
-        preds.append((arr[:, :3], arr[:, 3]))
-        gaps.append(v[1])
-        trial_ms.append(v[0])
-    return ring_scores(eps, preds, trial_ms, gaps)
+    rows = [parse_row(ln, 6, gap_i=1, tail=slice(2, None), mod=4) for ln in run_rows("insertion_replay", lines, options)]
+    preds = [(a[:, :3], a[:, 3]) for a in (np.asarray(r.tail).reshape(-1, 4) for r in rows)]
+    return ring_scores(eps, preds, [r.wall_ms for r in rows], [r.min_gap_m for r in rows])
 
 
 def ring_hole_xml(p: dict, n: int = 48, outer: float = 0.03) -> tuple[str, str]:
@@ -978,29 +969,22 @@ def ring_hole_xml(p: dict, n: int = 48, outer: float = 0.03) -> tuple[str, str]:
 def ring_eval_mujoco(eps: Items, meta: Meta, f: Fitted) -> Metrics:
     s, p = f["settings"], f["params"]
     meshes, geoms = ring_hole_xml(p)
-    xml = f"""
-    <mujoco model="copper_ring">
-      <option gravity="0 0 0"/>
-      <default><geom friction="{p['mu']} 0.005 0.0001"/></default>
-      <asset>{meshes}</asset>
-      <worldbody>{geoms}
-        <body name="ring" pos="0 0 0">
-          <joint type="slide" axis="1 0 0"/><joint type="slide" axis="0 1 0"/><joint type="slide" axis="0 0 1"/>
-          <inertial pos="0 0 0" mass="0.5" diaginertia="1e-4 1e-4 1e-4"/>
-          <geom name="probe" type="sphere" size="{RING_PROBE_R}"/>
-        </body>
-      </worldbody>
-    </mujoco>"""
-    model = mujoco.MjModel.from_xml_string(xml)
+    xml = (f'<mujoco model="copper_ring"><option gravity="0 0 0"/>'
+           f'<default><geom friction="{p["mu"]} 0.005 0.0001"/></default><asset>{meshes}</asset>'
+           f'<worldbody>{geoms}<body name="ring" pos="0 0 0">'
+           f'<joint type="slide" axis="1 0 0"/><joint type="slide" axis="0 1 0"/><joint type="slide" axis="0 0 1"/>'
+           f'<inertial pos="0 0 0" mass="0.5" diaginertia="1e-4 1e-4 1e-4"/>'
+           f'<geom name="probe" type="sphere" size="{RING_PROBE_R}"/></body></worldbody></mujoco>')
+    model = mj.MjModel.from_xml_string(xml)
     apply_mj_settings(model, s)
-    data = mujoco.MjData(model)
+    data = mj.MjData(model)
     kp = np.array([p["kp_xy"], p["kp_xy"], p["kp_z"]])
     preds, gaps, trial_ms = [], [float("inf")], []
     for ep in eps:
-        t0 = time.perf_counter()
-        mujoco.mj_resetData(model, data)
+        t0 = now()
+        mj.mj_resetData(model, data)
         data.qpos[:3] = ep["x_real"][0]
-        mujoco.mj_forward(model, data)
+        mj.mj_forward(model, data)
         sub = max(1, round(ep["dt"] / model.opt.timestep))
         x = np.empty_like(ep["x_real"])
         fz = np.empty(len(ep["x_ref"]))
@@ -1008,12 +992,12 @@ def ring_eval_mujoco(eps: Items, meta: Meta, f: Fitted) -> Metrics:
             acc = 0.0
             for _ in range(sub):
                 data.qfrc_applied[:3] = kp * (xr - data.qpos[:3]) - p["kd"] * data.qvel[:3]
-                mujoco.mj_step(model, data)
+                mj.mj_step(model, data)
                 acc += float(data.qfrc_constraint[2])
                 gaps.extend(float(data.contact[ci].dist) for ci in range(data.ncon))
             x[k] = data.qpos[:3]
             fz[k] = acc / sub
-        trial_ms.append((time.perf_counter() - t0) * 1e3)
+        trial_ms.append((now() - t0) * 1e3)
         check_mujoco_stable(data, ep["id"], s)
         preds.append((x, fz))
     return ring_scores(eps, preds, trial_ms, [min(gaps)])
@@ -1078,33 +1062,31 @@ def grip_eval_ultisim(eps: Items, meta: Meta, options: dict, f: Fitted) -> Metri
     p = f["params"]
     lines = [f"{ep['meas'][0]:.6f} {ep['dt']:.6f} {p['vc']:.4f} {p['vo']:.4f} {p['ps']:.4f} {p['pc']:.4f} {p['lag']} "
              f"{len(ep['cmds'])} " + " ".join(f"{c:.6f}" for c in ep["cmds"]) for ep in eps]
-    out = ultisim_bin("gripper_replay", "\n".join(lines) + "\n", options).strip().splitlines()
-    assert len(out) == len(eps), f"{len(out)} outputs for {len(eps)} episodes"
-    return grip_scores(eps, [np.array([float(x) for x in ln.split()[1:]]) for ln in out],
-                       [float(ln.split()[0]) for ln in out])
+    rows = [parse_row(ln, 2, tail=slice(1, None)) for ln in run_rows("gripper_replay", lines, options)]
+    return grip_scores(eps, [np.asarray(r.tail) for r in rows], [r.wall_ms for r in rows])
 
 
 def grip_eval_mujoco(eps: Items, meta: Meta, f: Fitted) -> Metrics:
-    model = mujoco.MjModel.from_xml_path(str(gripper_xml_path()))
+    model = mj.MjModel.from_xml_path(str(gripper_xml_path()))
     s = f["settings"]
     if s is not None:
         apply_mj_settings(model, s)
-    data = mujoco.MjData(model)
+    data = mj.MjData(model)
     preds, trial_ms = [], []
     for ep in eps:
-        t0 = time.perf_counter()
-        mujoco.mj_resetData(model, data)
+        t0 = now()
+        mj.mj_resetData(model, data)
         init = 0.8 * (1.0 - float(ep["meas"][0]))
         data.qpos[0], data.qpos[4] = init, init
-        mujoco.mj_forward(model, data)
+        mj.mj_forward(model, data)
         sub = max(1, round(ep["dt"] / model.opt.timestep))
         pr = np.empty(len(ep["cmds"]))
         for k, c in enumerate(ep["cmds"]):
             data.ctrl[0] = 255.0 * min(1.0, max(0.0, 1.0 - float(c)))
             for _ in range(sub):
-                mujoco.mj_step(model, data)
+                mj.mj_step(model, data)
             pr[k] = max(f["params"]["stop"], min(1.0, 1.0 - float(data.ten_length[0]) / 0.8))
-        trial_ms.append((time.perf_counter() - t0) * 1e3)
+        trial_ms.append((now() - t0) * 1e3)
         check_mujoco_stable(data, ep["id"], s)
         preds.append(pr)
     return grip_scores(eps, preds, trial_ms)
@@ -1184,15 +1166,9 @@ def elasto_scores(specs: Items, preds: list[tuple[np.ndarray, np.ndarray]], tria
 def elasto_eval_ultisim(specs: Items, meta: Meta, options: dict, f: Fitted) -> Metrics:
     lines = [f"{sp['length_m']:.5f} {sp['thickness_m']:.5f} {f['params'][sp['material']]:.1f} 0.45 {len(sp['dx_m'])} "
              + " ".join(f"{dx:.6f} {dy:.6f}" for dx, dy in zip(sp["dx_m"], sp["dy_m"])) for sp in specs]
-    out = ultisim_bin("biaxial_elastomer", "\n".join(lines) + "\n", options).strip().splitlines()
-    assert len(out) == len(specs), f"{len(out)} outputs for {len(specs)} specimens"
-    preds, trial_ms = [], []
-    for ln in out:
-        v = [float(x) for x in ln.split()]
-        arr = np.asarray(v[1:]).reshape(-1, 2)
-        preds.append((arr[:, 0], arr[:, 1]))
-        trial_ms.append(v[0])
-    return elasto_scores(specs, preds, trial_ms)
+    rows = [parse_row(ln, 3, tail=slice(1, None), mod=2) for ln in run_rows("biaxial_elastomer", lines, options)]
+    preds = [(a[:, 0], a[:, 1]) for a in (np.asarray(r.tail).reshape(-1, 2) for r in rows)]
+    return elasto_scores(specs, preds, [r.wall_ms for r in rows])
 
 
 def elasto_eval_mujoco(specs: Items, meta: Meta, f: Fitted) -> Metrics:
@@ -1201,39 +1177,33 @@ def elasto_eval_mujoco(specs: Items, meta: Meta, f: Fitted) -> Metrics:
     for sp in specs:
         L, h, n_xy = sp["length_m"], sp["thickness_m"], s["n_xy"]
         sp_xy = L / (n_xy - 1)
-        xml = f"""
-        <mujoco model="biaxial">
-          <option timestep="0.0005" integrator="Euler" gravity="0 0 0"/>
-          <worldbody>
-            <flexcomp name="sheet" type="box" count="{n_xy} {n_xy} 2" spacing="{sp_xy:.6f} {sp_xy:.6f} {h:.6f}"
-                      radius="{min(h * 0.25, sp_xy * 0.1):.6f}" pos="0 0 0" dim="3" mass="0.015" dof="full">
-              <elasticity young="{f['params'][sp['material']]:.1f}" poisson="0.45" damping="0.02"/>
-            </flexcomp>
-          </worldbody>
-        </mujoco>"""
-        m = mujoco.MjModel.from_xml_string(xml)
-        d = mujoco.MjData(m)
-        mujoco.mj_forward(m, d)
+        xml = (f'<mujoco model="biaxial"><option timestep="0.0005" integrator="Euler" gravity="0 0 0"/><worldbody>'
+               f'<flexcomp name="sheet" type="box" count="{n_xy} {n_xy} 2" spacing="{sp_xy:.6f} {sp_xy:.6f} {h:.6f}" '
+               f'radius="{min(h * 0.25, sp_xy * 0.1):.6f}" pos="0 0 0" dim="3" mass="0.015" dof="full">'
+               f'<elasticity young="{f["params"][sp["material"]]:.1f}" poisson="0.45" damping="0.02"/></flexcomp></worldbody></mujoco>')
+        m = mj.MjModel.from_xml_string(xml)
+        d = mj.MjData(m)
+        mj.mj_forward(m, d)
         x0 = d.flexvert_xpos.copy()
         x_pos = [i for i in range(m.nflexvert) if abs(x0[i, 0] - 0.5 * L) < 1e-4]
         y_pos = [i for i in range(m.nflexvert) if abs(x0[i, 1] - 0.5 * L) < 1e-4]
         fx, fy = np.empty(len(sp["dx_m"])), np.empty(len(sp["dy_m"]))
-        t0 = time.perf_counter()
+        t0 = now()
         for k, (dx, dy) in enumerate(zip(sp["dx_m"], sp["dy_m"])):
             sx, sy = 1.0 + dx / L, 1.0 + dy / L
             sz = 1.0 / max(sx * sy, 0.2)
-            mujoco.mj_resetData(m, d)
+            mj.mj_resetData(m, d)
             d.qpos[0::3] = (sx - 1.0) * x0[:, 0]
             d.qpos[1::3] = (sy - 1.0) * x0[:, 1]
             d.qpos[2::3] = (sz - 1.0) * x0[:, 2]
             step_z = min(s["relax_gain"], 0.08 * h / max(f["params"][sp["material"]], 1e4))
             for _ in range(s["relax_steps"]):  # relax the free thickness under fixed x, y clamps
-                mujoco.mj_forward(m, d)
+                mj.mj_forward(m, d)
                 d.qpos[2::3] += np.clip(step_z * d.qfrc_passive[2::3], -0.25 * h, 0.25 * h)
-            mujoco.mj_forward(m, d)
+            mj.mj_forward(m, d)
             fx[k] = -float(d.qfrc_passive[[3 * i for i in x_pos]].sum())
             fy[k] = -float(d.qfrc_passive[[3 * i + 1 for i in y_pos]].sum())
-        trial_ms.append((time.perf_counter() - t0) * 1e3)
+        trial_ms.append((now() - t0) * 1e3)
         preds.append((fx, fy))
     return elasto_scores(specs, preds, trial_ms)
 

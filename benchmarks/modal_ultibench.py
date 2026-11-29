@@ -73,7 +73,7 @@ full_image = with_sources(
 )
 # Slim image (Rust, MuJoCo 4.0.1, numpy): accuracy-only runs (--no-isaac), CPU only.
 slim_base = base.run_commands("curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable",
-                              "pip install numpy mujoco==4.0.1")
+                              "pip install numpy pydantic mujoco==4.0.1")
 slim_image = with_sources(slim_base)
 
 app = modal.App("ultisim-ultibench")
