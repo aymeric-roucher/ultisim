@@ -1,13 +1,14 @@
 """UltiBench on Modal: ultisim variants and MuJoCo default and tuned on a CPU-only container; Isaac Sim 6.2 default and
-tuned plus the GPU batches (mujoco-warp, PhysX) on one A10G container. Both containers reserve the same CPUs.
+tuned plus the GPU batches (mujoco-warp, PhysX) on one A10G container with 8 cores (GPU_CPUS).
 
     env -u PYTHONPATH modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla            # full set
     env -u PYTHONPATH modal run benchmarks/modal_ultibench_merged.py --ultisim vanilla --subset 2 # smoke
     options: --cases a,b  --isaac-cases a,b  --out PATH  --no-isaac  --no-gpu
 
-Two containers with the same explicit CPU reservation (CPUS): ultisim and MuJoCo run CPU-only on the slim image
-(Rust, MuJoCo 4.0.1, numpy); Isaac and the mujoco-warp batch run on ONE A10G (full image), alone on that
-container. --no-gpu skips the GPU container entirely (accuracy and CPU speed only). Each function runs at most one
+Two containers, each with an explicit CPU reservation: ultisim and MuJoCo run CPU-only on the slim image
+(Rust, MuJoCo 4.0.1, numpy, CPUS cores); Isaac (benchmarks/isaac_merged.py: a pool of Kit servers for the fits,
+then one pinned server for the test replay) and the mujoco-warp batch run on ONE A10G (full image, GPU_CPUS
+cores), alone on that container. --no-gpu skips the GPU container entirely (accuracy and CPU speed only). Each function runs at most one
 container (max_containers=1), so a run never holds more than one A10G; the CPU part is saved locally as soon as it
 returns (OUT stem + _cpu_part.json), before the GPU part ends (both from main's working-tree edit).
 
@@ -94,20 +95,24 @@ def mujoco_warp_batch(n_envs: int = 1024, n_steps: int = 200) -> dict:
     d = mujoco.MjData(m)
     m_w = mjw.put_model(m)
     d_w = mjw.put_data(m, d, nworld=n_envs)
-    for _ in range(5):
+    mjw.step(m_w, d_w)  # compiles the kernels
+    with wp.ScopedCapture() as capture:  # one CUDA graph per step: without it each step pays ~6 ms of launches
         mjw.step(m_w, d_w)
+    for _ in range(5):
+        wp.capture_launch(capture.graph)
     wp.synchronize()
     t0 = time.perf_counter()
     for _ in range(n_steps):
-        mjw.step(m_w, d_w)
+        wp.capture_launch(capture.graph)
     wp.synchronize()
     wall = time.perf_counter() - t0
-    return {"backend": f"mujoco-warp {mjw.__version__ if hasattr(mjw, '__version__') else ''} on GPU".strip(),
+    return {"backend": f"mujoco-warp {mjw.__version__ if hasattr(mjw, '__version__') else ''} on GPU, CUDA graph".strip(),
             "scene": f"{n_envs} free boxes on a plane", "n_envs": n_envs, "n_steps": n_steps, "wall_s": wall,
             "env_steps_per_sec": n_envs * n_steps / wall}
 
 
-CPUS = 32  # the same explicit CPU reservation for the CPU container and the Isaac container
+CPUS = 32  # the CPU container's explicit reservation
+GPU_CPUS = 8  # the A10G container's: the Isaac pool runs one Kit server per core
 
 
 @app.function(image=slim_image, cpu=CPUS, memory=32768, timeout=6 * 3600, max_containers=1)
@@ -125,25 +130,27 @@ def run_cpu(bench_args: list[str]) -> dict:
     return report
 
 
-@app.function(image=full_image, gpu="A10G", cpu=CPUS, memory=32768, timeout=6 * 3600, max_containers=1)
+@app.function(image=full_image, gpu="A10G", cpu=GPU_CPUS, memory=65536, timeout=6 * 3600, max_containers=1)
 def run_gpu(isaac_args: list[str], isaac: bool) -> dict:
-    """The single A10G container: the mujoco-warp batch, then the Isaac worker alone (exclusive)."""
+    """The single A10G container: the mujoco-warp batch, then the Isaac side (benchmarks/isaac_merged.py)."""
     sys.path.insert(0, f"{W}/benchmarks")
     import ultibench_merged as ub
 
     t0 = time.perf_counter()
-    out: dict = {"hardware": ub.hardware(), "mujoco_warp_gpu": mujoco_warp_batch()}
+    out: dict = {"hardware": {"label": f"Modal A10G, {GPU_CPUS} cores", "modal_cpu_reservation": GPU_CPUS, **ub.hardware()},
+                 "mujoco_warp_gpu": mujoco_warp_batch()}
     if isaac:
         iso = Path("/tmp/isaac.json")
-        subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/isaac_merged_worker.py",
-                               f"{W}/benchmarks/ultibench_pack.json.gz", str(iso), *isaac_args], cwd=W)
+        subprocess.check_call([sys.executable, "-u", f"{W}/benchmarks/isaac_merged.py",
+                               f"{W}/benchmarks/ultibench_pack.json.gz", str(iso), "--servers", str(GPU_CPUS),
+                               *isaac_args], cwd=W)
         out["isaac"] = json.loads(iso.read_text())
     out["container_wall_s"] = time.perf_counter() - t0
     return out
 
 
 def merge_gpu_part(report: dict, g: dict) -> None:
-    report["modal"]["gpu_container"] = {"image": "full", "compute": "A10G", "cpu": CPUS, "hardware": g["hardware"]}
+    report["modal"]["gpu_container"] = {"image": "full", "compute": "A10G", "cpu": GPU_CPUS, "hardware": g["hardware"]}
     report["batched"]["mujoco_warp_gpu"] = g["mujoco_warp_gpu"]
     if "isaac" in g:
         ir = g["isaac"]
