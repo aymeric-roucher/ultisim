@@ -50,7 +50,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
-BIN = ROOT / "target" / "release" / "ultisim_bench"
+BIN = Path(os.environ.get("ULTISIM_BENCH", ROOT / "target" / "release" / "ultisim_bench"))
 
 Items = list[dict]
 Meta = dict

@@ -1,11 +1,11 @@
 """Size of the tracked source, the number this repo keeps down.
 
-    env -u PYTHONPATH .venv/bin/python tools/size_report.py
+    env -u PYTHONPATH .venv/bin/python tools/size_report.py [--chart]
 
-Prints the characters of tracked source (.rs, .py, .wgsl, .toml, .md) in the working tree per top-level area, writes
-assets/size_over_time.png (the same total at every commit on origin/main, from `git ls-tree -r -l`, which counts bytes: equal
-to characters except for the few non-ASCII ones) and exits 1 when the total is over the budget in
-tools/size_budget.json. Lower the budget in every commit that removes source.
+Prints the characters of tracked source (.rs, .py, .wgsl, .toml, .md) in the working tree per top-level area and
+exits 1 when the total is over the budget in tools/size_budget.json; it writes nothing. With --chart it also redraws
+assets/size_over_time.png (the same total at every commit on origin/main, from `git ls-tree -r -l`, which counts
+bytes: equal to characters except for the few non-ASCII ones). Lower the budget in every commit that removes source.
 """
 from __future__ import annotations
 
@@ -92,7 +92,8 @@ def main() -> None:
     for language in dict.fromkeys(LANGUAGES.values()):
         print(f"{language:16s} {sum(n for p, n in sizes.items() if LANGUAGES[Path(p).suffix] == language):>10,}")
     print(f"{'total':12s} {total:>10,}   budget {budget:,}")
-    chart(history(), budget)
+    if "--chart" in sys.argv[1:]:
+        chart(history(), budget)
     if total > budget:
         sys.exit(f"over budget by {total - budget:,} characters: simplify, do not raise the budget")
 

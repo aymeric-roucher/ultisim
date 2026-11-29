@@ -33,10 +33,10 @@ from pathlib import Path
 import numpy as np
 
 from hardware import hardware
+from ultibench_cases import BIN
 from ultibench_v3 import load_mit_push_unsubsampled, se2_similarity_pct
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = ROOT / "target" / "release" / "ultisim_bench"
 OUT = ROOT / "benchmarks" / "results_solver_ablation.json"
 
 CONFIGS: list[tuple[str, list[str]]] = [
