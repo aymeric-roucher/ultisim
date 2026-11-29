@@ -679,7 +679,9 @@ def peg_xml(model: dict, damp: dict, s: dict, mu: float) -> tuple[str, dict[str,
 
 def peg_scene(model: dict, damp: dict) -> dict:
     """Hex pocket of the split's socket measured on the MuJoCo collision meshes by ray casting, and the tool's
-    surface sample points (body frame at the centre of mass) from its collision meshes."""
+    surface sample points from its collision meshes, in the body frame at its origin: the point the arm's
+    admittance controller drives and damps (the recorded pose and velocity, and the damper fit, are that point's).
+    The tool's centre of mass is 35 mm away and its 30 g do not matter next to the 927 N s/m damper."""
     xml, assets = peg_xml(model, damp, MJ_DEFAULT, 1.0)
     m = mj.MjModel.from_xml_string(xml, assets)
     d = mj.MjData(m)
@@ -703,7 +705,6 @@ def peg_scene(model: dict, damp: dict) -> dict:
     radii = np.array([mj.mj_ray(m, d, mid, np.array([math.cos(a), math.sin(a), 0.0]), None, 1, -1, gid) for a in angles])
     floor = top_z - mj.mj_ray(m, d, np.array([centre[0], centre[1], top_z + 0.01]), np.array([0, 0, -1.0]), None, 1, -1, gid) + 0.01
     body = 1
-    com = m.body_ipos[body].copy()
     pts: list = []
     for g in range(m.ngeom):
         if m.geom_bodyid[g] != body or not m.geom_contype[g]:
@@ -728,8 +729,8 @@ def peg_scene(model: dict, damp: dict) -> dict:
             pts += vb[vb[:, 2] > vb[:, 2].max() - 1e-5].tolist()
     return {"centre": centre[:2], "top_z": top_z, "floor_z": float(floor), "depth": top_z - float(floor),
             "inradius": float(radii.min()), "corner_radius": float(radii.max()),
-            "yaw": float(angles[radii.argmin()]) % (math.pi / 3), "points": np.unique(np.round(np.asarray(pts), 7), axis=0) - com,
-            "com": com, "mass": float(m.body_mass[body]), "inertia": m.body_inertia[body].copy()}
+            "yaw": float(angles[radii.argmin()]) % (math.pi / 3), "points": np.unique(np.round(np.asarray(pts), 7), axis=0),
+            "mass": float(m.body_mass[body]), "inertia": m.body_inertia[body].copy()}
 
 
 def peg_pack(split: dict[str, list]) -> dict:
@@ -829,10 +830,9 @@ def peg_eval_ultisim(items: Items, meta: Meta, options: dict, f: Fitted) -> Metr
                 rmat = np.zeros(9)
                 mj.mju_quat2Mat(rmat, e["qpos"][t0, 3:7])
                 R = rmat.reshape(3, 3)
-                r_com = R @ sc["com"]
                 w = e["qvel"][t0, 3:6]
                 wr = e["ft"][t0 + PEG_FT_OFFSET:t0 + PEG_H + PEG_FT_OFFSET].ravel()
-                vals = [*head, *(e["qpos"][t0, :3] + r_com), *R.ravel(), *(e["qvel"][t0, :3] + np.cross(w, r_com)), *w,
+                vals = [*head, *e["qpos"][t0, :3], *R.ravel(), *e["qvel"][t0, :3], *w,
                         sc["mass"], *j, damp["c_lin"], damp["c_ang"], mu, damp["record_dt"], PEG_H, *wr, len(pts), *pts.ravel()]
                 lines.append(" ".join(f"{x:.10g}" for x in vals))
                 keys.append((e, t0))
@@ -848,7 +848,7 @@ def peg_eval_ultisim(items: Items, meta: Meta, options: dict, f: Fitted) -> Metr
             quat = np.empty(4)
             mj.mju_mat2Quat(quat, (U @ Vt).ravel())
             gaps.append(r.min_gap_m)
-            rows.append({"pos_err_mm": float(np.linalg.norm(np.asarray(q[:3]) - A @ sc["com"] - e["qpos"][t0 + PEG_H, :3])) * 1e3,
+            rows.append({"pos_err_mm": float(np.linalg.norm(np.asarray(q[:3]) - e["qpos"][t0 + PEG_H, :3])) * 1e3,
                          "rot_err_deg": quat_angle_deg(quat, e["qpos"][t0 + PEG_H, 3:7]),
                          "f_sim": np.asarray(r.tail).reshape(PEG_H, 3),
                          "f_meas": e["wrench"][t0 + 1:t0 + PEG_H + 1], "skipped": False, "start_shift_mm": r.head[0] * 1e3,
