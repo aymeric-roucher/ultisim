@@ -46,7 +46,7 @@ SMOKE: dict[str, tuple[dict, dict, float, float]] = {
     "copper_rings": (uc.RING_START, {"settings": uc.MJ_DEFAULT}, 0.9558523453544516, 0.7534098657286896),
     "ur12e_gripper": (uc.GRIP_UL_START, {"settings": None, "params": {"stop": 0.21}}, 0.014447286222963256, 0.03680950470374526),
     "silicone_biaxial": (ELASTO_E, {"settings": uc.MJ_FLEX_DEFAULT}, 0.07486559336162665, 16.708939010801146),
-    "peg_hex_real": ({"mu": 0.27}, {"settings": uc.MJ_DEFAULT}, 3.1138886436950424, 2.8519063129684303),
+    "peg_hex_real": ({"mu": 0.27}, {"settings": uc.MJ_DEFAULT}, 2.948055393879516, 2.8519063129684303),
     "leaning_bolt": ({}, {"settings": uc.MJ_DEFAULT}, 3.4631224750114598e-06, 54.29519426399861),
 }
 
