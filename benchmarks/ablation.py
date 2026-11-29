@@ -1,32 +1,27 @@
 """Ablation of the ultisim changes we are not sure about: each one on and off, accuracy on REAL ground truth and speed.
 
-    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --make-pack   # once: the cases' data
+    env -u PYTHONPATH .venv/bin/python benchmarks/ultibench.py --make-pack   # once: the cases' data
     env -u PYTHONPATH .venv/bin/python benchmarks/ablation.py --list
     env -u PYTHONPATH .venv/bin/python benchmarks/ablation.py --unit full [--quick] [--fits tmp/ablation/fits.json]
-    env -u PYTHONPATH .venv/bin/python benchmarks/ablation.py --collect tmp/ablation   # -> results_ablation.json + .md
 
 Every ultisim variant is an options dict (VARIANTS): {"solver": "world" | "legacy", "world": {World SolverOptions
-key=value}, "legacy": {legacy-mode key=value}, "gripper": model}. The full configuration of our branch is
+key=value}}. The full configuration of our branch is
 FULL = {"solver": "world", "world": {}} (SolverOptions::fast). Each unit runs one variant on its cases and writes
 one JSON. Fits use train only:
   * fit units (run first): MIT Push friction for the World full config (ultibench_cases.fit_log_grid on the 40 train
     pushes), the Reality Check drive (fit_ultisim on train) and the World pad modulus (fit_world on train);
   * World toggles reuse those fitted values frozen, so differences come from the solver option alone;
-  * the legacy unit fits its own friction (same fit_log_grid, same train pushes);
-  * gripper units fit their own parameters on train (v0.3 grids).
+  * the legacy unit fits its own friction (same fit_log_grid, same train pushes).
 Ground truth: MIT Push (real), Reality Check UR12e + 2F-140 (real), copper rings and hex peg (real, run here on
-the legacy solver only; their World scenes are scored by benchmarks/ultibench_merged.py), leaning bolt
-(analytic), free flight (analytic), M16 bolt seat in the real fixture mesh (no measurement: lateral and tilt
-against the bore axis, reported as geometry, not reality).
-The binary must have every mode a unit calls: `legacy_seat`, `gripper_8dof` and `gripper_drive` exist only on
-track/ablation's binary, and a unit that needs one stops with an error on any other build.
+the legacy solver only; their World scenes are scored by benchmarks/ultibench.py), leaning bolt
+(analytic), free flight (analytic), M16 bolt seat in the real fixture mesh on the World solver (no measurement:
+lateral and tilt against the bore axis, reported as geometry, not reality).
 """
 from __future__ import annotations
 
 import argparse
 import functools
 import json
-import math
 import os
 import subprocess
 import sys
@@ -39,7 +34,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 import ultibench_cases as UC  # noqa: E402
-import ultibench_merged as UB  # noqa: E402
+import ultibench as UB  # noqa: E402
 from hardware import hardware  # noqa: E402
 
 BIN = str(UC.BIN)
@@ -47,8 +42,6 @@ BIN = str(UC.BIN)
 # ULTISIM_VANILLA_BIN points at another build with the same `mit_push` and `insertion_replay` columns.
 VANILLA_BIN = os.environ.get("ULTISIM_VANILLA_BIN", BIN)
 JOBS = int(os.environ.get("ULTIBENCH_WORLD_JOBS", "8"))
-OUT_JSON = Path(__file__).resolve().parent / "results_ablation.json"
-STROKE = 0.140
 
 FULL: dict = {"solver": "world", "world": {}}
 VARIANTS: dict[str, dict] = {
@@ -56,30 +49,18 @@ VARIANTS: dict[str, dict] = {
     "legacy": {"solver": "legacy", "legacy": {}},
     "dhat_0.8mm": {"solver": "world", "world": {"d_hat": 8e-4}},
     "dhat_1.5mm": {"solver": "world", "world": {"d_hat": 1.5e-3}},
-    "legacy_seat_small_dhat": {"solver": "legacy", "legacy": {"d_hat": 1e-4, "kappa": 50.0}},
     "err_tol_2e-5": {"solver": "world", "world": {"err_tol": 2e-5}},
     "fixed_1ms": {"solver": "world", "world": {"adaptive_dt": 0, "dt_max": 1e-3}},
     "fixed_5ms": {"solver": "world", "world": {"adaptive_dt": 0, "dt_max": 5e-3}},
     "no_multi_fidelity": {"solver": "world", "world": {"multi_fidelity": 0}},
     "friction_3_passes": {"solver": "world", "world": {"friction_passes": 3}},
-    "grip_linkage_drive": {"gripper": "linkage_drive"},
-    "grip_vanilla_8dof": {"gripper": "vanilla_8dof", "pad_fix": True},
-    "grip_vanilla_8dof_no_pad_fix": {"gripper": "vanilla_8dof", "pad_fix": False},
-}
-ITEMS: dict[str, list[str]] = {
-    "1_solver": ["full", "legacy"],
-    "2_barrier": ["full", "dhat_0.8mm", "dhat_1.5mm", "legacy", "legacy_seat_small_dhat"],
-    "3_adaptive_dt": ["full", "err_tol_2e-5", "fixed_1ms", "fixed_5ms"],
-    "4_multi_fidelity": ["full", "no_multi_fidelity"],
-    "5_lagged_friction": ["full", "friction_3_passes"],
-    "6_gripper": ["grip_linkage_drive", "grip_vanilla_8dof", "grip_vanilla_8dof_no_pad_fix", "full"],
 }
 FIT_UNITS = ("fit_push_world", "fit_ur12e")
 
 
 @functools.cache
 def pack() -> dict:
-    """The benchmark pack (benchmarks/ultibench_merged.py --make-pack): every case's split items and metadata."""
+    """The benchmark pack (benchmarks/ultibench.py --make-pack): every case's split items and metadata."""
     return UB.load_pack(UB.PACK_PATH, None)
 
 
@@ -111,23 +92,6 @@ def per_line(args: list[str], lines: list[str]) -> list[tuple[bool, str]]:
     with ThreadPoolExecutor(JOBS) as ex:
         outs = list(ex.map(lambda ln: run_bin(args, ln + "\n"), lines))
     return [(ok, o.strip()) for ok, o in outs]
-
-
-def par_lines(args: list[str], lines: list[str]) -> list[str] | str:
-    """Lines over JOBS processes (round robin), outputs in input order; a failure string if any process failed."""
-    chunks = [lines[i::JOBS] for i in range(JOBS)]
-    with ThreadPoolExecutor(JOBS) as ex:
-        outs = list(ex.map(lambda c: run_bin(args, "\n".join(c) + "\n") if c else (True, ""), chunks))
-    bad = [o for ok, o in outs if not ok]
-    if bad:
-        return bad[0]
-    res = [""] * len(lines)
-    for j, (_, out) in enumerate(outs):
-        got = out.strip().splitlines()
-        assert len(got) == len(chunks[j]), f"{args}: {len(got)} outputs for {len(chunks[j])} inputs"
-        for k, ln in enumerate(got):
-            res[j + k * JOBS] = ln
-    return res
 
 
 # ---------------------------------------------------------------------------------------------- MIT Push (real)
@@ -261,11 +225,10 @@ def drop(world: dict) -> dict:
 
 # ---------------------------------------------------------------------------------------------- M16 bolt seat (real mesh)
 
-def seat(v: dict) -> dict:
+def seat(world: dict) -> dict:
     """M16x50 bolt dropped 1.5 mm off the bore axis into the real fixture mesh (no measured truth: the real
     bore is 20 mm for a 16 mm shank; lateral and tilt are against the bore axis)."""
-    args = ["world", "seat:bolt", *kv(v["world"])] if v["solver"] == "world" else ["legacy_seat", *kv(v["legacy"])]
-    ok, txt = run_bin(args)
+    ok, txt = run_bin(["world", "seat:bolt", *kv(world)])
     return json.loads(txt) if ok else {"failed": txt}
 
 
@@ -349,139 +312,6 @@ def ur12e_legacy(fits: dict, quick: bool) -> dict:
     return out
 
 
-# ---------------------------------------------------------------------------------------------- gripper models (item 6)
-
-def linkage_table() -> tuple[np.ndarray, np.ndarray]:
-    """Pad gap (m) vs driver angle magnitude (rad) of the exact 2F-140 loop with the 140 mm pad fix."""
-    gaps = np.linspace(0.0, STROKE, 281)
-    ok, txt = run_bin(["linkage"], "\n".join(f"{g:.9f}" for g in gaps) + "\n")
-    assert ok, txt
-    drv = np.array([abs(float(ln.split()[0])) for ln in txt.strip().splitlines()])
-    keep = np.r_[True, np.diff(drv) < 0]  # strictly monotone part (gaps past the open stop clamp)
-    return gaps[keep], drv[keep]
-
-
-def to_angle_units(reg: np.ndarray, tab: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
-    """Register (gap / 140 mm) -> vanilla's normalised driver units 1 - |driver| / 0.8 (pad fix in)."""
-    gaps, drv = tab
-    return 1.0 - np.interp(np.clip(reg, 0.0, 1.0) * STROKE, gaps, drv) / 0.8
-
-
-def from_angle_units(o: np.ndarray, tab: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
-    gaps, drv = tab
-    return np.interp(0.8 * (1.0 - o), drv[::-1], gaps[::-1]) / STROKE
-
-
-def g8_run(eps: list[dict], p: dict, pad_fix: bool, tab) -> tuple[list[np.ndarray], float]:
-    """Vanilla's 8-DOF model; eps carry cmds, g0 and per-frame stops in register units."""
-    conv = (lambda x: to_angle_units(np.asarray(x), tab)) if pad_fix else (lambda x: np.asarray(x, float))
-    lines = []
-    for e in eps:
-        stops = np.where(np.asarray(e["stops"]) > 0, conv(e["stops"]), 0.0)
-        vals = [float(conv([e["g0"]])[0]), e["dt"], p["vc"], p["vo"], p["pc"], p["lag"], len(e["cmds"]),
-                *conv(e["cmds"]), *stops]
-        lines.append(" ".join(f"{x:.9g}" for x in vals))
-    t0 = time.perf_counter()
-    out = par_lines(["gripper_8dof"], lines)
-    wall = time.perf_counter() - t0
-    assert not isinstance(out, str), out
-    preds = [np.array([float(x) for x in ln.split()[1:]]) for ln in out]
-    if pad_fix:
-        preds = [from_angle_units(pr, tab) for pr in preds]
-    return preds, wall
-
-
-def drive_run(eps: list[dict], p: dict) -> tuple[list[np.ndarray], float]:
-    lines = []
-    for e in eps:
-        vals = [p["delay_s"], p["v_close"], p["v_open"], p["accel"], STROKE, p["squeeze_m"], 20, 1.0 / e["dt"], e["g0"],
-                len(e["cmds"]), *e["cmds"], *(np.asarray(e["stops"]) * STROKE)]
-        lines.append(" ".join(f"{x:.9g}" for x in vals))
-    t0 = time.perf_counter()
-    out = par_lines(["gripper_drive"], lines)
-    wall = time.perf_counter() - t0
-    assert not isinstance(out, str), out
-    return [np.array([float(x) for x in ln.split()[1:]]) for ln in out], wall
-
-
-G8_GRID = {"vc": [0.8, 1.2, 1.8], "vo": [0.6, 1.0, 1.6], "ps": [0.19, 0.21, 0.23], "pc": [0.04, 0.10], "lag": [0, 1, 2]}
-DRIVE_GRID = {"delay_s": list(np.arange(0.0, 0.201, 0.025)), "v_close": list(np.arange(0.06, 0.201, 0.01)),
-              "v_open": list(np.arange(0.06, 0.201, 0.01)), "accel": [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0],
-              "squeeze_m": list(np.arange(0.0, 0.0061, 0.0005)), "ps": [0.19, 0.20, 0.21, 0.22, 0.23]}
-DRIVE_START = dict(delay_s=0.05, v_close=0.10, v_open=0.10, accel=2.0, squeeze_m=0.002, ps=0.21)
-
-
-def v3_eps(items: list[dict], ps: float) -> list[dict]:
-    """UltiBench v0.3 regime 3 recordings: command and opening only, a part stop `ps` whenever closing (vanilla's
-    assumption, given to every model)."""
-    return [{"name": e["id"], "dt": e["dt"], "cmds": e["cmds"], "meas": e["meas"], "g0": float(e["meas"][0]),
-             "stops": np.full(len(e["cmds"]), ps)} for e in items]
-
-
-def grip_set_a(model: str, pad_fix: bool, quick: bool) -> dict:
-    """v0.3 split (25 train / 36 test recordings), opening only, parameters fitted on train."""
-    s = pack()["ur12e_gripper"]["items"]
-    split = {p: s[p][:3] if quick else s[p] for p in ("train", "test")}
-    tab = linkage_table()
-
-    def run(items: list[dict], p: dict) -> dict:
-        eps = v3_eps(items, p["ps"])
-        preds, wall = g8_run(eps, p, pad_fix, tab) if model == "vanilla_8dof" else drive_run(eps, p)
-        r = UC.grip_scores(eps, preds, [1e3 * wall])
-        del r["trial_ms"], r["trial_err"]
-        r["opening_rmse_mm"] = r["opening_rmse"] * STROKE * 1e3
-        r["per_episode_ms"] = 1e3 * wall / len(eps)
-        return r
-
-    if model == "vanilla_8dof":
-        import itertools
-        best = None
-        for vals in itertools.product(*G8_GRID.values()):
-            p = dict(zip(G8_GRID, vals))
-            sc = run(split["train"], p)["score"]
-            if best is None or sc < best[0]:
-                best = (sc, p)
-        fit = {"params": best[1], "train_score": best[0]}
-    else:
-        fit = UC.fit_cd(lambda p: run(split["train"], p), DRIVE_GRID, DRIVE_START, "ctrl_steps_per_s", rounds=3)
-        fit.pop("tried")
-    return {**{p: run(split[p], fit["params"]) for p in ("train", "test")}, "fitted": fit}
-
-
-def grip_set_b(model: str, pad_fix: bool, fits: dict, quick: bool) -> dict:
-    """Reality Check episodes of the v0.3 recordings with a documented part (21 train, 14 test, 24 holdout), the
-    part width per frame from the shared placement estimate. linkage_drive = real_replay (quasi-static hold)."""
-    R = rc_module()
-    split = R.make_split()
-    split = {p: split[p][:3] if quick else split[p] for p in ("train", "test", "holdout")}
-    if model == "linkage_drive":
-        return ur12e_legacy(fits, quick)
-    eps_all, pls = R.load_episodes(), R.placements()
-    tab = linkage_table()
-
-    def eps(ids: list[int]) -> list[dict]:
-        return [{"dt": 1.0 / R.FPS, "cmds": eps_all[i].cmd, "g0": float(eps_all[i].opening[0]),
-                 "stops": pls[i].width / STROKE} for i in ids]
-
-    def run(ids: list[int], p: dict) -> dict:
-        preds, wall = g8_run(eps(ids), p, pad_fix, tab)
-        # Vanilla's model has no hold: every grasp counts as held (it never drops a part).
-        sc = R.aggregate({i: R.episode_metrics(eps_all[i], pr, [True] * len(eps_all[i].events)) for i, pr in zip(ids, preds)})
-        sc["per_episode_ms"] = 1e3 * wall / len(ids)
-        return sc
-
-    import itertools
-    grid = {k: v for k, v in G8_GRID.items() if k != "ps"}
-    best = None
-    for vals in itertools.product(*grid.values()):
-        p = dict(zip(grid, vals))
-        sc = run(split["train"], p)["opening_rmse"]
-        if best is None or sc < best[0]:
-            best = (sc, p)
-    return {**{part: run(split[part], best[1]) for part in ("train", "test", "holdout")},
-            "fitted": {"params": best[1], "train_opening_rmse": best[0]}}
-
-
 # ---------------------------------------------------------------------------------------------- legacy-only real cases
 
 def ring_legacy() -> dict:
@@ -530,7 +360,7 @@ def speed_suite(fits: dict, quick: bool) -> dict:
             row["push_latency_ms"] = r.get("per_trial_ms", r.get("failed"))
             r, _ = timed(lambda: drop(v["world"]))
             row["free_flight_episode_ms"] = r["wall_s"] * 1e3 if "wall_s" in r else r["failed"]
-            r = seat(v)
+            r = seat(v["world"])
             row["seat_bolt_ms"] = r["wall_s"] * 1e3 if "wall_s" in r else r["failed"]
             ok, txt = run_bin(["world", "leaning_body", *kv(v["world"])], lean_world_line(3.0) + "\n")
             row["lean_60s_ms"] = float(txt.split()[0]) if ok else txt
@@ -545,8 +375,6 @@ def speed_suite(fits: dict, quick: bool) -> dict:
             r = push_legacy(lat_push, mu)
             row["push_latency_ms"] = r["per_trial_ms"]
             row["lean_60s_ms"] = timed(lambda: UC.bolt_ultisim_one({}, pack()["leaning_bolt"]["meta"]["bolt"], 3.0))[1] * 1e3
-            r = seat(v)
-            row["seat_bolt_ms"] = r["wall_s"] * 1e3
             r = R.score(rc_test[:1], R.run_ultisim(rc_test[:1], fits["ur12e"]["drive"]))
             row["ur12e_latency_ms_per_episode"] = R.WALL_MS[("ultisim", rc_test[0])]
         out["variants"][name] = row
@@ -558,13 +386,13 @@ def speed_suite(fits: dict, quick: bool) -> dict:
 def parity() -> dict:
     """Deterministic small unit run both locally and on Modal: same binary inputs, compare outputs."""
     return {"push": push_world(push_split(True)["test"], FULL["world"], (0.3, 0.25)), "free_flight": drop(FULL["world"]),
-            "seat_bolt": seat(FULL), "lean_test": lean(FULL)["test"], "grip_v03_vanilla_8dof": grip_set_a("vanilla_8dof", True, True)}
+            "seat_bolt": seat(FULL["world"]), "lean_test": lean(FULL)["test"]}
 
 
 # ---------------------------------------------------------------------------------------------- units
 
 def unit_names() -> list[str]:
-    return [*FIT_UNITS, *[v for v in VARIANTS if v not in ("legacy_seat_small_dhat",)], "legacy_seat_small_dhat"]
+    return [*FIT_UNITS, *VARIANTS]
 
 
 def run_unit(name: str, fits: dict, quick: bool) -> dict:
@@ -580,18 +408,12 @@ def run_unit(name: str, fits: dict, quick: bool) -> dict:
     else:
         v = VARIANTS[name]
         res = {"options": v}
-        if "gripper" in v:
-            res["v03_recordings"] = grip_set_a(v["gripper"], v.get("pad_fix", False), quick)
-            res["known_part_episodes"] = grip_set_b(v["gripper"], v.get("pad_fix", False), fits, quick)
-        elif name == "legacy_seat_small_dhat":
-            res["seat_bolt"] = seat(v)
-        elif v["solver"] == "legacy":
+        if v["solver"] == "legacy":
             split = push_split(quick)
             fit = UC.fit_log_grid(lambda p: push_legacy(split["train"], (p["mu_table"], p["mu_pusher"]))["score"],
                                   ["mu_table", "mu_pusher"], UC.MU_GRID[::4] if quick else UC.MU_GRID)
             res["mit_push"] = {p: push_legacy(split[p], tuple(fit["params"].values())) for p in ("train", "test", "holdout")} | {"fitted": fit}
             res["leaning_bolt"] = lean(v)
-            res["seat_bolt"] = seat(v)
             res["ur12e_replay"] = ur12e_legacy(fits, quick)
             if not quick:
                 res["copper_rings"] = ring_legacy()
@@ -603,128 +425,11 @@ def run_unit(name: str, fits: dict, quick: bool) -> dict:
             res["mit_push"]["fitted_mu"] = list(mu)
             res["leaning_bolt"] = lean(v)
             res["free_flight"] = drop(v["world"])
-            res["seat_bolt"] = seat(v)
+            res["seat_bolt"] = seat(v["world"])
             parts = ("train", "test", "holdout") if name == "full" else ("test", "holdout")
             res["ur12e_replay"] = ur12e_world(v["world"], fits, parts, quick)
     res["unit_wall_s"] = time.perf_counter() - t0
     return res
-
-
-# ---------------------------------------------------------------------------------------------- collect
-
-def f3(x) -> str:
-    if isinstance(x, str):
-        return "FAILED"
-    if x is None or (isinstance(x, float) and not math.isfinite(x)):
-        return "n/a"
-    return f"{x:.3g}" if abs(x) < 1e4 else f"{x:,.0f}"
-
-
-def part_pair(r: dict | None, key: str) -> str:
-    """test value (holdout in parentheses); FAILED if the solver failed under this option."""
-    if not r:
-        return "n/a"
-    t, h = r.get("test", {}), r.get("holdout")
-    if "failed" in t:
-        return "FAILED"
-    txt = f3(t.get(key))
-    if h is not None:
-        txt += f" ({'FAILED' if 'failed' in h else f3(h.get(key))})"
-    return txt
-
-
-def failures(r: dict) -> str:
-    """Solver failures over every evaluated trial of the variant: pushes and UR12e episodes (test + holdout), lean
-    angles (all parts), the drop and the seat. Format: failed/total, per case."""
-    parts = []
-    for case in ("mit_push", "ur12e_replay"):
-        if case in r:
-            f = sum(r[case][p].get("n_failed", 0) for p in ("test", "holdout") if p in r[case])
-            n = sum(r[case][p].get("n", r[case][p].get("n_episodes", 0) + r[case][p].get("n_failed", 0)) for p in ("test", "holdout") if p in r[case])
-            parts.append(f"{case} {f}/{n}")
-    if "leaning_bolt" in r:
-        lb = r["leaning_bolt"]
-        parts.append(f"lean {sum(len(lb[p]['failed']) for p in lb)}/{sum(len(lb[p]['per_angle']) for p in lb)}")
-    for case in ("free_flight", "seat_bolt"):
-        if case in r:
-            parts.append(f"{case} {int('failed' in r[case])}/1")
-    return ", ".join(parts)
-
-
-def row_cells(name: str, r: dict, speed: dict) -> dict[str, str]:
-    sp = speed.get(name, {})
-    cells = {"solver failures": failures(r)} if any(c in r for c in ("mit_push", "leaning_bolt")) else {}
-    if "mit_push" in r:
-        cells["MIT Push pos RMSE mm"] = part_pair(r["mit_push"], "pos_rmse_mm")
-    if "ur12e_replay" in r:
-        cells["UR12e opening RMSE mm"] = part_pair(r["ur12e_replay"], "opening_rmse_mm")
-        cells["UR12e stop width MAE mm"] = part_pair(r["ur12e_replay"], "stop_width_mae_mm")
-    if "copper_rings" in r:
-        cells["copper rings pos RMSE mm"] = part_pair(r["copper_rings"], "pos_rmse_mm")
-    if "peg_hex_real" in r:
-        cells["hex peg pos err mm"] = part_pair(r["peg_hex_real"], "pos_err_mm")
-    if "leaning_bolt" in r:
-        lb = r["leaning_bolt"]["test"]
-        cells["leaning bolt (analytic) drift deg, table gap mm"] = f"{f3(lb.get('max_drift_deg'))}, {f3(lb.get('rest_gap_table_mm'))}" + (f" FAILED {lb['failed']}" if lb.get("failed") else "")
-    if "free_flight" in r:
-        ff = r["free_flight"]
-        cells["free flight (analytic) max err mm, Newton iters"] = "FAILED" if "failed" in ff else f"{f3(ff['free_flight_max_err_mm'])}, {ff['newton_iters']}"
-    if "seat_bolt" in r:
-        sb = r["seat_bolt"]
-        cells["M16 seat lateral mm, tilt deg, rest gap mm"] = "FAILED" if "failed" in sb else f"{f3(sb['lateral_mm'])}, {f3(sb['tilt_deg'])}, {f3(sb['rest_gap_max_m'] * 1e3)}"
-    if "v03_recordings" in r:
-        g = r["v03_recordings"]
-        cells["v0.3 25/36 opening RMSE mm (similarity %)"] = f"{f3(g['test']['opening_rmse_mm'])} ({f3(g['test']['similarity_pct'])})"
-        k = r["known_part_episodes"]
-        cells["known-part 21/14/24 opening RMSE mm"] = part_pair(k, "opening_rmse_mm")
-        cells["known-part stop width MAE mm"] = part_pair(k, "stop_width_mae_mm")
-        cells["per-episode ms"] = f3(g["test"]["per_episode_ms"])
-    if sp:
-        cells["push latency ms / batched trials/s"] = f"{f3(sp.get('push_latency_ms'))} / {f3(sp.get('push_batched_trials_per_s'))}"
-        cells["UR12e latency ms / batched episodes/s"] = f"{f3(sp.get('ur12e_latency_ms_per_episode'))} / {f3(sp.get('ur12e_batched_episodes_per_s'))}"
-        cells["drop, seat, lean-60s ms"] = f"{f3(sp.get('free_flight_episode_ms'))}, {f3(sp.get('seat_bolt_ms'))}, {f3(sp.get('lean_60s_ms'))}"
-    return cells
-
-
-RENDER_ROWS = [
-    ["ultisim-render, old two-light shading", "17.0", "56.8", "1,727 (shadows off)", "drop: furthest from MuJoCo and from real"],
-    ["ultisim-render, MuJoCo lights, no shadows", "8.3", "49.9", "1,727", "keep as default for data generation: closest to the real frames (49.9 vs MuJoCo's own 50.8) at about 30x MuJoCo's 51 images/s"],
-    ["ultisim-render, MuJoCo lights + 2048 px shadows", "6.9", "51.9", "not measured on one machine with the others", "keep as option: closest to MuJoCo renders (6.9) but 2 levels further from the real frames than no shadows"],
-    ["MuJoCo Renderer (rc_engine settings, shadows on, depth)", "0", "50.8", "51", "reference"],
-]
-
-
-def collect(d: Path) -> None:
-    units = {}
-    for f in sorted(d.glob("*_modal.json")):
-        u = json.loads(f.read_text())
-        if not u["quick"]:
-            units[u["unit"]] = u
-    speed = units.get("speed", {}).get("result", {}).get("speed", {}).get("variants", {})
-    verdicts = json.loads((Path(__file__).resolve().parent / "ablation_verdicts.json").read_text())
-    md = [f"Hardware: accuracy units {units['full']['hardware']['machine']} ({units['full']['hardware']['cpu']}), "
-          f"speed: {units.get('speed', {}).get('hardware', {}).get('machine', 'not run')}, all variants in one container in sequence. "
-          "Test value, holdout in parentheses. Lower is better everywhere except similarity and throughput.", ""]
-    for item, names in ITEMS.items():
-        rows = [(n, row_cells(n, units[n]["result"], speed)) for n in names if n in units]
-        cols = list(dict.fromkeys(c for _, cells in rows for c in cells))
-        md += [f"### {item}", "", "| variant | " + " | ".join(cols) + " | verdict |", "|---" * (len(cols) + 2) + "|"]
-        for n, cells in rows:
-            md.append(f"| {n} | " + " | ".join(cells.get(c, "") for c in cols) + f" | {verdicts.get(item, {}).get(n, '')} |")
-        md.append("")
-    md += ["### 7_renderer", "",
-           "Not re-run here (the A10G renderer unit was stopped under the shared GPU cap). Image error from the "
-           "throughput2 track (coordinator, mean RGB MAE in grey levels over 18 images at 640x360, 12 against real "
-           "frames); speed from track/throughput2's committed benchmarks/results_throughput.json (Apple M4, loaded "
-           "laptop, 224x224, 3 cameras, RGB + depth + readback). MuJoCo against real: 50.8.", "",
-           "| variant | vs MuJoCo render | vs real frames | images/s (64 envs) | verdict |", "|---|---|---|---|---|"]
-    for row in RENDER_ROWS:
-        md.append("| " + " | ".join(row) + " |")
-    md.append("")
-    OUT_JSON.write_text(json.dumps({"variants": VARIANTS, "renderer_rows": RENDER_ROWS, "items": ITEMS, "verdicts": verdicts,
-                                    "units": units}, indent=1, default=float) + "\n")
-    OUT_JSON.with_suffix(".md").write_text("\n".join(md) + "\n")
-    print("\n".join(md))
 
 
 def main() -> None:
@@ -735,11 +440,7 @@ def main() -> None:
     ap.add_argument("--fits", default="", help="JSON with the fit units' results (push_mu, ur12e)")
     ap.add_argument("--out", default="", help="unit result JSON (default tmp/ablation/<unit>.json)")
     ap.add_argument("--machine", default="")
-    ap.add_argument("--collect", default="", help="merge <dir>/*_modal.json into results_ablation.json and .md")
     args = ap.parse_args()
-    if args.collect:
-        collect(Path(args.collect))
-        return
     if args.list:
         print("\n".join(unit_names()))
         return

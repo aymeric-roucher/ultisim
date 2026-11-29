@@ -1,12 +1,12 @@
-# UltiBench and Curated Real-World Simulator Benchmarks
+# UltiBench: simulators against real recordings
 
-Goal: compare **Ultisim**, **MuJoCo 4.0.1**, and **NVIDIA Isaac Sim (PhysX 5)** on both **physical similarity to reality (%)** and **wall-clock speed**, using strictly held-out real hardware trajectories plus canonical independent physics-engine stress tests.
+Goal: compare **Ultisim**, **MuJoCo 4.0.1**, and **NVIDIA Isaac Sim (PhysX 5)** on both **error against real measurements** and **wall-clock speed**, using strictly held-out real hardware trajectories plus canonical independent physics-engine stress tests.
 
-## 1. Merged UltiBench (`benchmarks/ultibench_merged.py`, cases in `benchmarks/ultibench_cases.py`; not yet run on the full set)
+## 1. The benchmark (`benchmarks/ultibench.py`, cases in `benchmarks/ultibench_cases.py`; results pending the next full run)
 
 Every regime is a registered case with a fixed train / test / holdout split (`benchmarks/ultibench_splits.json`),
 one metric (lower is better) and runners for ultisim (labelled variants), MuJoCo default, MuJoCo tuned on train,
-and (on Modal) Isaac Sim default and tuned. Results go to `benchmarks/ultibench_merged_results_modal.md`.
+and (on Modal) Isaac Sim default and tuned. Results go to `benchmarks/ultibench_results_modal.md`.
 
 | Case | Kind | Source | Split (train / test / holdout) | Metric |
 |---|---|---|---|---|
@@ -18,15 +18,12 @@ and (on Modal) Isaac Sim default and tuned. Results go to `benchmarks/ultibench_
 | leaning_bolt | ANALYTIC | Coulomb static equilibrium (not a measurement) | 1 / 2 / 2 lean angles | drift over 60 s, deg |
 
 Fairness rules (details in the `ultibench_cases.py` docstring): fits use the train split only; physical
-parameters use the same log-grid search for MuJoCo and ultisim (Isaac uses coarser grids, flagged); MuJoCo
+parameters use the same searches for ultisim, MuJoCo and Isaac; MuJoCo
 contacts are explicit pairs with the fitted friction (not the max of the two geoms); the ring hole is the same
 chamfered bore in MuJoCo (48 convex sectors) and ultisim; every contact case reports penetration and standoff.
 
-## 2. Downloaded locally, queued for UltiBench v0.3
+## 2. Downloaded locally, not yet cases
 
-- **Real Cylindrical and Hexagonal Peg-in-Hole Insertion Contact Dynamics**
-  - Source: https://zenodo.org/records/22802802 (`data/real_peg_hex_insertion.zip`, 172 MB, `cylinder_peg` and `hexagon_peg` real episodes; requires UR10e FK mapping for `qpos_ref`).
-  - Tests: Tight-clearance concave contact, chamfer guidance, and jamming/wedging prediction.
 - **IndustRealKit / NIST Assembly Task Board 1**
   - Source: https://github.com/NVlabs/industrealkit (`data/industrealkit/`, real 0.5-0.6 mm 3D-printed PLA clearances).
   - Tests: Tight-tolerance peg, gear, and connector insertion fidelity.
