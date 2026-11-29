@@ -40,6 +40,7 @@ import posixpath
 import re
 import subprocess
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import perf_counter as now
@@ -413,8 +414,9 @@ def push_eval_ultisim(trials: Items, meta: Meta, options: dict, f: Fitted) -> Me
 
 
 def push_fit_ultisim(train: Items, meta: Meta, options: dict) -> Fitted:
-    fit = fit_log_grid(lambda p: push_eval_ultisim(train, meta, options, {"params": p})["score"],
-                       ["mu_table", "mu_pusher"], MU_GRID)
+    with ThreadPoolExecutor(len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()) as pool:
+        fit = fit_log_grid(lambda p: push_eval_ultisim(train, meta, options, {"params": p})["score"],
+                           ["mu_table", "mu_pusher"], MU_GRID, pool.map)  # one simulator process per grid point
     return {**fit, "settings": None}
 
 
