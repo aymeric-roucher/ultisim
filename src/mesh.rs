@@ -766,14 +766,14 @@ pub struct BodyContact {
 /// Samples of A (body-frame `samples_a`, pose `q_a`) against the field of B (pose `q_b`). Call it both ways
 /// (A's samples vs B's field and B's samples vs A's field) for symmetric mesh-mesh contact.
 pub fn body_mesh_contacts(samples_a: &[Vec3], q_a: &[f64; 12], sdf_b: &MeshSdf, q_b: &[f64; 12], d_max: f64) -> Vec<BodyContact> {
-    use crate::abd::AffineBody;
-    let a_b = AffineBody::mat_a(q_b);
+    use crate::abd;
+    let a_b = abd::mat_a(q_b);
     let a_b_inv = a_b.inv();
     let a_b_inv_t = a_b_inv.transpose();
-    let p_b = AffineBody::pos(q_b);
+    let p_b = abd::pos(q_b);
     let mut out = Vec::new();
     for (i, &xa) in samples_a.iter().enumerate() {
-        let x = AffineBody::world_point(q_a, xa);
+        let x = abd::world_point(q_a, xa);
         // y = A_b^-1 (x - p_b): sample in B's rest frame; d = phi_B(y).
         let y = a_b_inv.mul_vec(x - p_b);
         let (d, grad_phi) = sdf_b.signed_distance_and_normal(y);
@@ -1146,7 +1146,7 @@ mod tests {
             assert!(contacts.len() > 20, "expected many washer samples near the nut face, got {}", contacts.len());
             let mut checked = 0;
             for c in contacts.iter().step_by(7) {
-                let x = crate::abd::AffineBody::world_point(&q_a, samples[c.sample]);
+                let x = crate::abd::world_point(&q_a, samples[c.sample]);
                 if shear == 0.0 {
                     let y = rb.transpose().mul_vec(x - Vec3::new(0.0002, 0.0001, 0.0));
                     assert!((sdf_nut.exact(y).0 - c.d).abs() < 1e-12);

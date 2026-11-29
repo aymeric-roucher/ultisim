@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::fem::{FemMesh, Material};
-use crate::ipc::{ipc_barrier, ipc_friction, ContactGeometry, FrictionParams, IpcParams};
+use crate::ipc::{ipc_barrier, ipc_friction, ContactGeometry, FrictionParams};
 use crate::math::{Mat3, Vec3};
 use crate::solver::{solve_block_jacobi_pcg, solve_dense_spd};
 
@@ -100,12 +100,8 @@ pub struct BiaxialElastomerResult {
     pub wall_ms: f64,
 }
 
-pub struct SimWorld {
-    pub fem: FemMesh,
-    pub geometries: Vec<ContactGeometry>,
-    pub ipc: IpcParams,
-    pub friction: FrictionParams,
-}
+/// The scenes that still have their own solver (planar push, 8-DOF gripper, biaxial elastomer, static pad).
+pub struct SimWorld;
 
 /// Build a Robotiq 2F-140 silicone fingertip pad mesh (24mm x 18mm x 6mm), pinned on z = 0.
 fn build_silicone_pad(material: Material, divs: [usize; 3]) -> (FemMesh, Vec<usize>) {

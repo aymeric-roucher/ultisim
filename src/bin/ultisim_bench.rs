@@ -9,7 +9,7 @@ use ultisim::replay::{
 use ultisim::scene::{self, PushSample, RingParams, RingSample};
 use ultisim::world::SolverOptions;
 use ultisim::{
-    AffineBody, ContactGeometry, FrictionParams, Mat3, PrecisionProfile, SimWorld, Vec3,
+    abd, ContactGeometry, FrictionParams, Mat3, PrecisionProfile, SimWorld, Vec3,
 };
 
 /// `key=value` arguments after the scene name, in order. A scene takes its own keys; what is left is either given to
@@ -248,7 +248,7 @@ fn main() {
                 let start_gap = p
                     .pts
                     .iter()
-                    .flat_map(|&lp| p.geoms.iter().map(move |g| g.signed_distance_and_normal(AffineBody::world_point(&q, lp)).0))
+                    .flat_map(|&lp| p.geoms.iter().map(move |g| g.signed_distance_and_normal(abd::world_point(&q, lp)).0))
                     .fold(f64::INFINITY, f64::min);
                 if start_gap <= 0.0 {
                     println!("infeasible {start_gap:.6e}");
@@ -256,7 +256,7 @@ fn main() {
                 }
                 let [pocket, table] = p.geoms;
                 let ContactGeometry::Plane { point, .. } = table else { unreachable!("parse_peg_line gives the table plane") };
-                let pose = ultisim::world::Pose::new(AffineBody::mat_a(&q), AffineBody::pos(&q));
+                let pose = ultisim::world::Pose::new(abd::mat_a(&q), abd::pos(&q));
                 let r = scene::world_peg_rollout(pocket, point.0[2], pose, p.vel, p.w, p.mass, p.j, p.c_lin, p.c_ang, p.mu, p.dt, &p.wrenches, p.pts, opts);
                 let wall_ms = t0.elapsed().as_secs_f64() * 1e3;
                 let vals: Vec<String> = r.q_final.iter().copied().chain(r.contact_forces.iter().flat_map(|f| f.0)).map(|x| format!("{x:.9e}")).collect();
@@ -699,14 +699,14 @@ fn project_out_of_contact(body_q: &mut [f64; 12], pts: &[Vec3], geoms: &[Contact
     let mut turn = 0.0_f64;
     for _ in 0..400 {
         let q = *body_q;
-        let a = AffineBody::mat_a(&q);
+        let a = abd::mat_a(&q);
         let mut dp = Vec3::ZERO;
         let mut dth = Vec3::ZERO;
         let mut n_bad = 0usize;
         for &lp in pts {
             let r = a.mul_vec(lp);
             for g in geoms {
-                let (d, n) = g.signed_distance_and_normal(AffineBody::world_point(&q, lp));
+                let (d, n) = g.signed_distance_and_normal(abd::world_point(&q, lp));
                 if d < 0.5 * d_hat {
                     let push = n * (0.5 * d_hat - d);
                     dp = dp + push;
