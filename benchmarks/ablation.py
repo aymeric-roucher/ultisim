@@ -1,9 +1,9 @@
 """Ablation of the ultisim changes we are not sure about: each one on and off, accuracy on REAL ground truth and speed.
 
     env -u PYTHONPATH .venv/bin/python benchmarks/ultibench_merged.py --make-pack   # once: the cases' data
-    env -u PYTHONPATH .venv/bin/python benchmarks/ablation/ablation.py --list
-    env -u PYTHONPATH .venv/bin/python benchmarks/ablation/ablation.py --unit full [--quick] [--fits tmp/ablation/fits.json]
-    env -u PYTHONPATH .venv/bin/python benchmarks/ablation/ablation.py --collect tmp/ablation   # -> results_ablation.json + .md
+    env -u PYTHONPATH .venv/bin/python benchmarks/ablation.py --list
+    env -u PYTHONPATH .venv/bin/python benchmarks/ablation.py --unit full [--quick] [--fits tmp/ablation/fits.json]
+    env -u PYTHONPATH .venv/bin/python benchmarks/ablation.py --collect tmp/ablation   # -> results_ablation.json + .md
 
 Every ultisim variant is an options dict (VARIANTS): {"solver": "world" | "legacy", "world": {World SolverOptions
 key=value}, "legacy": {legacy-mode key=value}, "gripper": model}. The full configuration of our branch is
@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 import ultibench_cases as UC  # noqa: E402
 import ultibench_merged as UB  # noqa: E402
