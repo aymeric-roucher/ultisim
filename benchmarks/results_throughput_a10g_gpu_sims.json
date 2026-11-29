@@ -1,0 +1,470 @@
+{
+ "hardware": {
+  "label": "Modal A10G, 8 cores",
+  "os": "Linux 4.19.0-gvisor",
+  "arch": "x86_64",
+  "cpu_model": "unknown",
+  "host_logical_cpus": 24,
+  "cpus_in_affinity": 24,
+  "cgroup_cpu_max": null,
+  "gpu": "NVIDIA A10, 23028 MiB, 620.70.06",
+  "threads_given_to_every_cpu_simulator": 8,
+  "modal_cpu_reservation": 8,
+  "note": "label and reservation written from the launch configuration (gpu=A10G, cpu=8, memory 64 GiB); the container sees the host's 24 logical CPUs"
+ },
+ "scene": "leaning bolt, 8 +- 3 deg past tip-over, 50 ms control steps",
+ "regimes": {
+  "latency": "one environment, 1200 control steps (60 s simulated)",
+  "batched": "N in (1, 64, 1024, 4096), 200 control steps (10 s simulated)"
+ },
+ "note": "GPU simulators and the MuJoCo CPU reference only (--only mujoco_cpu,mujoco_warp,isaac); ultisim was not run in this job. Isaac steps through World.step here (about 1.3 ms per step for one environment); the merged benchmark's direct stepping (0.115 ms) is not used in this file.",
+ "simulators": [
+  "isaac",
+  "mujoco_cpu",
+  "mujoco_warp"
+ ],
+ "sections": {
+  "latency_mujoco_cpu_1thread": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 0.3371399610000001,
+   "result": {
+    "simulator": "mujoco_cpu_rollout",
+    "mujoco_version": "4.0.1",
+    "n_envs": 1,
+    "threads": 1,
+    "control_steps": 1200,
+    "init_s": 0.0188295949999997,
+    "wall_s_after_step_5": 0.10971817300000097,
+    "env_steps_per_s": 10891.541185250955,
+    "mean_abs_tilt_change_deg": 2.5829502950608045
+   }
+  },
+  "latency_mujoco_warp": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 61.158979327,
+   "result": {
+    "simulator": "mujoco_warp_gpu",
+    "stepping": "one CUDA graph per control step",
+    "n_envs": 1,
+    "control_steps": 1200,
+    "init_s": 0.48601937299999953,
+    "first_5_control_steps_incl_jit_and_capture_s": 56.867112889999994,
+    "wall_s_after_step_5": 2.9318431719999865,
+    "env_steps_per_s": 407.59342498692337,
+    "physics_step_ms": 0.24534252485355537,
+    "timestep": 0.005,
+    "iterations": 100,
+    "solver_niter_max_at_end": 1,
+    "nefc_max_at_end": 8,
+    "njmax_per_world": 64,
+    "contacts_at_end": 2,
+    "naconmax": 48,
+    "mean_abs_tilt_change_deg": 2.598111730899241
+   }
+  },
+  "latency_isaac_cpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 98.22254149,
+   "result": {
+    "simulator": "isaac_sim_physx",
+    "device": "cpu",
+    "n_envs": 1,
+    "control_steps": 1200,
+    "kit_boot_s": 18.349394226,
+    "scene_build_and_reset_s": 0.8969707960000051,
+    "first_5_control_steps_s": 0.04792046100000391,
+    "wall_s_after_step_5": 17.655743428999997,
+    "env_steps_per_s": 67.68335781529215,
+    "mean_tilt_deg_at_step_5": 35.549861907958984,
+    "mean_abs_tilt_change_deg": 54.45022964477539,
+    "process_wall_s": 98.22252371699999
+   }
+  },
+  "latency_isaac_gpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 32.029522138999994,
+   "result": {
+    "simulator": "isaac_sim_physx",
+    "device": "cuda:0",
+    "n_envs": 1,
+    "control_steps": 1200,
+    "kit_boot_s": 13.52871557200001,
+    "scene_build_and_reset_s": 1.4739549299999908,
+    "first_5_control_steps_s": 0.07199957500000664,
+    "wall_s_after_step_5": 15.993232095999986,
+    "env_steps_per_s": 74.71910573341067,
+    "mean_tilt_deg_at_step_5": 35.55019760131836,
+    "mean_abs_tilt_change_deg": 54.44986343383789,
+    "process_wall_s": 32.02950507
+   }
+  },
+  "batched_1_mujoco_cpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 0.026946783999989066,
+   "result": {
+    "simulator": "mujoco_cpu_rollout",
+    "mujoco_version": "4.0.1",
+    "n_envs": 1,
+    "threads": 8,
+    "control_steps": 200,
+    "init_s": 0.005551206999996339,
+    "wall_s_after_step_5": 0.01822573399999783,
+    "env_steps_per_s": 10699.157575767496,
+    "mean_abs_tilt_change_deg": 0.3670547271870106
+   }
+  },
+  "batched_1_mujoco_warp": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 0.6357611710000128,
+   "result": {
+    "simulator": "mujoco_warp_gpu",
+    "stepping": "one CUDA graph per control step",
+    "n_envs": 1,
+    "control_steps": 200,
+    "init_s": 0.01775913100001958,
+    "first_5_control_steps_incl_jit_and_capture_s": 0.13758906900000056,
+    "wall_s_after_step_5": 0.47633114999999293,
+    "env_steps_per_s": 409.379063284026,
+    "physics_step_ms": 0.244272384615381,
+    "timestep": 0.005,
+    "iterations": 100,
+    "solver_niter_max_at_end": 1,
+    "nefc_max_at_end": 8,
+    "njmax_per_world": 64,
+    "contacts_at_end": 2,
+    "naconmax": 48,
+    "mean_abs_tilt_change_deg": 0.3707049169377896
+   }
+  },
+  "batched_1_isaac_gpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 17.76694089100002,
+   "result": {
+    "simulator": "isaac_sim_physx",
+    "device": "cuda:0",
+    "n_envs": 1,
+    "control_steps": 200,
+    "kit_boot_s": 12.986789334000008,
+    "scene_build_and_reset_s": 1.256869949999981,
+    "first_5_control_steps_s": 0.07193433700001606,
+    "wall_s_after_step_5": 2.605761330000007,
+    "env_steps_per_s": 74.83417523891164,
+    "mean_tilt_deg_at_step_5": 35.55019760131836,
+    "mean_abs_tilt_change_deg": 2.6702880859375e-05,
+    "process_wall_s": 17.766924053999986
+   }
+  },
+  "batched_64_mujoco_cpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 0.1677792419999946,
+   "result": {
+    "simulator": "mujoco_cpu_rollout",
+    "mujoco_version": "4.0.1",
+    "n_envs": 64,
+    "threads": 8,
+    "control_steps": 200,
+    "init_s": 0.0061757130000046345,
+    "wall_s_after_step_5": 0.15607174599998075,
+    "env_steps_per_s": 79963.22409311381,
+    "mean_abs_tilt_change_deg": 0.361727076903988
+   }
+  },
+  "batched_64_mujoco_warp": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 0.6811094729999922,
+   "result": {
+    "simulator": "mujoco_warp_gpu",
+    "stepping": "one CUDA graph per control step",
+    "n_envs": 64,
+    "control_steps": 200,
+    "init_s": 0.020888389999981882,
+    "first_5_control_steps_incl_jit_and_capture_s": 0.14062995900002306,
+    "wall_s_after_step_5": 0.5157299800000033,
+    "env_steps_per_s": 24198.70956503231,
+    "physics_step_ms": 0.26447691282051444,
+    "timestep": 0.005,
+    "iterations": 100,
+    "solver_niter_max_at_end": 1,
+    "nefc_max_at_end": 8,
+    "njmax_per_world": 64,
+    "contacts_at_end": 128,
+    "naconmax": 3072,
+    "mean_abs_tilt_change_deg": 0.36492668399978867
+   }
+  },
+  "batched_64_isaac_gpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 19.506884082,
+   "result": {
+    "simulator": "isaac_sim_physx",
+    "device": "cuda:0",
+    "n_envs": 64,
+    "control_steps": 200,
+    "kit_boot_s": 12.012562371000001,
+    "scene_build_and_reset_s": 3.457180660000006,
+    "first_5_control_steps_s": 0.08541776299998105,
+    "wall_s_after_step_5": 3.1164348770000174,
+    "env_steps_per_s": 4004.575899244735,
+    "mean_tilt_deg_at_step_5": 35.3807487487793,
+    "mean_abs_tilt_change_deg": 0.0008431077003479004,
+    "process_wall_s": 19.506865198000014
+   }
+  },
+  "batched_1024_mujoco_cpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 2.4788322960000073,
+   "result": {
+    "simulator": "mujoco_cpu_rollout",
+    "mujoco_version": "4.0.1",
+    "n_envs": 1024,
+    "threads": 8,
+    "control_steps": 200,
+    "init_s": 0.017084956000019247,
+    "wall_s_after_step_5": 2.4091908800000112,
+    "env_steps_per_s": 82882.59832695327,
+    "mean_abs_tilt_change_deg": 0.3607846999937237
+   }
+  },
+  "batched_1024_mujoco_warp": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 0.956510647000016,
+   "result": {
+    "simulator": "mujoco_warp_gpu",
+    "stepping": "one CUDA graph per control step",
+    "n_envs": 1024,
+    "control_steps": 200,
+    "init_s": 0.030620365000004313,
+    "first_5_control_steps_incl_jit_and_capture_s": 0.21803740699999707,
+    "wall_s_after_step_5": 0.7036906030000125,
+    "env_steps_per_s": 283761.072193821,
+    "physics_step_ms": 0.3608669758974423,
+    "timestep": 0.005,
+    "iterations": 100,
+    "solver_niter_max_at_end": 1,
+    "nefc_max_at_end": 8,
+    "njmax_per_world": 64,
+    "contacts_at_end": 2048,
+    "naconmax": 49152,
+    "mean_abs_tilt_change_deg": 0.36324949028808273
+   }
+  },
+  "batched_1024_isaac_gpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 78.90259350000002,
+   "result": {
+    "simulator": "isaac_sim_physx",
+    "device": "cuda:0",
+    "n_envs": 1024,
+    "control_steps": 200,
+    "kit_boot_s": 12.08755153300001,
+    "scene_build_and_reset_s": 55.56545519399998,
+    "first_5_control_steps_s": 0.2658858709999663,
+    "wall_s_after_step_5": 9.908435682000004,
+    "env_steps_per_s": 20152.525222800345,
+    "mean_tilt_deg_at_step_5": 35.35038757324219,
+    "mean_abs_tilt_change_deg": 0.0014309175312519073,
+    "process_wall_s": 78.90258036800003
+   }
+  },
+  "batched_4096_mujoco_cpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 9.74999628400002,
+   "result": {
+    "simulator": "mujoco_cpu_rollout",
+    "mujoco_version": "4.0.1",
+    "n_envs": 4096,
+    "threads": 8,
+    "control_steps": 200,
+    "init_s": 0.05240057399998932,
+    "wall_s_after_step_5": 9.493495886999995,
+    "env_steps_per_s": 84133.39085064908,
+    "mean_abs_tilt_change_deg": 0.3623961860941814
+   }
+  },
+  "batched_4096_mujoco_warp": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 1.67066319099996,
+   "result": {
+    "simulator": "mujoco_warp_gpu",
+    "stepping": "one CUDA graph per control step",
+    "n_envs": 4096,
+    "control_steps": 200,
+    "init_s": 0.06616656300002433,
+    "first_5_control_steps_incl_jit_and_capture_s": 0.44518635299999687,
+    "wall_s_after_step_5": 1.154701093999961,
+    "env_steps_per_s": 691711.4776718372,
+    "physics_step_ms": 0.5921544071794671,
+    "timestep": 0.005,
+    "iterations": 100,
+    "solver_niter_max_at_end": 1,
+    "nefc_max_at_end": 8,
+    "njmax_per_world": 64,
+    "contacts_at_end": 8192,
+    "naconmax": 196608,
+    "mean_abs_tilt_change_deg": 0.364875351573985
+   }
+  },
+  "batched_4096_isaac_gpu": {
+   "loadavg_before": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "loadavg_after": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "section_wall_s": 511.77466784499995,
+   "result": {
+    "simulator": "isaac_sim_physx",
+    "device": "cuda:0",
+    "n_envs": 4096,
+    "control_steps": 200,
+    "kit_boot_s": 14.750529631999996,
+    "scene_build_and_reset_s": 464.53809006500006,
+    "first_5_control_steps_s": 0.8013020509999933,
+    "wall_s_after_step_5": 29.981709977000037,
+    "env_steps_per_s": 26640.24168777313,
+    "mean_tilt_deg_at_step_5": 35.381439208984375,
+    "mean_abs_tilt_change_deg": 0.0020871860906481743,
+    "process_wall_s": 511.77465568199995
+   }
+  }
+ }
+}

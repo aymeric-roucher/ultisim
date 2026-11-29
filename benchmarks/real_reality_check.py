@@ -46,24 +46,8 @@ FIXTURES = ROOT / "tests" / "fixtures"
 ENGINE = (Path(os.environ["RC_ENGINE"]) if "RC_ENGINE" in os.environ else
           next(p / "reality-check-contestant-pack" for p in ROOT.parents
                if (p / "reality-check-contestant-pack").is_dir()) / "reality-check-practice" / "engine")
-sys.path.insert(0, str(ENGINE))
-
-
-def hardware(machine: str, jobs: int) -> dict:
-    """Where the numbers come from: machine label, CPU model, cores, GPU (unused by the simulators here), load."""
-    import platform
-    import shutil
-    if platform.system() == "Darwin":
-        cpu = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
-        label = machine or f"{cpu} laptop"
-    else:
-        cpu = next((ln.split(":", 1)[1].strip() for ln in Path("/proc/cpuinfo").read_text().splitlines()
-                    if ln.startswith("model name")), platform.processor())
-        label = machine or f"Linux {cpu}"
-    gpu = (subprocess.check_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True).strip()
-           if shutil.which("nvidia-smi") else "none")
-    return {"machine": label, "cpu": cpu, "cpu_count": os.cpu_count(), "gpu_present": gpu,
-            "simulators_run_on": "CPU", "case_processes": jobs, "load_average_start": list(os.getloadavg())}
+sys.path[:0] = [str(ENGINE), str(ROOT / "benchmarks")]
+from hardware import hardware  # noqa: E402
 
 
 from rc_engine import cell as CELL  # noqa: E402
@@ -564,7 +548,7 @@ def fit_world(train: list[int], prm: dict, jobs: int) -> tuple[float, dict]:
 
 
 def world_main(jobs: int, only: list[int] | None, machine: str, fit_n: int) -> None:
-    hw = hardware(machine, jobs)
+    hw = hardware(machine, case_processes=jobs)
     split = make_split()
     prm = fitted_ultisim(tuple(split["train"]))
     if only:
@@ -586,7 +570,7 @@ def world_main(jobs: int, only: list[int] | None, machine: str, fit_n: int) -> N
         out[part]["wall_s"] = time.perf_counter() - t0
         out[part]["world_stats"] = {str(i): WORLD_STATS[i] for i in split[part]}
         print("ultisim_world", part, json.dumps({k: v for k, v in out[part].items() if k != "world_stats"}), flush=True)
-    hw["load_average_end"] = list(os.getloadavg())
+    hw["load_avg_end"] = list(os.getloadavg())
     report = json.loads(RESULTS.read_text())
     report["results"]["ultisim_world"] = out
     RESULTS.write_text(json.dumps(report, indent=1) + "\n")
@@ -835,7 +819,7 @@ def main() -> None:
         world_main(args.jobs, args.only, args.machine, args.world_fit_n)
         return
     assert BIN.is_file(), f"build first: cargo build --release --bin ultisim_bench ({BIN})"
-    hw = hardware(args.machine, 1)
+    hw = hardware(args.machine, case_processes=1)
     eps = load_episodes()
     split = make_split()
     SPLITS.write_text(json.dumps({CASE_NAME: split}, indent=1) + "\n")
@@ -855,7 +839,7 @@ def main() -> None:
     pls = placements()
     heights = {g: [h for i, p in pls.items() if eps[i].group == g for h in p.centre_above_table_mm] for g in PARTS}
     report = {
-        "hardware": {**hw, "load_average_end": list(os.getloadavg())},
+        "hardware": {**hw, "load_avg_end": list(os.getloadavg())},
         "case": CASE_NAME,
         "split": split,
         "split_rule": "train = episodes of UltiBench regime 3's 25 train recordings; test = its test recordings; "

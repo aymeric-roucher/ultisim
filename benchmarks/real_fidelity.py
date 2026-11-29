@@ -32,6 +32,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmarks"))
 import export_render_scene as ex  # noqa: E402
+from hardware import hardware  # noqa: E402
 
 RENDER = str(ROOT / "render/target/release/ultisim_render")
 MANIFEST = Path("/Users/aymeric/Documents/Code/DAVE/capture/eval_frames/manifest.json")
@@ -244,8 +245,7 @@ def main() -> None:
         ex.REAL_FIT.write_text(json.dumps({"format_version": 2, "what": "appearance fitted on train real frames by "
                                            "benchmarks/real_fidelity.py; export_render_scene.py applies it", **best["fitted"],
                                            "held_out": best["held_out"], "previous_held_out": current["held_out"]}, indent=1))
-    cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, check=True).stdout.strip()
-    print(json.dumps({"hardware": f"laptop ({cpu}, {os.cpu_count()} logical CPUs), shared with other sessions",
+    print(json.dumps({"hardware": hardware(load_avg_end=list(os.getloadavg())),
                       "n_train_frames": len(train), "n_held_out_frames": len(test), "mujoco_rc_engine_held_out": mujoco,
                       "previous_default_held_out": current["held_out"], "configs": rows}, indent=1))
 
