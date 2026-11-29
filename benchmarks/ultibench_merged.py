@@ -19,16 +19,14 @@ Phases:
   5. startup on its own line: ultisim process start, `import mujoco`, Isaac Kit boot (Modal).
 
 ultisim variants (the plug-in interface). `--ultisim LABEL[=JSON]`, repeatable; LABEL names the version in every
-result ("vanilla", "our branch", ...; never a bare "ultisim"), JSON is the options dict given to every ultisim runner:
-  {"solver": "legacy"}   default: the legacy per-scene solvers, `ultisim_bench <mode> key=value...`
-  {"solver": "world"}    the coupled World solver, `ultisim_bench world <scene> key=value...` (World SolverOptions
-                         from_kv pairs); cases with a World scene: mit_push, copper_rings, peg_hex_real,
-                         leaning_bolt. If the binary lacks the scene, the run fails with a clear error; cases
-                         without a World scene (ur12e_gripper, silicone_biaxial) raise if asked for one.
-  any other key=value    passed to the binary verbatim: legacy modes take e.g. profile=fast|balanced|accurate|ultra,
-                         and d_hat / kappa / newton_iters / eps_v for leaning_body and peg_rollout; the binary
-                         panics on a key a mode does not apply, so an ablation never runs with an option ignored.
-  e.g. --ultisim vanilla --ultisim 'world={"solver": "world", "base": "fast"}' --ultisim 'fast={"profile": "fast"}'
+result ("vanilla", "our branch", ...; never a bare "ultisim"), JSON is the options dict given to every ultisim runner.
+copper_rings, peg_hex_real and leaning_bolt run the coupled World solver, `ultisim_bench world <scene> key=value...`
+(World SolverOptions from_kv pairs, e.g. {"base": "fast"}). mit_push, ur12e_gripper and silicone_biaxial run their
+per-scene mode, `ultisim_bench <mode> key=value...` (profile=fast|balanced|accurate|ultra). The binary panics on a
+key it does not apply, so an ablation never runs with an option ignored.
+  {"solver": "world"}    mit_push on the World scene (`world push`).
+  {"solver": "legacy"}   with --bin pointing at an older build: its per-scene mode for every case.
+  e.g. --ultisim ours --ultisim 'world={"solver": "world"}' --ultisim 'vanilla={"solver": "legacy"}' --bin vanilla=PATH
 --bin LABEL=PATH runs that label with another ultisim_bench build (default: target/release/ultisim_bench).
 MuJoCo and Isaac runners never see these options.
 
@@ -396,18 +394,14 @@ def self_test() -> None:
     """Checks of the ultisim plug-in interface against the built binary (run: --self-test)."""
     b = str(uc.BIN)
     commands = [("mit_push", {}, [b, "mit_push"]), ("mit_push", {"profile": "fast"}, [b, "mit_push", "profile=fast"]),
-                ("mit_push", {"solver": "legacy", "profile": "ultra"}, [b, "mit_push", "profile=ultra"])]
+                ("mit_push", {"solver": "world", "base": "fast"}, [b, "world", "push", "base=fast"]),
+                ("insertion_replay", {}, [b, "world", "insertion_replay"]),
+                ("peg_rollout", {"solver": "legacy", "d_hat": 2e-4}, [b, "peg_rollout", "d_hat=0.0002"])]
     for mode, options, want in commands:
         assert uc.ultisim_command(mode, options) == want, (mode, options, uc.ultisim_command(mode, options))
-    world_ok = uc.world_scene_supported(b, "push")
     errors = [("gripper_replay", {"solver": "world"}, ValueError, "no World scene"),
               ("biaxial_elastomer", {"solver": "world"}, ValueError, "no World scene"),
               ("mit_push", {"solver": "bogus"}, ValueError, "'legacy' or 'world'")]
-    if not world_ok:
-        errors.append(("mit_push", {"solver": "world"}, RuntimeError, "has no `world push` scene"))
-    for mode in ("insertion_replay", "peg_rollout"):
-        if not uc.world_scene_supported(b, uc.WORLD_SCENES[mode]):
-            errors.append((mode, {"solver": "world"}, RuntimeError, f"has no `world {uc.WORLD_SCENES[mode]}` scene"))
     for mode, options, exc, text in errors:
         try:
             uc.ultisim_command(mode, options)
@@ -415,36 +409,32 @@ def self_test() -> None:
             assert text in str(e), (mode, options, str(e))
         else:
             raise AssertionError(f"{mode} {options}: expected {exc.__name__}")
-    try:
-        uc.ultisim_bin("mit_push", "", {"bogus": 1})
-    except RuntimeError as e:
-        assert "does not apply options" in str(e), str(e)
-    else:
-        raise AssertionError("the binary accepted an option no mode applies")
+    for mode, text in (("mit_push", "does not apply options"), ("leaning_body", "unknown solver option")):
+        try:
+            uc.ultisim_bin(mode, "", {"bogus": 1})
+        except RuntimeError as e:
+            assert text in str(e), str(e)
+        else:
+            raise AssertionError(f"{mode}: the binary accepted an option it does not apply")
     legacy = uc.parse_push_line("1 2 3 -0.001 0.0002 500 7.5", "legacy")
     assert legacy == (1, 2, 3, -0.001, 0.0002, 7.5), legacy
     world = uc.parse_push_line("1 2 3 -0.001 500 7.5 40 300 1.5e-05", "world")
     assert world == (1, 2, 3, -0.001, 1.5e-05, 7.5), world
     assert math.isnan(uc.parse_push_line("1 2 3 -0.001 500 7.5 40 300 NaN", "world")[4])
-    if world_ok:  # the World push scene runs end to end on one recorded-like push
-        out = uc.ultisim_bin("mit_push", "0 0 0 0.01 0.3 0.2 3 -0.06 0 -0.055 0 -0.05 0\n", {"solver": "world"})
-        assert len(out.split()) == 9, out
-    # The ring and peg World scenes read the legacy modes' line and print the same columns: a ring 2 mm above
-    # the hole on a reference going 1 mm down, and a 12-point prism above a socket under one wrench record.
+    out = uc.ultisim_bin("mit_push", "0 0 0 0.01 0.3 0.2 3 -0.06 0 -0.055 0 -0.05 0\n", {"solver": "world"})
+    assert len(out.split()) == 9, out
+    # The ring and peg scenes on one line each: a ring 2 mm above the hole on a reference going 1 mm down
+    # (wall_ms, min gap, then x y z fz per point), and a 12-point prism above a socket under one wrench record
+    # (wall_ms, min gap, start shift and turn, final position and matrix, then one contact force).
     ring = "0 0 0.008 0.02 900 900 60 0.0012 0.0024 0.0045 0.25 3 0 0 0.008 0 0 0.0075 0 0 0.007\n"
     prism = [(0.005 * math.cos(a), 0.005 * math.sin(a), z) for a in (0.5, 1.5, 2.5, 3.5, 4.5, 5.5) for z in (-0.01, 0.01)]
     peg = " ".join(f"{x:.9g}" for x in [0, 0, 0.03, 0.02, 0.007, 0, 0.01, 0, 0, 0.045, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0,
                                          0, 0, 0, 0.4, 2e-5, 2e-5, 2e-5, 600, 6, 0.3, 0.1, 1, 0, 0, -2, 0, 0, 0,
                                          len(prism), *(c for pt in prism for c in pt)]) + "\n"
-    shared = 0
-    for mode, line in (("insertion_replay", ring), ("peg_rollout", peg)):
-        if uc.world_scene_supported(b, uc.WORLD_SCENES[mode]):
-            legacy, world_out = (uc.ultisim_bin(mode, line, {"solver": s}).split() for s in ("legacy", "world"))
-            assert len(legacy) == len(world_out) and len(legacy) > 4, (mode, len(legacy), len(world_out))
-            shared += 1
-    print(f"self-test ok ({len(commands)} commands, {len(errors) + 1} errors, 2 output formats; world push "
-          f"{'supported' if world_ok else 'not in this binary'}; {shared} of 2 ring and peg World scenes print the "
-          f"legacy columns)")
+    assert len(uc.ultisim_bin("insertion_replay", ring, {}).split()) == 2 + 4 * 3
+    assert len(uc.ultisim_bin("peg_rollout", peg, {}).split()) == 4 + 12 + 3
+    print(f"self-test ok ({len(commands)} commands, {len(errors) + 2} errors, 2 push formats, the push, ring and peg "
+          f"World scenes)")
 
 
 def main() -> None:

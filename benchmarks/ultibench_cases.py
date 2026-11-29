@@ -78,13 +78,14 @@ class Case:
 
 
 # ----------------------------------------------------------------------------------------------------------
-# ultisim binary: legacy modes or the coupled World solver, chosen by options["solver"]
+# ultisim binary: the coupled World solver, except for the modes that still have their own per-scene solver
 # ----------------------------------------------------------------------------------------------------------
-# Legacy bench mode -> World scene of `ultisim_bench world <scene>`, same stdin protocol and output columns except
-# where noted in parse_push_line (the World's leaning_body line ends with one more column, its Newton iterations).
-# The insertion_replay and peg_rollout World scenes read and print exactly what the legacy modes do.
+# Bench mode name -> World scene of `ultisim_bench world <scene>`. The ring (insertion_replay), peg (peg_rollout)
+# and leaning bolt (leaning_body) cases exist only as World scenes. PER_SCENE_MODES still have a per-scene solver in
+# the binary and run it by default; mit_push has both (parse_push_line gives the two column layouts).
 WORLD_SCENES = {"mit_push": "push", "leaning_body": "leaning_body", "insertion_replay": "insertion_replay",
                 "peg_rollout": "peg_rollout"}
+PER_SCENE_MODES = {"mit_push", "gripper_replay", "biaxial_elastomer"}
 
 
 @functools.cache
@@ -93,9 +94,16 @@ def world_scene_supported(binary: str, scene: str) -> bool:
     return subprocess.run([binary, "world", scene], input="", capture_output=True, text=True).returncode == 0
 
 
+def solver_of(mode: str, options: dict) -> str:
+    """"legacy" (the mode's own solver) or "world". {"solver": "legacy"} on a World-only mode is for an older build
+    given with --bin, which still has that mode."""
+    return options.get("solver", "legacy" if mode in PER_SCENE_MODES else "world")
+
+
 def ultisim_command(mode: str, options: dict) -> list[str]:
     opts = dict(options)
-    solver = opts.pop("solver", "legacy")
+    solver = solver_of(mode, opts)
+    opts.pop("solver", None)
     kv = [f"{k}={v}" for k, v in sorted(opts.items())]
     if solver == "legacy":
         return [str(BIN), mode] + kv
@@ -404,7 +412,7 @@ def push_eval_ultisim(trials: Items, meta: Meta, options: dict, f: Fitted) -> Me
              + " ".join(f"{q[0]:.8f} {q[1]:.8f}" for q in tr["tip_xy"]) for tr in trials]
     out_lines = ultisim_bin("mit_push", "\n".join(lines) + "\n", options).strip().splitlines()
     assert len(out_lines) == len(trials), f"{len(out_lines)} outputs for {len(trials)} pushes"
-    rows = [parse_push_line(ln, options.get("solver", "legacy")) for ln in out_lines]
+    rows = [parse_push_line(ln, solver_of("mit_push", options)) for ln in out_lines]
     out = push_errors(trials, [r[:3] for r in rows])
     medians = [r[4] for r in rows if math.isfinite(r[4])]
     out["min_gap_mm"] = min(r[3] for r in rows) * 1e3

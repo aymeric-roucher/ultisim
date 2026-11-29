@@ -43,8 +43,9 @@ import ultibench_merged as UB  # noqa: E402
 from hardware import hardware  # noqa: E402
 
 BIN = str(UC.BIN)
-# Vanilla: the legacy solvers. This build's legacy modes are bitwise main's, so the default is this binary;
-# ULTISIM_VANILLA_BIN points at another build with the same `mit_push` and `insertion_replay` columns.
+# Vanilla: the legacy per-scene solvers. This build keeps only `mit_push` of them: the legacy ring, peg and leaning
+# bolt units need ULTISIM_VANILLA_BIN, a build from before their removal (main 65c5be9 or older), and stop with the
+# binary's "unknown mode" error without it.
 VANILLA_BIN = os.environ.get("ULTISIM_VANILLA_BIN", BIN)
 JOBS = int(os.environ.get("ULTIBENCH_WORLD_JOBS", "8"))
 OUT_JSON = Path(__file__).resolve().parent / "results_ablation.json"
@@ -231,7 +232,9 @@ def lean(v: dict) -> dict:
                 ok, txt = run_bin(["world", "leaning_body", *kv(v["world"])], lean_world_line(a) + "\n")
                 rows[f"+{a:g}deg"] = lean_decode(a, [float(x) for x in txt.split()], time.perf_counter() - t0) if ok else {"failed": txt}
             else:
-                rows[f"+{a:g}deg"] = UC.bolt_ultisim_one({}, pack()["leaning_bolt"]["meta"]["bolt"], a)
+                UB.set_bin(VANILLA_BIN)
+                rows[f"+{a:g}deg"] = UC.bolt_ultisim_one({"solver": "legacy"}, pack()["leaning_bolt"]["meta"]["bolt"], a)
+                UB.set_bin(BIN)
         ok_rows = [r for r in rows.values() if "failed" not in r]
         agg = {k: float(np.mean([r[k] for r in ok_rows])) for k in ok_rows[0] if k != "newton_iters"} if ok_rows else {}
         agg["max_drift_deg"] = max((r["drift_deg"] for r in ok_rows), default=float("nan"))
@@ -486,14 +489,15 @@ def grip_set_b(model: str, pad_fix: bool, fits: dict, quick: bool) -> dict:
 
 def ring_legacy() -> dict:
     """Vanilla: the legacy insertion_replay."""
-    r = UB.accuracy_unit("copper_rings", "vanilla", {}, VANILLA_BIN, pack()["copper_rings"])
+    r = UB.accuracy_unit("copper_rings", "vanilla", {"solver": "legacy"}, VANILLA_BIN, pack()["copper_rings"])
     UB.set_bin(BIN)
     r["fitted"].pop("tried")
     return r
 
 
 def peg_legacy() -> dict:
-    r = UB.accuracy_unit("peg_hex_real", "legacy", {}, BIN, pack()["peg_hex_real"])
+    r = UB.accuracy_unit("peg_hex_real", "legacy", {"solver": "legacy"}, VANILLA_BIN, pack()["peg_hex_real"])
+    UB.set_bin(BIN)
     return r | {"fitted": r["fitted"]["params"]}
 
 

@@ -559,9 +559,8 @@ def run_ul_copper_rings(
         + " ".join(f"{p[0]:.6f} {p[1]:.6f} {p[2]:.6f}" for p in ep["x_ref"])
         for ep in eps
     ]
-    out = subprocess.check_output(
-        [str(BIN), "insertion_replay", "--profile", prof], input="\n".join(lines) + "\n", text=True
-    )
+    # The ring runs in the coupled World, which has one precision: `prof` moves the other three categories only.
+    out = subprocess.check_output([str(BIN), "world", "insertion_replay"], input="\n".join(lines) + "\n", text=True)
     pts = []
     for ep, ln in zip(eps, out.strip().splitlines()):
         parsed = InsertionReplayLine.from_stdout_line(ln)
