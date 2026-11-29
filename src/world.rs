@@ -1422,7 +1422,9 @@ impl World {
                     x_try[i] = x[i] + p[i] * alpha;
                 }
                 let (e1, _, _) = self.assemble(ctx, &x_try, false);
-                if e1 <= e0 + 1e-4 * alpha * dir_deriv {
+                // A predicted decrease below the energy's round-off cannot be tested on the energy: the
+                // feasible Newton step is taken as it is (the test would shrink it to nothing and stall).
+                if e1 <= e0 + 1e-4 * alpha * dir_deriv || (e1.is_finite() && -dir_deriv < 1e-10 * e0.abs()) {
                     accepted = true;
                     break;
                 }
