@@ -1,74 +1,32 @@
 {
  "format_version": 2,
- "what": "renderer appearance fitted on train real frames (benchmarks/real_fidelity.py); export_render_scene.py applies it by default",
- "levers": {
-  "geometry": "mujoco",
-  "albedo": "linear",
-  "room": "emissive",
-  "table": "photoreal",
-  "cameras": "measured",
-  "gripper": "settled",
-  "fit_lights": true,
-  "response": "camera_model",
-  "auto": true,
-  "optics": false,
-  "residual": true,
-  "shadows": true,
-  "ss": 2
- },
+ "what": "appearance fitted on train real frames by benchmarks/real_fidelity.py; export_render_scene.py applies it",
  "light_weights": [
-  0.38688026639044115,
-  0.2515422805730191,
-  0.0,
-  3.723178414315792
+  0.24199218014868248,
+  0.16613345298484958,
+  0.1980021207403306,
+  0.8408778234372565
  ],
- "emission": [
-  0.46487364373183476,
-  0.46487364373183476,
-  0.46487364373183476
- ],
+ "emission": 0.3961539751493411,
  "exposure_rgb": [
-  1.0365641418563425,
+  1.0313592155049056,
   1.394,
-  1.7022439618840048
- ],
- "residual_gain": {
-  "wrist": [
-   0.8888835571928562,
-   1.090098323567656,
-   1.117869227894034
-  ],
-  "left": [
-   0.8769370166688447,
-   0.8616074965255792,
-   0.8481028677861262
-  ],
-  "right": [
-   1.0,
-   1.0,
-   1.0
-  ]
- },
- "table_gain": [
-  0.45609761787076325,
-  0.41661184955901837,
-  0.507120195406181
+  1.8259228032750858
  ],
  "held_out": {
-  "mae": 39.231224314371744,
-  "ssim": 0.4996440139139006,
-  "grad_err": 2.7737443080131428,
-  "mae_wrist": 34.73095826043023,
-  "mae_left": 45.73190375434028,
-  "mae_right": 37.230810928344724
+  "mae": 38.974189899585866,
+  "ssim": 0.5123346931265306,
+  "grad_err": 2.844413816928064,
+  "mae_wrist": 34.284216986762154,
+  "mae_left": 45.81153649224176,
+  "mae_right": 36.82681621975369
  },
- "previous_default_held_out": {
+ "previous_held_out": {
   "mae": 41.03190350002713,
   "ssim": 0.5062753016267314,
   "grad_err": 2.87597280638716,
   "mae_wrist": 36.3148570590549,
   "mae_left": 47.674873775906036,
   "mae_right": 39.105979665120444
- },
- "decision": "written by hand on 28 Nov: against the previous default this config wins held-out MAE (39.2 vs 41.0) and edge error (2.77 vs 2.88) and loses SSIM (0.500 vs 0.506), so the benchmark's own rule (win on all three) did not write it. The previous default cannot be rendered any more (its response formula left the shader); to return to it, check out the commit before this file changed."
+ }
 }
