@@ -346,40 +346,24 @@ fn svd3_rotations(f: Mat3) -> (Mat3, [f64; 3], Mat3) {
     (Mat3::from_cols(u0, u1, u2), [s0, s1, s2], Mat3::from_cols(v0, v1, v2))
 }
 
-/// dP/dF of the Stable Neo-Hookean energy projected to PSD in closed form (9x9, index k = row + 3 * column).
-/// In the frame of the rotation-variant SVD F = U diag(s) V^T the Hessian mu I + lam g g^T + c d2J/dF2
-/// (g = dJ/dF, c = lam (J - 1) - mu) splits into three 2x2 blocks on the off-diagonal pairs, with eigenvalues
-/// mu + c s_k (twist) and mu - c s_k (flip), and one 3x3 block on the diagonal entries; clamping each block's
-/// eigenvalues at zero is the exact PSD projection (Smith, de Goes, Kim 2019).
-pub fn snh_dpdf_psd(f: Mat3, mu: f64, lam: f64) -> [[f64; 9]; 9] {
+/// Hessian of an isotropic energy of a 3x3 matrix, projected to PSD in closed form (9x9, index row + 3 * column).
+/// In the frame of the rotation-variant SVD F = U diag(s) V^T it splits into one 3x3 block on the diagonal
+/// entries (`blocks` returns it) and three 2x2 blocks on the off-diagonal pairs, each with a twist and a flip
+/// eigenvalue (`blocks` returns them indexed by the pair's third axis); clamping every block's eigenvalues at
+/// zero is the exact PSD projection (Smith, de Goes, Kim 2019).
+pub fn isotropic_hessian_psd(f: Mat3, blocks: impl Fn([f64; 3]) -> ([[f64; 3]; 3], [f64; 3], [f64; 3])) -> [[f64; 9]; 9] {
     let (u, s, v) = svd3_rotations(f);
-    let j = s[0] * s[1] * s[2];
-    let c = lam * (j - 1.0) - mu;
-    // K in the rotated frame, index (i, j) -> i + 3 * j.
+    let (a, twist, flip) = blocks(s);
     let mut k = [[0.0; 9]; 9];
-    // Diagonal (scaling) block.
-    let g = [s[1] * s[2], s[0] * s[2], s[0] * s[1]];
-    let mut a = [[0.0; 3]; 3];
-    for i in 0..3 {
-        for jx in 0..3 {
-            a[i][jx] = lam * g[i] * g[jx] + if i == jx { mu } else { c * s[3 - i - jx] };
-        }
-    }
     let (ev, evec) = sym_eig3(Mat3(a));
     for i in 0..3 {
         for jx in 0..3 {
-            let mut acc = 0.0;
-            for e in 0..3 {
-                acc += ev[e].max(0.0) * evec.0[i][e] * evec.0[jx][e];
-            }
-            k[i * 4][jx * 4] = acc;
+            k[i * 4][jx * 4] = (0..3).map(|e| ev[e].max(0.0) * evec.0[i][e] * evec.0[jx][e]).sum();
         }
     }
-    // Off-diagonal pairs (i, j) and (j, i), third axis kk: block [[mu, -c s_kk], [-c s_kk, mu]].
     for (i, jx, kk) in [(0usize, 1usize, 2usize), (0, 2, 1), (1, 2, 0)] {
-        let twist = (mu + c * s[kk]).max(0.0); // eigenvector (1, -1) / sqrt 2
-        let flip = (mu - c * s[kk]).max(0.0); // eigenvector (1, 1) / sqrt 2
-        let (diag, off) = (0.5 * (twist + flip), 0.5 * (flip - twist));
+        let (tw, fl) = (twist[kk].max(0.0), flip[kk].max(0.0)); // eigenvectors (1, -1) and (1, 1) / sqrt 2
+        let (diag, off) = (0.5 * (tw + fl), 0.5 * (fl - tw));
         let (ij, ji) = (i + 3 * jx, jx + 3 * i);
         k[ij][ij] = diag;
         k[ji][ji] = diag;
@@ -418,6 +402,22 @@ pub fn snh_dpdf_psd(f: Mat3, mu: f64, lam: f64) -> [[f64; 9]; 9] {
         }
     }
     h
+}
+
+/// dP/dF of the Stable Neo-Hookean energy, projected to PSD: mu I + lam g g^T + c d2J/dF2 with g = dJ/dF and
+/// c = lam (J - 1) - mu, whose twist and flip eigenvalues are mu + c s_k and mu - c s_k.
+pub fn snh_dpdf_psd(f: Mat3, mu: f64, lam: f64) -> [[f64; 9]; 9] {
+    isotropic_hessian_psd(f, |s| {
+        let c = lam * (s[0] * s[1] * s[2] - 1.0) - mu;
+        let g = [s[1] * s[2], s[0] * s[2], s[0] * s[1]];
+        let mut a = [[0.0; 3]; 3];
+        for i in 0..3 {
+            for j in 0..3 {
+                a[i][j] = lam * g[i] * g[j] + if i == j { mu } else { c * s[3 - i - j] };
+            }
+        }
+        (a, s.map(|sk| mu + c * sk), s.map(|sk| mu - c * sk))
+    })
 }
 
 #[cfg(test)]
