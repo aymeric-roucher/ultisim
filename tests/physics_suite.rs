@@ -921,97 +921,22 @@ fn test_planar_push_reports_resting_contact_standoff() {
 }
 
 #[test]
-fn test_affine_body_external_wrench_with_damping_reaches_terminal_velocity() {
-    // Admittance-controlled tool (Zenodo 22802802 peg data): v = F / c_lin, omega = tau / c_ang at steady state.
-    use ultisim::{AffineBody, FrictionParams, IpcParams, Mat3, Vec3};
-    for &(f, tau, c_lin, c_ang) in &[
-        ([2.0, -1.0, 0.5], [0.0, 0.0, 0.3], 900.0, 13.0),
-        ([0.0, 3.0, 0.0], [0.2, 0.0, 0.0], 500.0, 5.0),
-    ] {
-        let mut body = AffineBody::new(
-            Vec3::ZERO,
-            Mat3::IDENTITY,
-            0.03,
-            [1e-4; 3],
-            1e-5,
-            1e9,
-            vec![Vec3::ZERO],
-        );
-        body.ext_force = Vec3(f);
-        body.ext_torque = Vec3(tau);
-        body.lin_damping = c_lin;
-        body.ang_damping = c_ang;
-        let fr = FrictionParams {
-            mu_static: 0.5,
-            mu_kinetic: 0.5,
-            v_stribeck: 0.01,
-            eps_v: 1e-4,
-        };
-        let ipc = IpcParams {
-            d_hat: 1e-4,
-            kappa: 1e4,
-        };
-        let dt = 0.01;
-        for _ in 0..20 {
-            body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 10);
-        }
-        let a0 = AffineBody::mat_a(&body.q);
-        body.step_ipc(&[], ipc, fr, Vec3::ZERO, dt, 10);
-        let v = [body.q_dot[0], body.q_dot[1], body.q_dot[2]];
-        for k in 0..3 {
-            assert!(
-                (v[k] - f[k] / c_lin).abs() < 1e-3 * (f[k] / c_lin).abs().max(1e-6),
-                "v[{k}] = {}, want {}",
-                v[k],
-                f[k] / c_lin
-            );
-        }
-        // omega from dA = [omega]x A dt
-        let a1 = AffineBody::mat_a(&body.q);
-        let w = (a1 - a0).mul_mat(a1.transpose()) * (1.0 / dt);
-        let omega = [w.0[2][1], w.0[0][2], w.0[1][0]];
-        for k in 0..3 {
-            assert!(
-                (omega[k] - tau[k] / c_ang).abs() < 2e-2 * (tau[k] / c_ang).abs().max(1e-3),
-                "omega[{k}] = {}, want {}",
-                omega[k],
-                tau[k] / c_ang
-            );
-        }
-    }
-}
-
-#[test]
-fn test_world_drive_matches_legacy_wrench_step_and_terminal_velocity() {
-    // The World's Drive (external wrench + viscous damper on a body) against the legacy AffineBody step with
-    // ext_force / ext_torque / damping, in free space at the same fixed step: same trajectory, and the
-    // admittance steady state v = F / c_lin, omega = tau / c_ang.
+fn test_world_drive_reaches_terminal_velocity_and_spins_up_at_torque_over_inertia() {
+    // The World's Drive (external wrench + viscous damper on a body) in free space, as the admittance-controlled
+    // tool of the peg data (Zenodo 22802802): steady state v = F / c_lin, omega = tau / c_ang.
     use std::sync::Arc;
     use ultisim::world::{Body, Drive, Pose};
-    use ultisim::{AffineBody, IpcParams};
     let fr = FrictionParams { mu_static: 0.5, mu_kinetic: 0.5, v_stribeck: 0.01, eps_v: 1e-4 };
+    let opts = |dt: &str| SolverOptions::from_kv(&["base=reference", dt, "newton_tol_v=1e-10", "max_newton=200"]);
     for &(f, tau, c_lin, c_ang) in &[([2.0, -1.0, 0.5], [0.0, 0.0, 0.3], 900.0, 13.0), ([0.0, 3.0, 0.0], [0.2, 0.0, 0.0], 500.0, 5.0)] {
         let dt = 0.01;
-        let mut legacy = AffineBody::new(V3::ZERO, M3::IDENTITY, 0.03, [1e-4; 3], 1e-5, 1e9, vec![V3::ZERO]);
-        legacy.ext_force = V3(f);
-        legacy.ext_torque = V3(tau);
-        legacy.lin_damping = c_lin;
-        legacy.ang_damping = c_ang;
-        let opts = SolverOptions::from_kv(&["base=reference", "dt_max=0.01", "newton_tol_v=1e-10", "max_newton=200"]);
-        let mut w = World::new(V3::ZERO, opts);
+        let mut w = World::new(V3::ZERO, opts("dt_max=0.01"));
         let body = Body { mass: 0.03, second_moments: [1e-4; 3], volume: 1e-5, kappa_ortho: 1e9, samples: Arc::new(vec![V3::ZERO]), shape: None, friction: fr, radius: 1e-3 };
         let b = w.add_body(body, Pose::IDENTITY, V3::ZERO, V3::ZERO);
         w.add_drive(Drive { body: b, force: V3(f), torque: V3(tau), lin_damping: c_lin, ang_damping: c_ang });
-        let mut a_prev = w.body_mat(b);
-        for k in 1..=21 {
-            a_prev = w.body_mat(b);
-            legacy.step_ipc(&[], IpcParams { d_hat: 1e-4, kappa: 1e4 }, fr, V3::ZERO, dt, 50);
-            w.advance_to(dt * k as f64);
-            let q = w.body_pose_q(b);
-            for i in 0..12 {
-                assert!((q[i] - legacy.q[i]).abs() < 1e-7, "step {k} q[{i}]: World {} vs legacy {}", q[i], legacy.q[i]);
-            }
-        }
+        w.advance_to(dt * 20.0);
+        let a_prev = w.body_mat(b);
+        w.advance_to(dt * 21.0);
         for k in 0..3 {
             assert!((w.v[0].0[k] - f[k] / c_lin).abs() < 1e-3 * (f[k] / c_lin).abs().max(1e-6), "v[{k}] = {}, want {}", w.v[0].0[k], f[k] / c_lin);
         }
@@ -1021,6 +946,23 @@ fn test_world_drive_matches_legacy_wrench_step_and_terminal_velocity() {
         for k in 0..3 {
             assert!((omega[k] - tau[k] / c_ang).abs() < 2e-2 * (tau[k] / c_ang).abs().max(1e-3), "omega[{k}] = {}, want {}", omega[k], tau[k] / c_ang);
         }
+    }
+    // Without a damper, a constant torque about a principal axis spins the body up at torque / inertia: the mass
+    // matrix carries the second moments of mass (Ix = Sy + Sz), not the moments of inertia.
+    let inertia = [4.0e-5, 4.0e-5, 6.0e-6];
+    for (axis, tau) in [(0usize, 1.0e-4), (2usize, 1.0e-5)] {
+        let mut w = World::new(V3::ZERO, opts("dt_max=0.001"));
+        let b = w.add_body(Body::from_inertia(0.035, inertia, 3.0e-5, 2.0e9, vec![V3::ZERO], None, fr, 1e-3), Pose::IDENTITY, V3::ZERO, V3::ZERO);
+        let mut torque = V3::ZERO;
+        torque.0[axis] = tau;
+        w.add_drive(Drive { body: b, force: V3::ZERO, torque, lin_damping: 0.0, ang_damping: 0.0 });
+        let t = 0.02;
+        w.advance_to(t);
+        // omega from A_dot = [omega]x A: with a small rotation about `axis`, the off-diagonal rate.
+        let (r, c) = [(2, 1), (0, 2), (1, 0)][axis];
+        let omega = w.v[1 + c].0[r];
+        let expected = tau * t / inertia[axis];
+        assert!((omega - expected).abs() < 0.02 * expected, "axis {axis}: omega {omega} vs {expected}");
     }
 }
 
@@ -1280,8 +1222,7 @@ fn test_world_drive_and_spring_follow_mass_spring_damper_step_response() {
 #[test]
 fn test_energy_terms_match_finite_differences() {
     use ultisim::abd::ortho_energy_grad_hess;
-    use ultisim::ipc::{ipc_barrier, ipc_friction, ipc_friction_majorized};
-    use ultisim::math::project_sym_psd_rel;
+    use ultisim::ipc::{ipc_barrier, ipc_friction};
     use ultisim::{FemMesh, FrictionParams, Vec3};
     let mut seed = 2026u64;
     let mut rnd = || {
@@ -1314,9 +1255,7 @@ fn test_energy_terms_match_finite_differences() {
         let r = eps_u * [0.05, 0.4, 0.9, 1.5, 20.0][k % 5];
         let ang = rnd() * 3.0;
         let u = Vec3::new(r * ang.cos(), r * ang.sin(), 0.0);
-        let (e, g, hess) = ipc_friction(u, n, lambda, dt, fr);
-        let (em, gm, _) = ipc_friction_majorized(u, n, lambda, dt, fr);
-        close(e, em, "majorized friction energy");
+        let (_, g, hess) = ipc_friction(u, n, lambda, dt, fr);
         let h = 1e-6 * r;
         for a in 0..2 {
             let mut du = Vec3::ZERO;
@@ -1324,7 +1263,6 @@ fn test_energy_terms_match_finite_differences() {
             let (ep, gp, _) = ipc_friction(u + du, n, lambda, dt, fr);
             let (emn, gmn, _) = ipc_friction(u - du, n, lambda, dt, fr);
             close(g.0[a], (ep - emn) / (2.0 * h), "friction gradient");
-            close(gm.0[a], g.0[a], "majorized friction gradient");
             for b in 0..2 {
                 close(hess.0[b][a], (gp.0[b] - gmn.0[b]) / (2.0 * h), "friction Hessian");
             }
@@ -1338,13 +1276,13 @@ fn test_energy_terms_match_finite_differences() {
             *v = if i >= 3 && (i - 3) % 4 == 0 { 1.0 } else { 0.0 } + [0.01, 0.3][k % 2] * rnd();
         }
         let coeff = 6.0e4;
-        let (_, g, _) = ortho_energy_grad_hess(&q, coeff, project_sym_psd_rel::<9>);
+        let (_, g, _) = ortho_energy_grad_hess(&q, coeff);
         for i in 3..12 {
             let h = 1e-6;
             let (mut qp, mut qm) = (q, q);
             qp[i] += h;
             qm[i] -= h;
-            let fd = (ortho_energy_grad_hess(&qp, coeff, project_sym_psd_rel::<9>).0 - ortho_energy_grad_hess(&qm, coeff, project_sym_psd_rel::<9>).0) / (2.0 * h);
+            let fd = (ortho_energy_grad_hess(&qp, coeff).0 - ortho_energy_grad_hess(&qm, coeff).0) / (2.0 * h);
             close(g[i], fd, "orthogonality gradient");
         }
     }

@@ -13,10 +13,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::thread;
 
-use crate::abd::{ortho_energy_grad_hess, AffineBody};
+use crate::abd::{self, ortho_energy_grad_hess};
 use crate::fem::FemMesh;
 use crate::ipc::{ipc_barrier, ipc_friction, ContactGeometry, FrictionParams};
-use crate::math::{project_sym_psd_rel, Mat3, Vec3};
+use crate::math::{Mat3, Vec3};
 use crate::solver::{pcg_block, solve_dense_lu, solve_dense_spd_strict, BlockCsr, GroupPrecond};
 
 /// Pluggable contact shape: signed distance (positive outside the solid) and unit outward normal,
@@ -780,7 +780,7 @@ impl World {
     }
 
     pub fn body_mat(&self, b: usize) -> Mat3 {
-        AffineBody::mat_a(&self.body_pose_q(b))
+        abd::mat_a(&self.body_pose_q(b))
     }
 
     pub fn fem_positions(&self, f: usize) -> &[Vec3] {
@@ -1073,7 +1073,7 @@ impl World {
             for k in 0..4 {
                 q[k * 3..k * 3 + 3].copy_from_slice(&x[4 * b + k].0);
             }
-            let (eo, go, ho) = ortho_energy_grad_hess(&q, body.kappa_ortho * body.volume, project_sym_psd_rel::<9>);
+            let (eo, go, ho) = ortho_energy_grad_hess(&q, body.kappa_ortho * body.volume);
             e += eo;
             for k in 1..4 {
                 g[4 * b + k] += Vec3([go[k * 3], go[k * 3 + 1], go[k * 3 + 2]]);

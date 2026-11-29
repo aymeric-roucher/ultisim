@@ -5,12 +5,6 @@ use crate::mesh::MeshSdf;
 use crate::thread::IsoThread;
 
 #[derive(Clone, Copy, Debug)]
-pub struct IpcParams {
-    pub d_hat: f64,
-    pub kappa: f64,
-}
-
-#[derive(Clone, Copy, Debug)]
 pub struct FrictionParams {
     pub mu_static: f64,
     pub mu_kinetic: f64,
@@ -86,24 +80,6 @@ pub fn ipc_friction(
         let h = (pt - Mat3::outer(dir, dir)) * (coeff * f1);
         (coeff * r, g, h)
     }
-}
-
-/// Same friction energy and gradient as `ipc_friction`, with the Hessian of its quadratic majorizer:
-/// (coeff * f1(r)) * P_t, where the gradient is (coeff * f1(r)) * u_t. The exact Hessian has zero radial
-/// stiffness from r = eps_u outwards, which is exactly where a persistent stick anchor sits after a slip, so a
-/// Newton step from there overshoots by many orders of magnitude; the majorizer keeps every step a descent
-/// step of bounded length (iteratively reweighted least squares).
-#[inline]
-pub fn ipc_friction_majorized(u_t: Vec3, normal: Vec3, lambda_n: f64, dt: f64, params: FrictionParams) -> (f64, Vec3, Mat3) {
-    let (e, g, _) = ipc_friction(u_t, normal, lambda_n, dt, params);
-    if lambda_n <= 0.0 {
-        return (e, g, Mat3::ZERO);
-    }
-    let r = u_t.norm();
-    let coeff = params.mu_at_speed(r / dt.max(1e-9)) * lambda_n;
-    let eps_u = (params.eps_v * dt).max(1e-12);
-    let f1 = if r <= eps_u { -r / (eps_u * eps_u) + 2.0 / eps_u } else { 1.0 / r };
-    (e, g, (Mat3::IDENTITY - Mat3::outer(normal, normal)) * (coeff * f1))
 }
 
 /// Exact signed distance to the (s, z) profile of a pocket with a straight wall and a chamfered mouth, and its
