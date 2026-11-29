@@ -8,8 +8,7 @@ Outputs in assets/ (.png and .svg):
   3. ultibench_merged_vs_<baseline>_scatter: paired per-trial charts for the first ultisim variant against MuJoCo tuned
      and Isaac default: X = duration ratio (ultisim time / baseline time, log), Y = share of the baseline's error
      removed (%); better is the top left.
-Keeps main's working-tree additions to the v0.3 script: a hardware tag in every subtitle, an Isaac series when the
-results have one, Y limits from the data.
+Every subtitle carries a hardware tag; an Isaac series is drawn when the results have one.
 """
 from __future__ import annotations
 

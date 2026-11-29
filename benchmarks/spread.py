@@ -455,7 +455,7 @@ def ultisim_push(trials: list[dict], samples: list[list[list[float]]]) -> list[n
 
 
 def mujoco_push(tr: dict, mu_t: float, mu_p: float, offset: np.ndarray) -> np.ndarray:
-    """UltiBench's MuJoCo push model (benchmarks/ultibench_v3.py), with the initial pose offset."""
+    """A MuJoCo push model with fitted table and pusher friction, started from the initial pose plus an offset."""
     model = mujoco_push_model(mu_t, mu_p)
     data = mujoco.MjData(model)
     mocap = model.body("pusher").mocapid[0]

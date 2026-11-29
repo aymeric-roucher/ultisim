@@ -48,7 +48,7 @@ def with_sources(img: modal.Image) -> modal.Image:
             .add_local_dir(ROOT / "src", f"{W}/src", copy=False)
             .add_local_dir(ROOT / "tests", f"{W}/tests", copy=False)
             .add_local_file(ROOT / "Cargo.toml", f"{W}/Cargo.toml", copy=False)
-            .add_local_dir(ROOT / "benchmarks", f"{W}/benchmarks", ignore=["__pycache__", "ultibench_results*"], copy=False)
+            .add_local_dir(ROOT / "benchmarks", f"{W}/benchmarks", ignore=["__pycache__", "ultibench_results*", "results_*"], copy=False)
             .add_local_dir(gripper_assets(), "/work/assets_2f140", copy=False))
 
 
@@ -80,7 +80,7 @@ app = modal.App("ultisim-ultibench-merged")
 
 
 def mujoco_warp_batch(n_envs: int = 1024, n_steps: int = 200) -> dict:
-    """mujoco-warp on the A10G: n_envs free boxes on a plane (v0.3's GPU batch scene)."""
+    """mujoco-warp on the A10G: n_envs free boxes on a plane."""
     import mujoco
     import mujoco_warp as mjw
     import warp as wp
