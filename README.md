@@ -12,8 +12,6 @@ Isaac; silicone stretch 0.18 ours, 1.29 MuJoCo, 0.26 Isaac; leaning bolt drift 3
 
 ![Accuracy against compute time, one line per simulator over its effort levels](assets/ultibench_effort_curve.png)
 
-![Wall time per step against accuracy aggregated over all cases: ultisim, MuJoCo, Isaac Sim](assets/ultibench_headline.png)
-
 ![Test error at default and tuned solver settings, one line per simulator](assets/ultibench_effort.png)
 
 Six regimes, each a registered case (`benchmarks/ultibench_cases.py`) with a fixed split (`benchmarks/ultibench_splits.json`):
